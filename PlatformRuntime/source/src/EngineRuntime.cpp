@@ -282,7 +282,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSAOParams,
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::BloomParams, threshold, intensity)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessParams,
-	EV100, gamma, exposureIncreaseTimeConstant, exposureDecreaseTimeConstant,
+	EV100, exposureCompensationEV, gamma, exposureIncreaseTimeConstant, exposureDecreaseTimeConstant,
+	autoExposureHistogramLogMin, autoExposureHistogramLogMax, autoExposureMinEV, autoExposureMaxEV,
+	autoExposureLowPercent, autoExposureHighPercent, autoExposureCenterWeight,
 	localExposureStrength, localExposureMaxStops, localExposureSpatialSigma, localExposureRangeSigma)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::TransparentParams, mode)

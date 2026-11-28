@@ -149,9 +149,17 @@ struct Scene3DRenderOption
 
 	struct PostProcessParams {
 		float EV100 = 0.0f;
+		float exposureCompensationEV = 0.0f; // 自动曝光目标的 EV 偏移；正值变亮，负值变暗
 		float gamma = 2.2f;
 		float exposureIncreaseTimeConstant = 0.5f; // EV 上升（画面变亮）达到目标变化 63.2% 的时间，秒
 		float exposureDecreaseTimeConstant = 0.5f; // EV 下降（画面变暗）达到目标变化 63.2% 的时间，秒
+		float autoExposureHistogramLogMin = -12.0f; // 直方图测量的 log2(场景亮度) 下限
+		float autoExposureHistogramLogMax = 16.0f; // 直方图测量的 log2(场景亮度) 上限
+		float autoExposureMinEV = -18.0f; // 自动曝光结果下限，与直方图亮度范围独立
+		float autoExposureMaxEV = 12.0f; // 自动曝光结果上限，与直方图亮度范围独立
+		float autoExposureLowPercent = 10.0f; // 直方图裁剪的低端百分位
+		float autoExposureHighPercent = 90.0f; // 直方图裁剪的高端百分位
+		float autoExposureCenterWeight = 1.0f; // 中心测光权重：0 均匀测光，1 当前中心加权
 		float localExposureStrength = 0.2f; // 局部基础亮度对比压缩强度，0 = 关闭
 		float localExposureMaxStops = 0.7f; // 局部校正最大 EV 档数
 		float localExposureSpatialSigma = 4.0f; // 1/4 分辨率下 bilateral 空间标准差

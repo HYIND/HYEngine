@@ -14,9 +14,6 @@ namespace GlobalConfig
 
 	inline constexpr uint32_t SSTrace_Max_Bounce_limit = 4;
 
-	inline constexpr float AutoExposure_MIN_EV = -6.0;
-	inline constexpr float AutoExposure_MAX_EV = 12.0;
-	inline constexpr float AutoExposure_EV_RANGE = AutoExposure_MAX_EV - AutoExposure_MIN_EV;
 
 	inline constexpr uint32_t MaxFramesInFlight = 2;
 

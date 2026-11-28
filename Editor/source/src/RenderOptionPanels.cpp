@@ -125,6 +125,22 @@ namespace
 		auto option = app->GetOption();
 		const Scene3DRenderOption defaults{};
 		bool changed = false;
+		auto& pp = option.postProcessParams;
+		auto sanitize = [&](float& value, float low, float high)
+			{
+				const float adjusted = std::clamp(value, low, high);
+				if (adjusted != value)
+				{
+					value = adjusted;
+					changed = true;
+				}
+			};
+		sanitize(pp.autoExposureHistogramLogMin, -24.0f, 31.5f);
+		sanitize(pp.autoExposureHistogramLogMax, -23.5f, 32.0f);
+		sanitize(pp.autoExposureMinEV, -24.0f, 23.5f);
+		sanitize(pp.autoExposureMaxEV, -23.5f, 24.0f);
+		sanitize(pp.autoExposureLowPercent, 0.0f, 99.0f);
+		sanitize(pp.autoExposureHighPercent, 1.0f, 100.0f);
 		PropertiesHelper::SetNextPropertyFieldWidth(280.0f, 0.56f);
 
 		if (ImGui::CollapsingHeader("Bloom", ImGuiTreeNodeFlags_DefaultOpen))
@@ -155,16 +171,72 @@ namespace
 				ImGui::SetTooltip("启用后 EV100 由自动曝光系统接管；手动 EV100 仅作为启用时的初始值。");
 
 			ImGui::BeginDisabled(option.flags.autoExposureOn);
-			changed |= ImGui::SliderFloat("初始 EV100", &option.postProcessParams.EV100, -6.0f, 12.0f, "%.2f EV");
-			changed |= PropertiesHelper::ResetButton("initialEV100", option.postProcessParams.EV100, defaults.postProcessParams.EV100);
+			changed |= ImGui::SliderFloat("初始 EV100", &pp.EV100, -6.0f, 12.0f, "%.2f EV");
+			changed |= PropertiesHelper::ResetButton("initialEV100", pp.EV100, defaults.postProcessParams.EV100);
 			ImGui::EndDisabled();
 			if (option.flags.autoExposureOn && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 				ImGui::SetTooltip("自动曝光开启时手动 EV100 不可调；关闭自动曝光后可手动设置。");
 
-			changed |= ImGui::SliderFloat("变亮适应时间", &option.postProcessParams.exposureIncreaseTimeConstant, 0.0f, 5.0f, "%.2f 秒");
-			changed |= PropertiesHelper::ResetButton("exposureIncreaseTimeConstant", option.postProcessParams.exposureIncreaseTimeConstant, defaults.postProcessParams.exposureIncreaseTimeConstant);
-			changed |= ImGui::SliderFloat("变暗适应时间", &option.postProcessParams.exposureDecreaseTimeConstant, 0.0f, 5.0f, "%.2f 秒");
-			changed |= PropertiesHelper::ResetButton("exposureDecreaseTimeConstant", option.postProcessParams.exposureDecreaseTimeConstant, defaults.postProcessParams.exposureDecreaseTimeConstant);
+			const bool autoExposureEnabled = option.flags.autoExposureOn;
+			ImGui::BeginDisabled(!autoExposureEnabled);
+			changed |= ImGui::SliderFloat("曝光补偿", &pp.exposureCompensationEV, -5.0f, 5.0f, "%+.2f EV");
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("加到自动测光目标 EV 上：+1 EV 让画面亮一倍，-1 EV 让画面暗一半。它会随响应时间平滑追向新目标，局部曝光也以补偿后的全局 EV 为基准。");
+			changed |= PropertiesHelper::ResetButton("exposureCompensationEV", pp.exposureCompensationEV, defaults.postProcessParams.exposureCompensationEV);
+			changed |= ImGui::SliderFloat("变亮响应时间", &pp.exposureIncreaseTimeConstant, 0.0f, 5.0f, "%.2f 秒");
+			changed |= PropertiesHelper::ResetButton("exposureIncreaseTimeConstant", pp.exposureIncreaseTimeConstant, defaults.postProcessParams.exposureIncreaseTimeConstant);
+			changed |= ImGui::SliderFloat("变暗响应时间", &pp.exposureDecreaseTimeConstant, 0.0f, 5.0f, "%.2f 秒");
+			changed |= PropertiesHelper::ResetButton("exposureDecreaseTimeConstant", pp.exposureDecreaseTimeConstant, defaults.postProcessParams.exposureDecreaseTimeConstant);
+			ImGui::EndDisabled();
+
+			if (ImGui::CollapsingHeader("测光控制", ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				ImGui::BeginDisabled(!autoExposureEnabled);
+				bool valueChanged = ImGui::SliderFloat("直方图亮度下限", &pp.autoExposureHistogramLogMin, -24.0f, 31.5f, "%.1f EV");
+				valueChanged |= PropertiesHelper::ResetButton("autoExposureHistogramLogMin", pp.autoExposureHistogramLogMin, defaults.postProcessParams.autoExposureHistogramLogMin);
+				if (valueChanged && pp.autoExposureHistogramLogMin > pp.autoExposureHistogramLogMax)
+					pp.autoExposureHistogramLogMin = pp.autoExposureHistogramLogMax;
+				changed |= valueChanged;
+
+				valueChanged = ImGui::SliderFloat("直方图亮度上限", &pp.autoExposureHistogramLogMax, -23.5f, 32.0f, "%.1f EV");
+				valueChanged |= PropertiesHelper::ResetButton("autoExposureHistogramLogMax", pp.autoExposureHistogramLogMax, defaults.postProcessParams.autoExposureHistogramLogMax);
+				if (valueChanged && pp.autoExposureHistogramLogMax < pp.autoExposureHistogramLogMin)
+					pp.autoExposureHistogramLogMax = pp.autoExposureHistogramLogMin;
+				changed |= valueChanged;
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("限制参与测光的 log2(场景亮度) 范围；超出范围的像素计入最暗或最亮端桶。它与下面的自动曝光 EV 输出限制相互独立。");
+
+				valueChanged = ImGui::SliderFloat("自动曝光 EV 下限", &pp.autoExposureMinEV, -24.0f, 23.5f, "%.1f EV");
+				valueChanged |= PropertiesHelper::ResetButton("autoExposureMinEV", pp.autoExposureMinEV, defaults.postProcessParams.autoExposureMinEV);
+				if (valueChanged && pp.autoExposureMinEV > pp.autoExposureMaxEV)
+					pp.autoExposureMinEV = pp.autoExposureMaxEV;
+				changed |= valueChanged;
+
+				valueChanged = ImGui::SliderFloat("自动曝光 EV 上限", &pp.autoExposureMaxEV, -23.5f, 24.0f, "%.1f EV");
+				valueChanged |= PropertiesHelper::ResetButton("autoExposureMaxEV", pp.autoExposureMaxEV, defaults.postProcessParams.autoExposureMaxEV);
+				if (valueChanged && pp.autoExposureMaxEV < pp.autoExposureMinEV)
+					pp.autoExposureMaxEV = pp.autoExposureMinEV;
+				changed |= valueChanged;
+
+				valueChanged = ImGui::SliderFloat("暗端裁剪百分位", &pp.autoExposureLowPercent, 0.0f, 100.0f, "%.1f%%");
+				valueChanged |= PropertiesHelper::ResetButton("autoExposureLowPercent", pp.autoExposureLowPercent, defaults.postProcessParams.autoExposureLowPercent);
+				if (valueChanged && pp.autoExposureLowPercent > pp.autoExposureHighPercent)
+					pp.autoExposureLowPercent = pp.autoExposureHighPercent;
+				changed |= valueChanged;
+
+				valueChanged = ImGui::SliderFloat("亮端裁剪百分位", &pp.autoExposureHighPercent, 0.0f, 100.0f, "%.1f%%");
+				valueChanged |= PropertiesHelper::ResetButton("autoExposureHighPercent", pp.autoExposureHighPercent, defaults.postProcessParams.autoExposureHighPercent);
+				if (valueChanged && pp.autoExposureHighPercent < pp.autoExposureLowPercent)
+					pp.autoExposureHighPercent = pp.autoExposureLowPercent;
+				changed |= valueChanged;
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("保留暗端裁剪位置到亮端裁剪位置之间的直方图样本；例如 10%% / 90%% 会剔除最暗和最亮的各 10%%。两者相等时按该百分位的亮度测光。");
+				changed |= ImGui::SliderFloat("中心测光权重", &pp.autoExposureCenterWeight, 0.0f, 1.0f, "%.2f");
+				changed |= PropertiesHelper::ResetButton("autoExposureCenterWeight", pp.autoExposureCenterWeight, defaults.postProcessParams.autoExposureCenterWeight);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("0 为全屏均匀测光，1 为当前的中心加权测光；数值在两者间插值。");
+				ImGui::EndDisabled();
+			}
 			ImGui::PopID();
 		}
 

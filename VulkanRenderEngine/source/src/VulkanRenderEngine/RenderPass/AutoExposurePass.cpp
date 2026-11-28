@@ -9,9 +9,12 @@ namespace
 	struct HistogramSSBOParams
 	{
 		glm::ivec2 screenSize{};
+		float histogramLogMin = -12.0f;
+		float histogramLogMax = 16.0f;
+		float centerWeight = 1.0f;
 		uint32_t bins[AutoExposurePass::HistogramBinCount]{};
 	};
-	static_assert(offsetof(HistogramSSBOParams, bins) == sizeof(glm::ivec2));
+	static_assert(offsetof(HistogramSSBOParams, bins) == sizeof(glm::ivec2) + sizeof(float) * 3);
 	static_assert(sizeof(glm::ivec2) == 8);
 
 	struct alignas(16) LocalBilateralParams
@@ -35,8 +38,6 @@ AutoExposurePass::AutoExposurePass(
 	ComputePipelineConfig histogramConfig;
 	histogramConfig.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
 	histogramConfig.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
-	histogramConfig.AddDefineMacro("MIN_EV", GlobalConfig::AutoExposure_MIN_EV);
-	histogramConfig.AddDefineMacro("MAX_EV", GlobalConfig::AutoExposure_MAX_EV);
 	histogramConfig.computePath = histogramPath;
 	histogramConfig.AddStorageBuffer(0).AddStorageImage(1);
 	if (histogramConfig.Validate())
@@ -129,6 +130,12 @@ void AutoExposurePass::UpdateGlobalExposure(
 	const uint32_t height = hdrColor->GetHeight();
 	HistogramSSBOParams params{};
 	params.screenSize = glm::ivec2(width, height);
+	const auto& options = state.option.postProcessParams;
+	params.histogramLogMin = std::min(options.autoExposureHistogramLogMin, options.autoExposureHistogramLogMax);
+	params.histogramLogMax = std::max(options.autoExposureHistogramLogMin, options.autoExposureHistogramLogMax);
+	if (params.histogramLogMax - params.histogramLogMin < 0.01f)
+		params.histogramLogMax = params.histogramLogMin + 0.01f;
+	params.centerWeight = std::clamp(options.autoExposureCenterWeight, 0.0f, 1.0f);
 	histogramBuffer->WriteData(&params, sizeof(params));
 
 	auto cmd = VKCONTEXT->GetCommandBuffer();
@@ -144,43 +151,63 @@ void AutoExposurePass::UpdateGlobalExposure(
 	histogramBuffer->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::TransferRead);
 
 	std::array<uint32_t, HistogramBinCount> bins{};
-	if (!histogramBuffer->Readback(cmd, bins.data(), sizeof(bins), sizeof(glm::ivec2)))
+	if (!histogramBuffer->Readback(cmd, bins.data(), sizeof(bins), offsetof(HistogramSSBOParams, bins)))
 		return;
 
-	static const std::array<double, HistogramBinCount> luminanceByBin = [] {
-		std::array<double, HistogramBinCount> values{};
-		for (uint32_t i = 0; i < HistogramBinCount; ++i)
-		{
-			const double normalized = double(i) / double(HistogramBinCount - 1);
-			const double ev = GlobalConfig::AutoExposure_MIN_EV + normalized * GlobalConfig::AutoExposure_EV_RANGE;
-			values[i] = std::exp2(ev);
-		}
-		return values;
-	}();
+	std::array<double, HistogramBinCount> logLuminanceByBin{};
+	for (uint32_t i = 0; i < HistogramBinCount; ++i)
+	{
+		const double normalized = (double(i) + 0.5) / double(HistogramBinCount);
+		logLuminanceByBin[i] = params.histogramLogMin
+			+ normalized * (params.histogramLogMax - params.histogramLogMin);
+	}
 
 	uint64_t sampleCount = 0;
 	for (uint32_t count : bins)
 		sampleCount += count;
 
-	double sumLuminance = 0.0;
-	uint64_t validCount = 0;
-	const uint64_t lowThreshold = uint64_t(double(sampleCount) * 0.10);
-	const uint64_t highThreshold = uint64_t(double(sampleCount) * 0.90);
-	uint64_t cumulative = 0;
-	for (uint32_t i = 0; i < HistogramBinCount; ++i)
+	double weightedLogLuminance = 0.0;
+	double validWeight = 0.0;
+	double lowPercent = std::clamp(double(options.autoExposureLowPercent), 0.0, 100.0);
+	double highPercent = std::clamp(double(options.autoExposureHighPercent), 0.0, 100.0);
+	if (lowPercent > highPercent)
+		std::swap(lowPercent, highPercent);
+	const double lowThreshold = double(sampleCount) * lowPercent * 0.01;
+	const double highThreshold = double(sampleCount) * highPercent * 0.01;
+	if (highPercent == lowPercent && sampleCount > 0)
 	{
-		const uint64_t binStart = cumulative;
-		const uint64_t binEnd = binStart + bins[i];
-		const uint64_t keptStart = std::max(binStart, lowThreshold);
-		const uint64_t keptEnd = std::min(binEnd, highThreshold);
-		const uint64_t kept = keptEnd > keptStart ? keptEnd - keptStart : 0;
-		sumLuminance += luminanceByBin[i] * double(kept);
-		validCount += kept;
-		cumulative = binEnd;
+		uint64_t cumulative = 0;
+		for (uint32_t i = 0; i < HistogramBinCount; ++i)
+		{
+			const uint64_t binEnd = cumulative + bins[i];
+			if (bins[i] > 0 && (lowThreshold < double(binEnd) || binEnd == sampleCount))
+			{
+				weightedLogLuminance = logLuminanceByBin[i];
+				validWeight = 1.0;
+				break;
+			}
+			cumulative = binEnd;
+		}
+	}
+	else
+	{
+		uint64_t cumulative = 0;
+		for (uint32_t i = 0; i < HistogramBinCount; ++i)
+		{
+			const double binStart = double(cumulative);
+			const double binEnd = binStart + double(bins[i]);
+			const double keptStart = std::max(binStart, lowThreshold);
+			const double keptEnd = std::min(binEnd, highThreshold);
+			const double keptWeight = std::max(0.0, keptEnd - keptStart);
+			weightedLogLuminance += logLuminanceByBin[i] * keptWeight;
+			validWeight += keptWeight;
+			cumulative += bins[i];
+		}
 	}
 
-	const double averageLuminance = validCount > 0 ? sumLuminance / double(validCount) : 0.18;
-	const float targetEV = float(std::log2(0.18 / std::max(averageLuminance, 1e-8)));
+	const double averageLogLuminance = validWeight > 0.0 ? weightedLogLuminance / validWeight : std::log2(0.18);
+	const float targetEV = float(std::log2(0.18) - averageLogLuminance)
+		+ state.option.postProcessParams.exposureCompensationEV;
 	const int64_t currentTimestampUs = state.renderRecord.frameStartMicroTimeStamp;
 	const float previousEV = _adaptationInitialized
 		? _adaptedEV100
@@ -201,8 +228,9 @@ void AutoExposurePass::UpdateGlobalExposure(
 	}
 	else
 		currentEV = targetEV;
-	_adaptedEV100 = std::clamp(currentEV,
-		GlobalConfig::AutoExposure_MIN_EV, GlobalConfig::AutoExposure_MAX_EV);
+	const float minExposureEV = std::min(options.autoExposureMinEV, options.autoExposureMaxEV);
+	const float maxExposureEV = std::max(options.autoExposureMinEV, options.autoExposureMaxEV);
+	_adaptedEV100 = std::clamp(currentEV, minExposureEV, maxExposureEV);
 	_lastAdaptationTimestampUs = currentTimestampUs;
 	_adaptationInitialized = true;
 	state.option.postProcessParams.EV100 = _adaptedEV100;
