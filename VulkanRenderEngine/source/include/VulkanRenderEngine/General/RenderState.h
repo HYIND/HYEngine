@@ -264,7 +264,6 @@ struct RenderState
 	// 渲染记录，由renderer填入
 	struct RenderRecord {
 		uint32_t frameIndex = 0;
-		float prevEV100 = 0.0f;
 		int64_t frameStartMicroTimeStamp = 0;		//帧启动时间
 		int64_t frameEndMicroTimeStamp = 0;			//帧完成时间
 	} renderRecord;

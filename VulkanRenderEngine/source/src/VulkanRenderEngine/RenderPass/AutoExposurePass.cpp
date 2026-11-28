@@ -1,171 +1,272 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/RenderPass/AutoExposurePass.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
+#include "VulkanRenderEngine/Base/Texture2D.h"
+#include <cstddef>
 
-
-struct HistogramSSBOParams
+namespace
 {
-	glm::ivec2 screenSize;
-	uint32_t bins[256] = { 0 };
-};
-
-AutoExposurePass::AutoExposurePass(const std::string& computeShaderPath)
-{
-	ComputePipelineConfig config;
-	config.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
-	config.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
-	config.AddDefineMacro("MIN_EV", GlobalConfig::AutoExposure_MIN_EV);
-	config.AddDefineMacro("MAX_EV", GlobalConfig::AutoExposure_MAX_EV);
-	config.computePath = computeShaderPath;
-
-	config
-		.AddStorageBuffer(0)
-		.AddStorageImage(1);
-
-	if (config.Validate())
-		_shader.Create(config);
-}
-
-bool AutoExposurePass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
-{
-	return state.option.flags.autoExposureOn && state.framebuffer.width > 0 && state.framebuffer.height > 0;
-}
-
-void AutoExposurePass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)
-{
-	if (!ShouldExecute(registry, state))
-		return;
-
-	ComputeBindingRecord& binding = registry.Get<ComputeBindingRecord>("binding");
-	std::shared_ptr<StorageBlock> paramsSSBO = registry.GetStorageBlock("paramsSSBO");
-
-	HistogramSSBOParams params
+	struct HistogramSSBOParams
 	{
-		.screenSize = glm::ivec2(state.framebuffer.width, state.framebuffer.height)
+		glm::ivec2 screenSize{};
+		uint32_t bins[AutoExposurePass::HistogramBinCount]{};
 	};
-	paramsSSBO->WriteData(&params, sizeof(HistogramSSBOParams));
-	binding.SetStorageBlock(paramsSSBO, 0);
+	static_assert(offsetof(HistogramSSBOParams, bins) == sizeof(glm::ivec2));
+	static_assert(sizeof(glm::ivec2) == 8);
+
+	struct alignas(16) LocalBilateralParams
+	{
+		glm::ivec2 direction{};
+		float globalLogLuminance = 0.0f;
+		float strength = 0.0f;
+		float maxStops = 0.0f;
+		float spatialSigma = 1.0f;
+		float rangeSigma = 1.0f;
+		uint32_t applyCorrection = 0;
+	};
+	static_assert(sizeof(LocalBilateralParams) == 32);
 }
 
-void AutoExposurePass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)
+AutoExposurePass::AutoExposurePass(
+	const std::string& histogramPath,
+	const std::string& localLuminancePath,
+	const std::string& localBilateralPath)
 {
+	ComputePipelineConfig histogramConfig;
+	histogramConfig.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
+	histogramConfig.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
+	histogramConfig.AddDefineMacro("MIN_EV", GlobalConfig::AutoExposure_MIN_EV);
+	histogramConfig.AddDefineMacro("MAX_EV", GlobalConfig::AutoExposure_MAX_EV);
+	histogramConfig.computePath = histogramPath;
+	histogramConfig.AddStorageBuffer(0).AddStorageImage(1);
+	if (histogramConfig.Validate())
+		_histogramShader.Create(histogramConfig);
 
-	auto sceneColorBuffer = ctx.GetExternal(0);
+	ComputePipelineConfig localLuminanceConfig;
+	localLuminanceConfig.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
+	localLuminanceConfig.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
+	localLuminanceConfig.AddDefineMacro("DOWNSAMPLE", LocalExposureDownsample);
+	localLuminanceConfig.computePath = localLuminancePath;
+	localLuminanceConfig.AddUnifromTexture(0).AddStorageImage(1);
+	if (localLuminanceConfig.Validate())
+		_localLuminanceShader.Create(localLuminanceConfig);
 
-	auto cmd = cmdCtx.GetCmd();
+	ComputePipelineConfig localBilateralConfig;
+	localBilateralConfig.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
+	localBilateralConfig.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
+	localBilateralConfig.computePath = localBilateralPath;
+	localBilateralConfig
+		.AddUnifromTexture(0) // source luminance / horizontal base
+		.AddUnifromTexture(1) // original luminance guide
+		.AddStorageImage(2);
+	localBilateralConfig.AddPushConstant(sizeof(LocalBilateralParams));
+	if (localBilateralConfig.Validate())
+		_localBilateralShader.Create(localBilateralConfig);
+}
 
-	ComputeBindingRecord& binding = registry.Get<ComputeBindingRecord>("binding");
-	std::shared_ptr<StorageBlock> paramsSSBO = registry.GetStorageBlock("paramsSSBO");
+std::shared_ptr<StorageBlock> AutoExposurePass::CreateHistogramBuffer()
+{
+	return std::make_shared<StorageBlock>(sizeof(HistogramSSBOParams));
+}
 
-	binding.SetStorageImage(sceneColorBuffer, vk::ImageAspectFlagBits::eColor, 1);
+glm::u32vec2 AutoExposurePass::GetLocalExposureSize(uint32_t width, uint32_t height)
+{
+	return {
+		std::max(1u, (width + LocalExposureDownsample - 1) / LocalExposureDownsample),
+		std::max(1u, (height + LocalExposureDownsample - 1) / LocalExposureDownsample)
+	};
+}
 
-	_shader.Bind(cmd, binding);
-	cmd->dispatch((state.framebuffer.width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (state.framebuffer.height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
-	paramsSSBO->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::TransferRead);
-
-	std::vector<uint32_t> bins;
-	bins.resize(256, 0);
-	if (!paramsSSBO->GetBuffer()->Readback(cmd, bins.data(), bins.size() * sizeof(uint32_t), sizeof(glm::ivec2)))
+void AutoExposurePass::Process(
+	const std::shared_ptr<Texture2D>& hdrColor,
+	const std::shared_ptr<StorageBlock>& histogramBuffer,
+	const std::shared_ptr<Texture2D>& localLuminance,
+	const std::shared_ptr<Texture2D>& localBilateralTemp,
+	const std::shared_ptr<Texture2D>& localExposureMap,
+	bool& localExposureMapIsNeutral,
+	RenderState& state)
+{
+	if (!hdrColor || hdrColor->IsEmpty() || !localExposureMap || localExposureMap->IsEmpty())
 		return;
 
-	static std::once_flag onceFlag;
-	static float lumenTable[256];
-	std::call_once(onceFlag, [&]()-> void {
-		for (int i = 0; i < 256; i++)
-		{
-			float normalized = i / 255.0;
-			float ev = GlobalConfig::AutoExposure_MIN_EV + normalized * GlobalConfig::AutoExposure_EV_RANGE;
-			lumenTable[i] = pow(2.0, ev);
-		}
-		});
+	if (state.option.flags.autoExposureOn && histogramBuffer && histogramBuffer->GetSize() >= sizeof(HistogramSSBOParams))
+		UpdateGlobalExposure(hdrColor, histogramBuffer, state);
+	else if (!state.option.flags.autoExposureOn)
+	{
+		_lastAdaptationTimestampUs = 0;
+		_adaptationInitialized = false;
+	}
 
-	// 统计总像素数和总的光照
+	if (state.option.flags.localExposureOn
+		&& localLuminance && !localLuminance->IsEmpty()
+		&& localBilateralTemp && !localBilateralTemp->IsEmpty())
+	{
+		UpdateLocalExposure(hdrColor, localLuminance, localBilateralTemp, localExposureMap, state);
+		localExposureMapIsNeutral = false;
+		return;
+	}
+	if (localExposureMapIsNeutral)
+		return;
+
+	auto cmd = VKCONTEXT->GetCommandBuffer();
+	localExposureMap->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+	auto range = vk::ImageSubresourceRange()
+		.setAspectMask(vk::ImageAspectFlagBits::eColor)
+		.setBaseMipLevel(0).setLevelCount(1)
+		.setBaseArrayLayer(0).setLayerCount(1);
+	cmd->clearColorImage(localExposureMap->GetImage(), vk::ImageLayout::eGeneral, vk::ClearColorValue{ 0.0f, 0.0f, 0.0f, 0.0f }, range);
+	localExposureMap->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
+	cmd->SubmitNow();
+	localExposureMapIsNeutral = true;
+}
+
+void AutoExposurePass::UpdateGlobalExposure(
+	const std::shared_ptr<Texture2D>& hdrColor,
+	const std::shared_ptr<StorageBlock>& histogramBuffer,
+	RenderState& state)
+{
+	const uint32_t width = hdrColor->GetWidth();
+	const uint32_t height = hdrColor->GetHeight();
+	HistogramSSBOParams params{};
+	params.screenSize = glm::ivec2(width, height);
+	histogramBuffer->WriteData(&params, sizeof(params));
+
+	auto cmd = VKCONTEXT->GetCommandBuffer();
+	hdrColor->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
+	ComputeBindingRecord binding;
+	binding.SetStorageBlock(histogramBuffer, 0);
+	binding.SetStorageImage(hdrColor, vk::ImageAspectFlagBits::eColor, 1);
+	_histogramShader.Bind(cmd, binding);
+	cmd->dispatch(
+		(width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X,
+		(height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y,
+		1);
+	histogramBuffer->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::TransferRead);
+
+	std::array<uint32_t, HistogramBinCount> bins{};
+	if (!histogramBuffer->Readback(cmd, bins.data(), sizeof(bins), sizeof(glm::ivec2)))
+		return;
+
+	static const std::array<double, HistogramBinCount> luminanceByBin = [] {
+		std::array<double, HistogramBinCount> values{};
+		for (uint32_t i = 0; i < HistogramBinCount; ++i)
+		{
+			const double normalized = double(i) / double(HistogramBinCount - 1);
+			const double ev = GlobalConfig::AutoExposure_MIN_EV + normalized * GlobalConfig::AutoExposure_EV_RANGE;
+			values[i] = std::exp2(ev);
+		}
+		return values;
+	}();
+
+	uint64_t sampleCount = 0;
+	for (uint32_t count : bins)
+		sampleCount += count;
+
 	double sumLuminance = 0.0;
-	uint32_t samplerCount = 0;
-	uint32_t validCount = 0;
-
-	for (int i = 0; i < 256; i++)
+	uint64_t validCount = 0;
+	const uint64_t lowThreshold = uint64_t(double(sampleCount) * 0.10);
+	const uint64_t highThreshold = uint64_t(double(sampleCount) * 0.90);
+	uint64_t cumulative = 0;
+	for (uint32_t i = 0; i < HistogramBinCount; ++i)
 	{
-		sumLuminance += lumenTable[i] * bins[i];
-		samplerCount += bins[i];
-	}
-	validCount = samplerCount;
-
-	static bool skip = false;
-
-	if (!skip)
-	{
-
-		// 剔除无效的亮度范围（去掉极端值）
-		uint32_t cumulative = 0;
-		float lowPercentile = 0.1;   // 忽略最暗 10%
-		float highPercentile = 0.9;  // 忽略最亮 10%
-		uint32_t lowThreshold = samplerCount * lowPercentile;
-		uint32_t highThreshold = samplerCount * highPercentile;
-
-		for (int i = 0; i < 256; i++)
-		{
-			if (bins[i] == 0) continue;
-
-			uint32_t newCumulative = cumulative + bins[i];
-			if (!(cumulative > lowThreshold && newCumulative < highThreshold))
-			{
-				if (cumulative >= highThreshold || newCumulative <= lowThreshold)
-				{
-					int count = bins[i];
-					sumLuminance -= lumenTable[i] * count;
-					validCount -= count;
-				}
-				else
-				{
-					if (cumulative < lowThreshold && newCumulative >= lowThreshold)
-					{
-						int count = lowThreshold - cumulative;
-						sumLuminance -= lumenTable[i] * count;
-						validCount -= count;
-					}
-					else if (cumulative < highThreshold && newCumulative >= highThreshold)
-					{
-						int count = newCumulative - highThreshold;
-						sumLuminance -= lumenTable[i] * count;
-						validCount -= count;
-					}
-				}
-			}
-			cumulative = newCumulative;
-		}
+		const uint64_t binStart = cumulative;
+		const uint64_t binEnd = binStart + bins[i];
+		const uint64_t keptStart = std::max(binStart, lowThreshold);
+		const uint64_t keptEnd = std::min(binEnd, highThreshold);
+		const uint64_t kept = keptEnd > keptStart ? keptEnd - keptStart : 0;
+		sumLuminance += luminanceByBin[i] * double(kept);
+		validCount += kept;
+		cumulative = binEnd;
 	}
 
-	// 安全处理：如果没有有效像素，用默认值
-	float avgLuminance = (validCount > 0 && sumLuminance > 0) ? (sumLuminance / validCount) : 0.18;
-
-	// 计算曝光值（映射到中灰色）
-	float targetLuminance = 0.18; // 18% 灰
-	float targetExposure = targetLuminance / avgLuminance;
-
-	// 限制曝光范围（防止闪烁/过激）
-	float targetEV = log2(targetExposure);
-
-	float currentEV;
-	//float deltaSecond = float(state.renderRecord.currentRenderMicroTimeStamp - state.renderRecord.prevRenderMicroTimeStamp) / 1000000.f;
-	float deltaSecond = 1.0f;
-	if (deltaSecond < 0.f)
+	const double averageLuminance = validCount > 0 ? sumLuminance / double(validCount) : 0.18;
+	const float targetEV = float(std::log2(0.18 / std::max(averageLuminance, 1e-8)));
+	const int64_t currentTimestampUs = state.renderRecord.frameStartMicroTimeStamp;
+	const float previousEV = _adaptationInitialized
+		? _adaptedEV100
+		: state.option.postProcessParams.EV100;
+	const float deltaSecond = _adaptationInitialized && currentTimestampUs >= _lastAdaptationTimestampUs
+		? float(currentTimestampUs - _lastAdaptationTimestampUs) * 1e-6f
+		: 0.0f;
+	const float timeConstant = targetEV >= previousEV
+		? state.option.postProcessParams.exposureIncreaseTimeConstant
+		: state.option.postProcessParams.exposureDecreaseTimeConstant;
+	float currentEV = previousEV;
+	if (!_adaptationInitialized)
+		currentEV = previousEV;
+	else if (timeConstant > 0.0f)
 	{
-		currentEV = targetEV;
+		const float alpha = 1.0f - std::exp(-deltaSecond / timeConstant);
+		currentEV = previousEV + (targetEV - previousEV) * alpha;
 	}
 	else
-	{
-		constexpr float AdaptationSpeed = 4.0f;  // 适应速度，单位 EV/秒
-		float maxDeltaEV = AdaptationSpeed * deltaSecond;
-		float deltaEV = targetEV - state.renderRecord.prevEV100;
-		deltaEV = std::clamp(deltaEV, -maxDeltaEV, maxDeltaEV);
-		currentEV = state.renderRecord.prevEV100 + deltaEV;
-	}
+		currentEV = targetEV;
+	_adaptedEV100 = std::clamp(currentEV,
+		GlobalConfig::AutoExposure_MIN_EV, GlobalConfig::AutoExposure_MAX_EV);
+	_lastAdaptationTimestampUs = currentTimestampUs;
+	_adaptationInitialized = true;
+	state.option.postProcessParams.EV100 = _adaptedEV100;
+}
 
-	currentEV = std::clamp(currentEV, GlobalConfig::AutoExposure_MIN_EV, GlobalConfig::AutoExposure_MAX_EV);
+void AutoExposurePass::UpdateLocalExposure(
+	const std::shared_ptr<Texture2D>& hdrColor,
+	const std::shared_ptr<Texture2D>& localLuminance,
+	const std::shared_ptr<Texture2D>& localBilateralTemp,
+	const std::shared_ptr<Texture2D>& localExposureMap,
+	RenderState& state)
+{
+	const uint32_t localWidth = localLuminance->GetWidth();
+	const uint32_t localHeight = localLuminance->GetHeight();
+	auto cmd = VKCONTEXT->GetCommandBuffer();
+	hdrColor->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
+	localLuminance->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+	ComputeBindingRecord luminanceBinding;
+	luminanceBinding.SetUniformTexture(hdrColor, vk::ImageAspectFlagBits::eColor, 0);
+	luminanceBinding.SetStorageImage(localLuminance, vk::ImageAspectFlagBits::eColor, 1);
+	_localLuminanceShader.Bind(cmd, luminanceBinding);
+	cmd->dispatch(
+		(localWidth + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X,
+		(localHeight + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y,
+		1);
+	localLuminance->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
 
-	float finalExposure = pow(2.0f, currentEV);
-	state.option.postProcessParams.EV100 = currentEV;
+	const auto& option = state.option.postProcessParams;
+	LocalBilateralParams params{};
+	params.globalLogLuminance = std::log2(0.18f) - option.EV100;
+	params.strength = std::clamp(option.localExposureStrength, 0.0f, 1.0f);
+	params.maxStops = std::max(option.localExposureMaxStops, 0.0f);
+	params.spatialSigma = std::max(option.localExposureSpatialSigma, 0.01f);
+	params.rangeSigma = std::max(option.localExposureRangeSigma, 0.01f);
 
-	//std::cout << std::format("exposure = {}\n", state.common.EV100);
+	localBilateralTemp->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+	ComputeBindingRecord horizontalBinding;
+	horizontalBinding.SetUniformTexture(localLuminance, vk::ImageAspectFlagBits::eColor, 0);
+	horizontalBinding.SetUniformTexture(localLuminance, vk::ImageAspectFlagBits::eColor, 1);
+	horizontalBinding.SetStorageImage(localBilateralTemp, vk::ImageAspectFlagBits::eColor, 2);
+	params.direction = glm::ivec2(1, 0);
+	params.applyCorrection = 0;
+	_localBilateralShader.SetPushConstants(cmd, &params, sizeof(params));
+	_localBilateralShader.Bind(cmd, horizontalBinding);
+	cmd->dispatch(
+		(localWidth + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X,
+		(localHeight + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y,
+		1);
+	localBilateralTemp->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
+
+	localLuminance->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
+	localExposureMap->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+	ComputeBindingRecord verticalBinding;
+	verticalBinding.SetUniformTexture(localBilateralTemp, vk::ImageAspectFlagBits::eColor, 0);
+	verticalBinding.SetUniformTexture(localLuminance, vk::ImageAspectFlagBits::eColor, 1);
+	verticalBinding.SetStorageImage(localExposureMap, vk::ImageAspectFlagBits::eColor, 2);
+	params.direction = glm::ivec2(0, 1);
+	params.applyCorrection = 1;
+	_localBilateralShader.SetPushConstants(cmd, &params, sizeof(params));
+	_localBilateralShader.Bind(cmd, verticalBinding);
+	cmd->dispatch(
+		(localWidth + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X,
+		(localHeight + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y,
+		1);
+	localExposureMap->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
+	cmd->SubmitNow();
 }

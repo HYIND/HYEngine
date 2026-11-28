@@ -27,6 +27,7 @@ layout (binding = 2) uniform sampler2D InputMap[];
 
 layout (push_constant) uniform Param{
 	uint InputMapCount;
+	float bloomThreshold;
 };
 
 #if COMBIN_MODE == 0
@@ -74,7 +75,7 @@ void main()
 	vec3 alphaMul_Color = result.rgb * result.a;
 	alphaMul_Color = clamp(alphaMul_Color, vec3(0), vec3(8000.f));
 	float brightness = dot(alphaMul_Color, vec3(0.2126, 0.7152, 0.0722));
-    if(brightness > 1.6)
+	if(brightness > bloomThreshold)
         brightresult = vec4(alphaMul_Color, result.a);
 	else
 		brightresult = vec4(0.0);

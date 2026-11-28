@@ -10,6 +10,7 @@
 #include "VulkanRenderEngine/RenderPass/BloomPass.h"
 #include "VulkanRenderEngine/RenderPass/CombinPass.h"
 #include "VulkanRenderEngine/RenderPass/GlobalPostProcessPass.h"
+#include "VulkanRenderEngine/RenderPass/AutoExposurePass.h"
 #include "VulkanRenderEngine/RenderPass/EditorOutlinePass.h"
 
 #include "VulkanRenderEngine/SharedTexture.h"
@@ -98,6 +99,9 @@ private:
         std::shared_ptr<Texture2D> sceneColorBuffer;
         std::shared_ptr<Texture2D> firstPersonColorBuffer;
         std::shared_ptr<Texture2D> combinColorBuffer, combinBrightColorBuffer;
+        std::shared_ptr<StorageBlock> autoExposureHistogram;
+        std::shared_ptr<Texture2D> localExposureLuminance, localExposureBilateralTemp, localExposureMap;
+        bool localExposureMapIsNeutral = false;
         std::vector<std::shared_ptr<Texture2D>> bloomMipBuffers;
         // 编辑器选中遮罩（EditorSelectionMaskPass 写、EditorOutlinePass 读）：要活到渲染图之后的后处理段，所以归这里。
         // 只在 GlobalConfig::EditorViewportFeatures 打开时创建
@@ -140,6 +144,7 @@ private:
     std::unique_ptr<CombinPass> _combinPass;
     std::unique_ptr<BloomPass> _globalBloomPass;
     std::unique_ptr<GlobalPostProcessPass> _globalPostProcessPass;
+    std::unique_ptr<AutoExposurePass> _autoExposurePass;
     std::unique_ptr<EditorOutlinePass> _editorOutlinePass;     // 只在 GlobalConfig::EditorViewportFeatures 打开时创建
 
     std::vector<std::shared_ptr<RenderTargetData>> _renderTargets;
@@ -147,10 +152,6 @@ private:
     // 上一张真正提交渲染的帧的相机数据
     camera_compData _cameraCache{};
     bool _cameraCacheValid = false;
-
-    struct {
-        float prevEV100 = 1.0f;
-    }_record;
 
     std::unique_ptr<RenderGraph::Graph> _sceneRenderGraph;
 
@@ -161,7 +162,7 @@ private:
         std::shared_ptr<RenderPassBase> rayTraceGeneral, rayTraceReflect, rayTraceGI, ssr, ssgi;
         std::shared_ptr<RenderPassBase> ddgiUpdate, ddgiBlend, ddgiApply, ddgiProbeDraw;
         std::shared_ptr<RenderPassBase> indirectDiffuseCombin, indirectSpecularCombin, indirectPathTracingCombin, combinIndirectLighting;
-        std::shared_ptr<RenderPassBase> lightDraw, volumeLut, volumeCombine, transparent, effect, autoExposure, gBufferHistoryCopy;
+        std::shared_ptr<RenderPassBase> lightDraw, volumeLut, volumeCombine, transparent, effect, gBufferHistoryCopy;
         // 只在 GlobalConfig::EditorViewportFeatures 打开时创建
         std::shared_ptr<RenderPassBase> editorPick, editorSelectionMask;
         uint32_t hzbMaxLevel = 1;
@@ -174,7 +175,7 @@ private:
                 &rayTraceGeneral, &rayTraceReflect, &rayTraceGI, &ssr, &ssgi,
                 &ddgiUpdate, &ddgiBlend, &ddgiApply, &ddgiProbeDraw,
                 &indirectDiffuseCombin, &indirectSpecularCombin, &indirectPathTracingCombin, &combinIndirectLighting,
-                &lightDraw, &volumeLut, &volumeCombine, &transparent, &effect, &autoExposure, &gBufferHistoryCopy, &editorPick, &editorSelectionMask })
+                &lightDraw, &volumeLut, &volumeCombine, &transparent, &effect, &gBufferHistoryCopy, &editorPick, &editorSelectionMask })
             {
                 if (*pass)
                     f(**pass);

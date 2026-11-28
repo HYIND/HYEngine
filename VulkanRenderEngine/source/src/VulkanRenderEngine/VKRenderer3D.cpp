@@ -128,6 +128,7 @@ void VKRenderer3D::Init_Internal()
 		PassTask<SkinnedPass> skinnedTask;
 		PassTask<CombinPass> combinTask;
 		PassTask<GlobalPostProcessPass> postProcessTask;
+		PassTask<AutoExposurePass> autoExposureTask;
 		PassTask<PreCalculatePass> preCalculateTask;
 
 		if (!_globalBloomPass)
@@ -138,6 +139,13 @@ void VKRenderer3D::Init_Internal()
 			combinTask = pool.Submit([] { return std::make_unique<CombinPass>("shader/postprocess/combin.comp"); });
 		if (!_globalPostProcessPass)
 			postProcessTask = pool.Submit([] { return std::make_unique<GlobalPostProcessPass>("shader/postprocess/globalpostprocess.comp"); });
+		if (!_autoExposurePass)
+			autoExposureTask = pool.Submit([] {
+				return std::make_unique<AutoExposurePass>(
+					"shader/AutoExposure/histogram.comp",
+					"shader/AutoExposure/localLuminance.comp",
+					"shader/AutoExposure/localBilateral.comp");
+				});
 		if (!_preCalculatePass)
 			preCalculateTask = pool.Submit([] { return std::make_unique<PreCalculatePass>(); });
 
@@ -145,6 +153,7 @@ void VKRenderer3D::Init_Internal()
 		if (skinnedTask) _skinnedPass = skinnedTask->get();
 		if (combinTask) _combinPass = combinTask->get();
 		if (postProcessTask) _globalPostProcessPass = postProcessTask->get();
+		if (autoExposureTask) _autoExposurePass = autoExposureTask->get();
 		if (preCalculateTask) _preCalculatePass = preCalculateTask->get();
 	}
 
@@ -187,6 +196,11 @@ void VKRenderer3D::InitRenderTarget()
 
 		renderTarget->combinColorBuffer = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
 		renderTarget->combinBrightColorBuffer = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
+		renderTarget->autoExposureHistogram = AutoExposurePass::CreateHistogramBuffer();
+		const glm::u32vec2 localExposureSize = AutoExposurePass::GetLocalExposureSize(scr_width, scr_height);
+		renderTarget->localExposureLuminance = std::make_shared<Texture2D>(localExposureSize.x, localExposureSize.y, vk::Format::eR16G16B16A16Sfloat, config);
+		renderTarget->localExposureBilateralTemp = std::make_shared<Texture2D>(localExposureSize.x, localExposureSize.y, vk::Format::eR16G16B16A16Sfloat, config);
+		renderTarget->localExposureMap = std::make_shared<Texture2D>(localExposureSize.x, localExposureSize.y, vk::Format::eR16G16B16A16Sfloat, config);
 
 		for (uint32_t level = 0; level < bloomLevel; level++)
 		{
@@ -656,7 +670,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 		auto volumeLutTask = pool.Submit([volumeShared] { return std::make_unique<VolumeLutPass>("shader/Volume/VolumeLut.comp", volumeShared); });
 		auto volumeCombineTask = pool.Submit([volumeShared] { return std::make_unique<VolumeCombinePass>("shader/Volume/VolumeCalculate.comp", volumeShared); });
 
-		auto autoExposureTask = pool.Submit([] { return std::make_unique<AutoExposurePass>("shader/AutoExposure/histogram.comp"); });
 		auto gBufferHistoryCopyTask = pool.Submit([] { return std::make_unique<GBufferHistoryCopyPass>(); });
 
 		// 间接光合成：漫反射 / 镜面 / 路径追踪三路分别合成，最后加到场景颜色（分工见 IndirectLightingPolicy.h）
@@ -696,7 +709,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 		auto volumeCombinePass = volumeCombineTask->get();
 		auto transparentPass = transparentTask->get();
 		auto effectPass = effectTask->get();
-		auto autoExposurePass = autoExposureTask->get();
 		auto gBufferHistoryCopyPass = gBufferHistoryCopyTask->get();
 
 		// ---- 4. Pass 之间的连接（与原先串行构造时的顺序一致） ----
@@ -768,7 +780,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 		passes->volumeCombine = std::move(volumeCombinePass);
 		passes->transparent = std::move(transparentPass);
 		passes->effect = std::move(effectPass);
-		passes->autoExposure = std::move(autoExposurePass);
 		passes->gBufferHistoryCopy = std::move(gBufferHistoryCopyPass);
 
 		// 编辑器视口：拾取（读回实体 ID 缓冲）。游戏里不创建
@@ -891,13 +902,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 	// G-Buffer 历史：读历史的节点都执行完后，把本帧的 gPosition / gNormal / gDepthStencil 拷进历史
 	auto gBufferHistoryCopyNode = _sceneRenderGraph->AddNode("gBufferHistoryCopyNode");
 	// 后处理
-	auto postProcessFence = _sceneRenderGraph->AddFence("postProcessFence");
-	postProcessFence->After(transprantFence);
-
-	// 曝光计算
-	auto autoExposureNode = _sceneRenderGraph->AddNode("autoExposureNode");
-
-
 	using RenderGraphResource = RenderGraph::RenderGraphResource;
 	using TextureLayout = RenderGraph::TextureLayout;
 	using RenderGraphResourceLayout = RenderGraph::RenderGraphResourceLayout;
@@ -1312,10 +1316,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 		)
 		.FrameLocal(ResourceData{ gDepthStencil, graphicsWriteLayout });
 
-	autoExposureNode->SetRenderPass(P.autoExposure)
-		.After(postProcessFence)
-		.External(ExternalResourceData{ Ext_RenderTargetColorBuffer, computeReadLayout });
-
 	// 编辑器拾取：几何之后读实体 ID 缓冲和 gPosition。只有编辑器提交了请求的那一帧真正执行（见 EditorPickPass）。
 	// 两张图都按 computeReadLayout 读：gPosition 同时有 SSAO / 光照等读者，渲染图不给同一资源的多个读者排序，布局必须一致
 	RenderGraph::PassNode* editorPickNode = nullptr;
@@ -1505,19 +1505,35 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 		{
 			{
 				RenderProfileScope scope(profile, RenderProfileStep::Combin);
-				_combinPass->Draw(renderTarget->combinColorBuffer, renderTarget->combinBrightColorBuffer, { renderTarget->sceneColorBuffer ,renderTarget->firstPersonColorBuffer });
+				_combinPass->Draw(renderTarget->combinColorBuffer, renderTarget->combinBrightColorBuffer,
+					{ renderTarget->sceneColorBuffer ,renderTarget->firstPersonColorBuffer }, state->option.bloomParams.threshold);
 			}
+
+			{
+				RenderProfileScope scope(profile, RenderProfileStep::AutoExposure);
+				_autoExposurePass->Process(
+					renderTarget->combinColorBuffer,
+					renderTarget->autoExposureHistogram,
+					renderTarget->localExposureLuminance,
+					renderTarget->localExposureBilateralTemp,
+					renderTarget->localExposureMap,
+					renderTarget->localExposureMapIsNeutral,
+					*state);
+			}
+
 			auto& option = state->option;
 			if (option.flags.bloomOn)
 			{
 				RenderProfileScope scope(profile, RenderProfileStep::Bloom);
 				_globalBloomPass->Draw(renderTarget->combinBrightColorBuffer, renderTarget->bloomMipBuffers);
 			}
+
 			{
 				RenderProfileScope scope(profile, RenderProfileStep::PostProcess);
 				_globalPostProcessPass->Draw(
-					job.finalColor, renderTarget->combinColorBuffer, renderTarget->bloomMipBuffers[0],
+					job.finalColor, renderTarget->combinColorBuffer, renderTarget->bloomMipBuffers[0], renderTarget->localExposureMap,
 					option.flags.bloomOn, option.flags.gammaOn, false,
+					option.bloomParams.intensity,
 					pow(2.0f, option.postProcessParams.EV100), option.postProcessParams.gamma
 				);
 
@@ -1528,7 +1544,6 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 		}
 
 		RenderProfileScope scope(profile, RenderProfileStep::Finish);
-		_record.prevEV100 = state->option.postProcessParams.EV100;
 	}
 }
 
@@ -1638,7 +1653,6 @@ void VKRenderer3D::SetupRenderState(RenderState& state, const Frame3DData& data)
 	state.framebuffer.width = scr_width;
 	state.framebuffer.height = scr_height;
 
-	state.renderRecord.prevEV100 = _record.prevEV100;
 }
 
 void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)

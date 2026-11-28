@@ -1,0 +1,47 @@
+#version 460
+
+#ifndef work_size_x
+#define work_size_x 8
+#endif
+#ifndef work_size_y
+#define work_size_y 8
+#endif
+#ifndef DOWNSAMPLE
+#define DOWNSAMPLE 4
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D hdrColor;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D logLuminanceImage;
+
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+void main()
+{
+    ivec2 dst = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 dstSize = imageSize(logLuminanceImage);
+    if (any(greaterThanEqual(dst, dstSize)))
+        return;
+
+    ivec2 srcSize = textureSize(hdrColor, 0);
+    float sumLogLuminance = 0.0;
+    uint sampleCount = 0u;
+    ivec2 srcOrigin = dst * DOWNSAMPLE;
+    for (int y = 0; y < DOWNSAMPLE; ++y)
+    {
+        for (int x = 0; x < DOWNSAMPLE; ++x)
+        {
+            ivec2 src = srcOrigin + ivec2(x, y);
+            if (any(greaterThanEqual(src, srcSize)))
+                continue;
+            vec3 color = texelFetch(hdrColor, src, 0).rgb;
+            float luminance = max(dot(max(color, vec3(0.0)), LUMA), 1e-6);
+            sumLogLuminance += log2(luminance);
+            ++sampleCount;
+        }
+    }
+
+    float logLuminance = sampleCount > 0u ? sumLogLuminance / float(sampleCount) : log2(1e-6);
+    imageStore(logLuminanceImage, dst, vec4(logLuminance, 0.0, 0.0, 1.0));
+}

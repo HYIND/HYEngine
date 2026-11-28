@@ -26,4 +26,7 @@ namespace RenderOptionPanels
 
 	// 按 PostProcessFlags 的字段名打开对应面板（已打开则置前）；没有关联面板返回 false
 	bool OpenForFlag(std::string_view flagName);
+
+	// 后期处理开关与参数的单一入口面板
+	void OpenPostProcessOption();
 }

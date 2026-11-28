@@ -1,0 +1,67 @@
+#version 460
+
+#ifndef work_size_x
+#define work_size_x 8
+#endif
+#ifndef work_size_y
+#define work_size_y 8
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D sourceLuminance;
+layout(set = 0, binding = 1) uniform sampler2D guideLuminance;
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D outputImage;
+
+layout(push_constant) uniform Params
+{
+    ivec2 direction;
+    float globalLogLuminance;
+    float strength;
+    float maxStops;
+    float spatialSigma;
+    float rangeSigma;
+    uint applyCorrection;
+} params;
+
+const int FILTER_RADIUS = 8;
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outputImage);
+    if (any(greaterThanEqual(pixel, size)))
+        return;
+
+    float guideCenter = texelFetch(guideLuminance, pixel, 0).r;
+    float weightedSum = 0.0;
+    float weightSum = 0.0;
+    float spatialDenom = 2.0 * params.spatialSigma * params.spatialSigma;
+    float rangeDenom = 2.0 * params.rangeSigma * params.rangeSigma;
+
+    for (int i = -FILTER_RADIUS; i <= FILTER_RADIUS; ++i)
+    {
+        ivec2 offset = params.direction * i;
+        ivec2 samplePixel = clamp(pixel + offset, ivec2(0), size - 1);
+        float guideSample = texelFetch(guideLuminance, samplePixel, 0).r;
+        float sourceSample = texelFetch(sourceLuminance, samplePixel, 0).r;
+        float spatialWeight = exp(-float(i * i) / max(spatialDenom, 1e-6));
+        float rangeDelta = guideSample - guideCenter;
+        float rangeWeight = exp(-(rangeDelta * rangeDelta) / max(rangeDenom, 1e-6));
+        float weight = spatialWeight * rangeWeight;
+        weightedSum += sourceSample * weight;
+        weightSum += weight;
+    }
+
+    float baseLogLuminance = weightSum > 1e-6 ? weightedSum / weightSum : guideCenter;
+    float value = baseLogLuminance;
+    if (params.applyCorrection != 0u)
+    {
+        // Compress only the low-frequency base layer; the post-process keeps
+        // the original HDR detail layer intact.
+        value = clamp(
+            -(baseLogLuminance - params.globalLogLuminance) * clamp(params.strength, 0.0, 1.0),
+            -max(params.maxStops, 0.0), max(params.maxStops, 0.0));
+    }
+    imageStore(outputImage, pixel, vec4(value, 0.0, 0.0, 1.0));
+}

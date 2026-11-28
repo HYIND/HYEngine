@@ -17,13 +17,13 @@ CombinPass::CombinPass(const std::string& computerShaderPath)
 		.AddStorageImage(0)
 		.AddStorageImage(1)
 		.AddUnifromVariableTextureArray(2, 20)
-		.AddPushConstant(sizeof(uint32_t));
+		.AddPushConstant(sizeof(uint32_t) + sizeof(float));
 
 	if (config.Validate())
 		_shader.Create(config);
 }
 
-void CombinPass::Draw(std::shared_ptr<Texture2D>& destColorTexture, std::shared_ptr<Texture2D>& destBrightTexture, const std::vector<std::shared_ptr<Texture2D>>& colorBuffers)
+void CombinPass::Draw(std::shared_ptr<Texture2D>& destColorTexture, std::shared_ptr<Texture2D>& destBrightTexture, const std::vector<std::shared_ptr<Texture2D>>& colorBuffers, float bloomThreshold)
 {
 	if (
 		!destColorTexture
@@ -47,10 +47,11 @@ void CombinPass::Draw(std::shared_ptr<Texture2D>& destColorTexture, std::shared_
 	_binding.SetStorageImage(destBrightTexture, vk::ImageAspectFlagBits::eColor, 1);
 	_binding.SetUniformTextureArray(colorBuffers, vk::ImageAspectFlagBits::eColor, 2);
 
-	uint32_t count = std::min(Max_Color_Buffer_Count, (uint32_t)colorBuffers.size());
+	struct PushConstants { uint32_t inputMapCount; float bloomThreshold; };
+	PushConstants pushConstants{ std::min(Max_Color_Buffer_Count, (uint32_t)colorBuffers.size()), std::max(0.0f, bloomThreshold) };
 
 	_shader.Bind(cmd, _binding);
-	_shader.SetPushConstants(cmd, &count, sizeof(count));
+	_shader.SetPushConstants(cmd, &pushConstants, sizeof(pushConstants));
 
 	cmd->dispatch((width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
 

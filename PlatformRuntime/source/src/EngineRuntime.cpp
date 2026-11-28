@@ -279,20 +279,23 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSGITracePa
 	maxAccumulateCount, filterCount, fogVolumeMode)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSAOParams, radius, bias)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::BloomParams, threshold, intensity)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessParams, EV100, gamma)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessParams,
+	EV100, gamma, exposureIncreaseTimeConstant, exposureDecreaseTimeConstant,
+	localExposureStrength, localExposureMaxStops, localExposureSpatialSigma, localExposureRangeSigma)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::TransparentParams, mode)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessFlags,
 	bloomOn, gammaOn, lightDrawOn, ddgiProbeDrawOn, drawTransparent, ssrOn, ssgiOn, skyboxOn,
 	exponentialHeightFogOn, atmosphereOn, volumetricCloudOn, rayTraceReflectOn, rayTraceGIOn,
-	ddgiOn, autoExposureOn, calculateOcclusionCulling)
+	ddgiOn, autoExposureOn, localExposureOn, calculateOcclusionCulling)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption,
 	rayTraceGeneralParams, rayTraceReflectParams, rayTraceGIParams, ssrTraceParams,
 	ssgiTraceParams, exponentialHeightFogParams, atmosphereParams, volumetricCloudParams,
-	ssaoParams, postProcessParams, transparentParams, ddgiParams, flags)
+	ssaoParams, bloomParams, postProcessParams, transparentParams, ddgiParams, flags)
 
 EngineRuntime::EngineRuntime() = default;
 

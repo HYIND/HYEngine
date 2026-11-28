@@ -44,6 +44,7 @@ enum class RenderProfileStep : uint32_t
 	ClearTargets,
 	SceneGraph,				// SceneRenderGraph 整体
 	Combin,
+	AutoExposure,
 	Bloom,
 	PostProcess,
 	Finish,					// 3D 收尾：记下这一帧的 EV100（在后处理那一段里）
@@ -67,6 +68,7 @@ inline const char* RenderProfileStepName(RenderProfileStep step)
 	case RenderProfileStep::ClearTargets:			return "清屏";
 	case RenderProfileStep::SceneGraph:				return "SceneRenderGraph";
 	case RenderProfileStep::Combin:					return "Combin";
+	case RenderProfileStep::AutoExposure:				return "AutoExposure";
 	case RenderProfileStep::Bloom:					return "Bloom";
 	case RenderProfileStep::PostProcess:			return "PostProcess";
 	case RenderProfileStep::Finish:					return "Finish";
@@ -86,6 +88,7 @@ inline const char* RenderProfileStepTip(RenderProfileStep step)
 	case RenderProfileStep::PreSubmit:		return "PreCalculate 与 Skinned 录完后的 SubmitNowAndWait，含 GPU 执行";
 	case RenderProfileStep::ClearTargets:	return "清 sceneColorBuffer / firstPersonColorBuffer 并等待";
 	case RenderProfileStep::SceneGraph:		return "SceneRenderGraph::Execute 整体（含等图内 GPU 工作做完），展开看每个 Pass 的 CPU / GPU 耗时";
+	case RenderProfileStep::AutoExposure:	return "Combin 后的全局直方图测光与局部曝光 bilateral 处理；直方图读回会等待 GPU";
 	case RenderProfileStep::Render2D:		return "VKRenderer2D：精灵 / 调试线叠到最终画面，含上传实例和绘制两次 SubmitNowAndWait；没有 2D 内容或 2D 层关闭时是空段";
 	default:								return nullptr;
 	}

@@ -78,7 +78,9 @@ namespace
 
 	// 不在左下角 PostProcessFlags 列表里显示的字段：属于调试开关，只在对应面板里开关
 	//   ddgiProbeDrawOn：DDGI 探针可视化，在 DDGI 参数面板 / DDGI 调试窗口里开
-	constexpr std::string_view kHiddenFlags[] = { "ddgiProbeDrawOn" };
+	constexpr std::string_view kHiddenFlags[] = {
+		"ddgiProbeDrawOn", "bloomOn", "gammaOn", "autoExposureOn", "localExposureOn"
+	};
 
 	struct PanelState
 	{
@@ -91,6 +93,99 @@ namespace
 	{
 		static std::array<PanelState, kPanelCount> states;
 		return states;
+	}
+
+	bool& PostProcessOptionVisible()
+	{
+		static bool visible = false;
+		return visible;
+	}
+
+	void DrawPostProcessOptionPanel(EditorApp* app)
+	{
+		bool& visible = PostProcessOptionVisible();
+		if (!visible)
+			return;
+
+		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		ImGui::SetNextWindowSize(ImVec2(440.0f, 620.0f), ImGuiCond_FirstUseEver);
+		if (!ImGui::Begin("PostProcessOption", &visible, ImGuiWindowFlags_NoDocking))
+		{
+			ImGui::End();
+			return;
+		}
+
+		if (!app)
+		{
+			ImGui::TextDisabled("渲染器未就绪");
+			ImGui::End();
+			return;
+		}
+
+		auto option = app->GetOption();
+		const Scene3DRenderOption defaults{};
+		bool changed = false;
+		PropertiesHelper::SetNextPropertyFieldWidth(280.0f, 0.56f);
+
+		if (ImGui::CollapsingHeader("Bloom", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::PushID("PostProcessBloom");
+			changed |= ImGui::Checkbox("启用 Bloom", &option.flags.bloomOn);
+			changed |= ImGui::SliderFloat("阈值", &option.bloomParams.threshold, 0.0f, 10.0f, "%.2f");
+			changed |= PropertiesHelper::ResetButton("bloomThreshold", option.bloomParams.threshold, defaults.bloomParams.threshold);
+			changed |= ImGui::SliderFloat("强度", &option.bloomParams.intensity, 0.0f, 5.0f, "%.2f");
+			changed |= PropertiesHelper::ResetButton("bloomIntensity", option.bloomParams.intensity, defaults.bloomParams.intensity);
+			ImGui::PopID();
+		}
+
+		if (ImGui::CollapsingHeader("Gamma", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::PushID("PostProcessGamma");
+			changed |= ImGui::Checkbox("启用 Gamma", &option.flags.gammaOn);
+			changed |= ImGui::SliderFloat("Gamma 值", &option.postProcessParams.gamma, 0.1f, 4.0f, "%.2f");
+			changed |= PropertiesHelper::ResetButton("gamma", option.postProcessParams.gamma, defaults.postProcessParams.gamma);
+			ImGui::PopID();
+		}
+
+		if (ImGui::CollapsingHeader("自动曝光", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::PushID("PostProcessAutoExposure");
+			changed |= ImGui::Checkbox("启用自动曝光", &option.flags.autoExposureOn);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("启用后 EV100 由自动曝光系统接管；手动 EV100 仅作为启用时的初始值。");
+
+			ImGui::BeginDisabled(option.flags.autoExposureOn);
+			changed |= ImGui::SliderFloat("初始 EV100", &option.postProcessParams.EV100, -6.0f, 12.0f, "%.2f EV");
+			changed |= PropertiesHelper::ResetButton("initialEV100", option.postProcessParams.EV100, defaults.postProcessParams.EV100);
+			ImGui::EndDisabled();
+			if (option.flags.autoExposureOn && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("自动曝光开启时手动 EV100 不可调；关闭自动曝光后可手动设置。");
+
+			changed |= ImGui::SliderFloat("变亮适应时间", &option.postProcessParams.exposureIncreaseTimeConstant, 0.0f, 5.0f, "%.2f 秒");
+			changed |= PropertiesHelper::ResetButton("exposureIncreaseTimeConstant", option.postProcessParams.exposureIncreaseTimeConstant, defaults.postProcessParams.exposureIncreaseTimeConstant);
+			changed |= ImGui::SliderFloat("变暗适应时间", &option.postProcessParams.exposureDecreaseTimeConstant, 0.0f, 5.0f, "%.2f 秒");
+			changed |= PropertiesHelper::ResetButton("exposureDecreaseTimeConstant", option.postProcessParams.exposureDecreaseTimeConstant, defaults.postProcessParams.exposureDecreaseTimeConstant);
+			ImGui::PopID();
+		}
+
+		if (ImGui::CollapsingHeader("局部曝光", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::PushID("PostProcessLocalExposure");
+			changed |= ImGui::Checkbox("启用局部曝光", &option.flags.localExposureOn);
+			changed |= ImGui::SliderFloat("强度", &option.postProcessParams.localExposureStrength, 0.0f, 1.0f, "%.2f");
+			changed |= PropertiesHelper::ResetButton("localExposureStrength", option.postProcessParams.localExposureStrength, defaults.postProcessParams.localExposureStrength);
+			changed |= ImGui::SliderFloat("最大修正", &option.postProcessParams.localExposureMaxStops, 0.0f, 5.0f, "%.2f EV");
+			changed |= PropertiesHelper::ResetButton("localExposureMaxStops", option.postProcessParams.localExposureMaxStops, defaults.postProcessParams.localExposureMaxStops);
+			changed |= ImGui::SliderFloat("空间 Sigma", &option.postProcessParams.localExposureSpatialSigma, 0.5f, 12.0f, "%.2f");
+			changed |= PropertiesHelper::ResetButton("localExposureSpatialSigma", option.postProcessParams.localExposureSpatialSigma, defaults.postProcessParams.localExposureSpatialSigma);
+			changed |= ImGui::SliderFloat("亮度 Sigma", &option.postProcessParams.localExposureRangeSigma, 0.1f, 3.0f, "%.2f EV");
+			changed |= PropertiesHelper::ResetButton("localExposureRangeSigma", option.postProcessParams.localExposureRangeSigma, defaults.postProcessParams.localExposureRangeSigma);
+			ImGui::PopID();
+		}
+
+		if (changed)
+			app->SetOption(option);
+		ImGui::End();
 	}
 
 	void Open(size_t index)
@@ -655,6 +750,7 @@ namespace RenderOptionPanels
 
 	void Draw(EditorApp* app)
 	{
+		DrawPostProcessOptionPanel(app);
 		for (size_t i = 0; i < kPanels.size(); ++i)
 		{
 			auto& s = States()[i];
@@ -675,6 +771,11 @@ namespace RenderOptionPanels
 			return false;
 		Open(size_t(panel));
 		return true;
+	}
+
+	void OpenPostProcessOption()
+	{
+		PostProcessOptionVisible() = true;
 	}
 
 	bool DrawFlags(Scene3DRenderOption& option)

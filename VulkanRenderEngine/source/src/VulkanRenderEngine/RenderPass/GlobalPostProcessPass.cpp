@@ -7,6 +7,7 @@
 struct alignas(16) Params {
 	float exposureValue;
 	float gammaValue;
+	float bloomIntensity;
 	uint32_t gammaEnable;
 	uint32_t bloomEnable;
 	uint32_t filpY;
@@ -23,6 +24,7 @@ GlobalPostProcessPass::GlobalPostProcessPass(const std::string& computeShaderPat
 		.AddStorageImage(0)
 		.AddUnifromTexture(1)
 		.AddUnifromTexture(2)
+		.AddUnifromTexture(3)
 		.AddPushConstant(sizeof(Params));
 
 	if (config.Validate())
@@ -34,8 +36,9 @@ void GlobalPostProcessPass::Draw(
 	std::shared_ptr<Texture2D> outPut,
 	std::shared_ptr<Texture2D> colorBuffer,
 	std::shared_ptr<Texture2D> bloomBlurMap,
+	std::shared_ptr<Texture2D> localExposureMap,
 	bool bloom_on, bool gamma_on, bool flipY,
-	float exposureValue, float gammaValue
+	float bloomIntensity, float exposureValue, float gammaValue
 )
 {
 	if (!outPut
@@ -44,18 +47,21 @@ void GlobalPostProcessPass::Draw(
 		|| colorBuffer->IsEmpty()
 		|| !bloomBlurMap
 		|| bloomBlurMap->IsEmpty()
+		|| !localExposureMap
+		|| localExposureMap->IsEmpty()
 		)
 		return;
 
 	uint32_t width = outPut->GetWidth();
 	uint32_t height = outPut->GetHeight();
 
-	Params params{ .exposureValue = exposureValue, .gammaValue = gammaValue, .gammaEnable = gamma_on, .bloomEnable = bloom_on, .filpY = flipY };
+	Params params{ .exposureValue = exposureValue, .gammaValue = gammaValue, .bloomIntensity = bloomIntensity, .gammaEnable = gamma_on, .bloomEnable = bloom_on, .filpY = flipY };
 
 	ComputeBindingRecord binding;
 	binding.SetStorageImage(outPut, vk::ImageAspectFlagBits::eColor, 0);
 	binding.SetUniformTexture(colorBuffer, vk::ImageAspectFlagBits::eColor, 1);
 	if (bloom_on) binding.SetUniformTexture(bloomBlurMap, vk::ImageAspectFlagBits::eColor, 2);
+	binding.SetUniformTexture(localExposureMap, vk::ImageAspectFlagBits::eColor, 3);
 
 	auto cmd = VKCONTEXT->GetCommandBuffer();
 

@@ -13,8 +13,9 @@ public:
 		std::shared_ptr<Texture2D> outPut,
 		std::shared_ptr<Texture2D> colorBuffer,
 		std::shared_ptr<Texture2D> bloomBlurMap,
+		std::shared_ptr<Texture2D> localExposureMap,
 		bool bloom_on, bool gamma_on, bool flipY,
-		float exposureValue, float gammaValue
+		float bloomIntensity, float exposureValue, float gammaValue
 	);
 
 private:

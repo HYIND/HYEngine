@@ -5249,7 +5249,8 @@ void ImguiLayout::DrawOptions(EditorApp* editorApp)
 		change |= RenderOptionPanels::DrawFlags(option);
 		ImGui::PopID();
 	}
-	change |= PropertiesHelper::DrawWithTitle("PostProcessParams", option.postProcessParams);
+	if (ImGui::Button("PostProcessOption"))
+		RenderOptionPanels::OpenPostProcessOption();
 	if (change)
 		editorApp->SetOption(option);
 

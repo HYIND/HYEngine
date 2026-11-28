@@ -13,10 +13,12 @@ layout (binding = 0, rgba8) uniform image2D outPutColor;
 
 layout (binding = 1) uniform sampler2D colorBuffer;
 layout (binding = 2) uniform sampler2D bloomMap;
+layout (binding = 3) uniform sampler2D localExposureMap;
 
 layout (push_constant) uniform Param{
     float exposureValue;
     float gammaValue;
+    float bloomIntensity;
     bool gammaEnable;
     bool bloomEnable;
     bool filpY;
@@ -54,10 +56,11 @@ void main()
     if(bloomEnable) 
     {
         vec3 bloomColor = texture(bloomMap, filpY ? vec2(TexCoords.x, 1.0 - TexCoords.y): TexCoords).rgb;
-        result += bloomColor;  
+        result += bloomColor * bloomIntensity;
     }
 
-    result *= exposureValue;                    // 曝光控制
+    float localEV = texture(localExposureMap, TexCoords).r;
+    result *= exposureValue * exp2(localEV);    // 全局 EV + 局部 EV
 
     // result = expTone(result)                 // 色调映射
     result = aces(result);                      // 色调映射

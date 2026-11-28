@@ -142,9 +142,20 @@ struct Scene3DRenderOption
 		float bias = 0.05;
 	} ssaoParams;
 
+	struct BloomParams {
+		float threshold = 1.6f;
+		float intensity = 1.0f;
+	} bloomParams;
+
 	struct PostProcessParams {
 		float EV100 = 0.0f;
 		float gamma = 2.2f;
+		float exposureIncreaseTimeConstant = 0.5f; // EV 上升（画面变亮）达到目标变化 63.2% 的时间，秒
+		float exposureDecreaseTimeConstant = 0.5f; // EV 下降（画面变暗）达到目标变化 63.2% 的时间，秒
+		float localExposureStrength = 0.2f; // 局部基础亮度对比压缩强度，0 = 关闭
+		float localExposureMaxStops = 0.7f; // 局部校正最大 EV 档数
+		float localExposureSpatialSigma = 4.0f; // 1/4 分辨率下 bilateral 空间标准差
+		float localExposureRangeSigma = 1.0f; // 对数亮度域下 bilateral 范围标准差（EV）
 	} postProcessParams;
 
 	// 体积云参数。长度单位统一是米，和 AtmosphereParams 一致
@@ -232,7 +243,8 @@ struct Scene3DRenderOption
 		bool rayTraceReflectOn = false;
 		bool rayTraceGIOn = false;
 		bool ddgiOn = false;
-		bool autoExposureOn = false;
+		bool autoExposureOn = true;
+		bool localExposureOn = true;
 		bool calculateOcclusionCulling = true;
 	} flags;
 
