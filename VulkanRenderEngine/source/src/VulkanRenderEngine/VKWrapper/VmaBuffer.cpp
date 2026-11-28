@@ -238,7 +238,7 @@ bool VmaBuffer::Create(VKCore::VulkanDevice* vulkanDevice, const vk::BufferCreat
 
 bool VmaBuffer::Create(VKCore::VulkanDevice* vulkanDevice, uint64_t size, Usage usage, bool cpuAccess)
 {
-	vk::BufferUsageFlags usageFlags = vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eShaderDeviceAddress;
+	vk::BufferUsageFlags usageFlags = vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eTransferSrc;
 	if (usage & Usage::UniformBuffer)
 		usageFlags |= vk::BufferUsageFlagBits::eUniformBuffer;
 	if (usage & Usage::StorageBuffer)
@@ -249,12 +249,14 @@ bool VmaBuffer::Create(VKCore::VulkanDevice* vulkanDevice, uint64_t size, Usage 
 		usageFlags |= vk::BufferUsageFlagBits::eIndexBuffer;
 	if (usage & Usage::IndirectBuffer)
 		usageFlags |= vk::BufferUsageFlagBits::eIndirectBuffer;
-	if (usage & Usage::SBTBuffer)
-		usageFlags |= vk::BufferUsageFlagBits::eShaderBindingTableKHR;
 
-	if (GlobalConfig::RTCoreEnable)
+	if (GlobalConfig::RTCoreEnable) {
+		usageFlags |= vk::BufferUsageFlagBits::eShaderDeviceAddress;
 		usageFlags |= vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR;
-	usageFlags |= vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR;
+		usageFlags |= vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR;
+		if (usage & Usage::SBTBuffer)
+			usageFlags |= vk::BufferUsageFlagBits::eShaderBindingTableKHR;
+	}
 
 	vk::BufferCreateInfo bufferInfo = {};
 	bufferInfo.
