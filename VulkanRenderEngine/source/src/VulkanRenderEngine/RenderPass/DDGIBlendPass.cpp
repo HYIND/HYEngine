@@ -50,7 +50,7 @@ DDGIBlendPass::~DDGIBlendPass()
 
 bool DDGIBlendPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	return state.option.flags.ddgiOn && GlobalConfig::RTCoreEnable && _sharedState != nullptr;
+	return state.option.flags.ddgiOn && _sharedState != nullptr;
 }
 
 void DDGIBlendPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)

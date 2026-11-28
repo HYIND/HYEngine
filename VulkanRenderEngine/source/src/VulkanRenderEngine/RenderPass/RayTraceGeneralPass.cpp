@@ -48,7 +48,7 @@ RayTraceGeneralPass::~RayTraceGeneralPass()
 
 bool RayTraceGeneralPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	return state.option.flags.rayTraceGIOn || state.option.flags.rayTraceReflectOn;
+	return state.option.flags.rayTraceGIOn || state.option.flags.rayTraceReflectOn || state.option.flags.ddgiOn;
 }
 
 void RayTraceGeneralPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)
@@ -71,8 +71,11 @@ std::shared_ptr<RayTraceGeneralBuffer> RayTraceGeneralPass::GetGeneralBuffer() {
 bool RayTraceGeneralPass::SetupGeneralBuffer(RenderState& state)
 {
 	static auto copyVertex = [](comp_Vertex& comp_v, comp_Vertex_Extension& comp_v_ext, const Vertex& v)-> void {
-		memcpy(&comp_v, &v, sizeof(comp_Vertex));
-		memcpy(&comp_v_ext, (char*)(&v) + sizeof(comp_Vertex), sizeof(comp_Vertex_Extension));
+		comp_v.position = v.Position;
+		comp_v_ext.normal = v.Normal;
+		comp_v_ext.texCoords = v.TexCoords;
+		comp_v_ext.Tangent = v.Tangent;
+		comp_v_ext.Bitangent = v.Bitangent;
 		};
 
 	static auto writePaddingCount = [](int count, std::shared_ptr<StorageBlock>& ssbo)-> void {
@@ -137,7 +140,6 @@ bool RayTraceGeneralPass::SetupGeneralBuffer(RenderState& state)
 	float maxCacheClearDistanceSqrt = state.option.rayTraceGeneralParams.maxCacheClearDistance;
 	maxDistanceSqrt *= maxDistanceSqrt;
 	maxCacheClearDistanceSqrt *= maxCacheClearDistanceSqrt;
-
 	auto& traiangleBufferManager = _buffers->_traiangleBufferManager;
 	auto& traiangleExtBufferManager = _buffers->_traiangleExtBufferManager;
 	auto& meshBVHNodeBufferManager = _buffers->_meshBVHNodeBufferManager;
@@ -183,6 +185,7 @@ bool RayTraceGeneralPass::SetupGeneralBuffer(RenderState& state)
 
 		meshmatdata.mesh.model = item.transform;
 		meshmatdata.mesh.invModel = glm::inverse(item.transform);
+		meshmatdata.mesh.prevModel = item.prevTransform;
 		glm::mat4 mat = transpose(meshmatdata.mesh.invModel);
 		meshmatdata.mesh.normalMatRow1 = mat[0];
 		meshmatdata.mesh.normalMatRow2 = mat[1];

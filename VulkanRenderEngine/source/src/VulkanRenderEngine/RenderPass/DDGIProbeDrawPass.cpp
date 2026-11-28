@@ -66,7 +66,7 @@ DDGIProbeDrawPass::DDGIProbeDrawPass(const std::string& vertexShaderPath, const 
 bool DDGIProbeDrawPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
 	return state.option.flags.ddgiOn && state.option.flags.ddgiProbeDrawOn
-		&& GlobalConfig::RTCoreEnable && _sharedState != nullptr && _indexCount > 0;
+		&& _sharedState != nullptr && _indexCount > 0;
 }
 
 void DDGIProbeDrawPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)

@@ -36,6 +36,7 @@ struct MeshData
 
     int bvhNodeFirst;   //meshBVHNodeBuffer.nodes中的首个bvhnode位置
     int bvhNodeCount;   //bvhnode数量
+    mat4 prevModel;     // 上一帧模型矩阵，用于反射命中运动重投影
 };
 
 struct MeshMatData
@@ -92,7 +93,26 @@ struct HitInfo {
     vec2 texCoords;
     float t;
     MaterialData materialdata;
+    vec3 prevPosition;
+    float coneLodBase;
+    float backFace;
 };
+
+void getPBRPropertiesLod(MaterialData material, vec2 uv, float coneLod, inout PBRProperties prop)
+{
+    getPBRPropertiesLod(material, uv, coneLod, prop.albedo, prop.metallic, prop.roughness, prop.ambientOcclusion);
+}
+
+float rayConePixelSpread(mat4 projection, float imageHeight)
+{
+    return 2.0 / (abs(projection[1][1]) * max(imageHeight, 1.0));
+}
+
+float rayConeAdvance(inout float coneWidth, float coneSpread, HitInfo hit)
+{
+    coneWidth += coneSpread * abs(hit.t);
+    return log2(max(coneWidth, 1e-8)) + hit.coneLodBase;
+}
 
 
 // 计算 Halton 序列
@@ -311,6 +331,22 @@ bool intersectAABB(Ray ray , vec3 invDir, vec3 aabbmin, vec3 aabbmax)
     return tNear <= tFar && tFar >= ray.tMin && tNear <= ray.tMax;
 }
 
+// 与硬件 ClosestHit.rchit 一致：把 UV 面积 / 世界面积和入射角转换为锥宽无关的 mip 基值。
+float rayConeLodBase(mat4 model, Triangle tri, Triangle_Extension ext, vec3 rayDirection)
+{
+    mat3 model3 = mat3(model);
+    vec3 worldCross = cross(model3 * (tri.v1.position - tri.v0.position), model3 * (tri.v2.position - tri.v0.position));
+    float worldArea2 = length(worldCross);
+    vec2 uv1 = ext.v1.texCoords - ext.v0.texCoords;
+    vec2 uv2 = ext.v2.texCoords - ext.v0.texCoords;
+    float uvArea2 = abs(uv1.x * uv2.y - uv2.x * uv1.y);
+    if (worldArea2 <= 1e-12 || uvArea2 <= 1e-12)
+        return -64.0;
+
+    float cosTheta = abs(dot(worldCross / worldArea2, normalize(rayDirection)));
+    return 0.5 * log2(uvArea2 / worldArea2) - log2(max(cosTheta, 1e-2));
+}
+
 bool findHitPointOnMeshData(int index, inout Ray worldRay, inout HitInfo hit)
 {
     bool isHit = false;
@@ -376,6 +412,13 @@ bool findHitPointOnMeshData(int index, inout Ray worldRay, inout HitInfo hit)
                         vec3 localTangent = normalize((1.0 - u - v) * tri_ext.v0.Tangent + u * tri_ext.v1.Tangent + v * tri_ext.v2.Tangent);
                         vec3 localBitangent = normalize((1.0 - u - v) * tri_ext.v0.Bitangent + u * tri_ext.v1.Bitangent + v * tri_ext.v2.Bitangent);
 
+#ifdef DDGI_BACKFACE_HITS
+                        vec3 localGeomNormal = normalize(cross(tri.v1.position - tri.v0.position, tri.v2.position - tri.v0.position));
+                        if (dot(localGeomNormal, localNormal) < 0.0)
+                            localGeomNormal = -localGeomNormal;
+                        bool backFace = dot(localRay.direction, localGeomNormal) > 0.0;
+#endif
+
                         if(dot(localRay.direction, localNormal) > 0)
                         {
                             if (materialdata.twosided == 1)
@@ -384,8 +427,12 @@ bool findHitPointOnMeshData(int index, inout Ray worldRay, inout HitInfo hit)
                                 localTangent = -localTangent;
                                 localBitangent = -localBitangent;
                             }
-                            else 
+                            else
+                            {
+#ifndef DDGI_BACKFACE_HITS
                                 continue;
+#endif
+                            }
                         }
  
                         vec3 T = normalize(meshdata.invTransModel * localTangent  );
@@ -395,6 +442,12 @@ bool findHitPointOnMeshData(int index, inout Ray worldRay, inout HitInfo hit)
                         worldRay.tMax = t;
                         hit.t = t;
                         hit.position = vec3(meshdata.model * vec4(localposition, 1.0f));
+                        hit.prevPosition = vec3(meshdata.prevModel * vec4(localposition, 1.0f));
+                        hit.coneLodBase = rayConeLodBase(meshdata.model, tri, tri_ext, worldRay.direction);
+                        hit.backFace = 0.0;
+#ifdef DDGI_BACKFACE_HITS
+                        hit.backFace = backFace ? 1.0 : 0.0;
+#endif
                         hit.tangent = T;
                         hit.bitangent = B;
                         hit.normal = N;

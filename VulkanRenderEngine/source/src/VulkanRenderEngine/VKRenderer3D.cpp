@@ -597,6 +597,8 @@ void VKRenderer3D::InitSceneRenderGraph()
 		PassTask<RTCoreRayTraceGIPass> rtCoreGITask;
 		PassTask<RayTraceReflectPass> rtReflectTask;
 		PassTask<RayTraceGIPass> rtGITask;
+		PassTask<DDGIProbeUpdateRTCorePass> ddgiUpdateRTCoreTask;
+		PassTask<DDGIProbeUpdatePass> ddgiUpdateTask;
 		if (GlobalConfig::RTCoreEnable)
 		{
 			rtCoreReflectTask = pool.Submit([] {
@@ -613,6 +615,11 @@ void VKRenderer3D::InitSceneRenderGraph()
 			auto t_generalPass = std::make_unique<RTCoreRayTraceGeneralPass>();
 			rtCoreGeneralBuffer = t_generalPass->GetGeneralBuffer();
 			generalPass = std::move(t_generalPass);
+			ddgiUpdateRTCoreTask = pool.Submit([] {
+				return std::make_unique<DDGIProbeUpdateRTCorePass>(
+					"shader/DDGI/DDGIProbeUpdate.rgen", "shader/RTCoreRayTrace/Miss.rmiss", "shader/DDGI/DDGIClosestHit.rchit",
+					"", "", "");
+				});
 		}
 		else
 		{
@@ -622,13 +629,10 @@ void VKRenderer3D::InitSceneRenderGraph()
 			auto t_generalPass = std::make_unique<RayTraceGeneralPass>();
 			rtGeneralBuffer = t_generalPass->GetGeneralBuffer();
 			generalPass = std::move(t_generalPass);
+			ddgiUpdateTask = pool.Submit([] {
+				return std::make_unique<DDGIProbeUpdatePass>();
+				});
 		}
-
-		auto ddgiUpdateTask = pool.Submit([] {
-			return std::make_unique<DDGIProbeUpdatePass>(
-				"shader/DDGI/DDGIProbeUpdate.rgen", "shader/RTCoreRayTrace/Miss.rmiss", "shader/DDGI/DDGIClosestHit.rchit",
-				"", "", "");
-			});
 		auto ddgiBlendTask = pool.Submit([] { return std::make_unique<DDGIBlendPass>("shader/DDGI/DDGIBlend.comp"); });
 		auto ddgiApplyTask = pool.Submit([] { return std::make_unique<DDGIApplyPass>("shader/DDGI/DDGIApply.comp"); });
 		auto ddgiProbeDrawTask = pool.Submit([] { return std::make_unique<DDGIProbeDrawPass>("shader/DDGI/DDGIProbeDraw.vs", "shader/DDGI/DDGIProbeDraw.fs"); });
@@ -673,7 +677,11 @@ void VKRenderer3D::InitSceneRenderGraph()
 		auto ssaoPass = ssaoTask->get();
 		auto lightingPass = lightingTask->get();
 		auto skyBoxPass = skyBoxTask->get();
-		auto ddgiUpdatePass = ddgiUpdateTask->get();
+		std::unique_ptr<DDGIProbeUpdatePassBase> ddgiUpdatePass;
+		if (GlobalConfig::RTCoreEnable)
+			ddgiUpdatePass = ddgiUpdateRTCoreTask->get();
+		else
+			ddgiUpdatePass = ddgiUpdateTask->get();
 		auto ddgiBlendPass = ddgiBlendTask->get();
 		auto ddgiApplyPass = ddgiApplyTask->get();
 		auto ddgiProbeDrawPass = ddgiProbeDrawTask->get();
@@ -707,7 +715,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 			t_reflectPass->SetGeneralBuffer(rtCoreGeneralBuffer);
 			t_reflectPass->SetSharedState(ddgiSharedState);		// 反射命中点采样 DDGI
 			t_giPass->SetGeneralBuffer(rtCoreGeneralBuffer);
-			ddgiUpdatePass->SetGeneralBuffer(rtCoreGeneralBuffer);
+			static_cast<DDGIProbeUpdateRTCorePass*>(ddgiUpdatePass.get())->SetGeneralBuffer(rtCoreGeneralBuffer);
 
 			reflectPass = std::move(t_reflectPass);
 			giPass = std::move(t_giPass);
@@ -719,6 +727,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 
 			t_reflectPass->SetGeneralBuffer(rtGeneralBuffer);
 			t_giPass->SetGeneralBuffer(rtGeneralBuffer);
+			static_cast<DDGIProbeUpdatePass*>(ddgiUpdatePass.get())->SetGeneralBuffer(rtGeneralBuffer);
 
 			reflectPass = std::move(t_reflectPass);
 			giPass = std::move(t_giPass);
@@ -994,7 +1003,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 			ResourceData{ rtLowRes("rayTraceReflect_Temp3"), computeWriteLayout },
 			ResourceData{ rtLowRes("rayTraceReflect_Temp4"), computeWriteLayout },
 			ResourceData{ rtLowRes("rayTraceReflect_Temp5"), computeWriteLayout },		// 空域滤波结果，上采样的输入
-			ResourceData{ rtLowRes("rayTraceReflect_HitMotion"), computeWriteLayout }	// 第一次反弹命中点的运动（硬件光追）
+			ResourceData{ rtLowRes("rayTraceReflect_HitMotion"), computeWriteLayout }	// 第一次反弹命中点的运动
 		)
 		// 命中点的漫反射间接光采样 DDGI（可选持久资源：DDGI 从没执行过时为空，不会因此分配）
 		.PersistentOption(
@@ -1123,6 +1132,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 
 	// 先清零本帧的重置列表（probeData / probeStats），再光追；多次反弹读的是图集里上一帧的结果
 	ddgiUpdateNode->SetRenderPass(P.ddgiUpdate)
+		.Input(ResourceData{ atlasShadowMap, computeReadLayout })
 		.Output(ResourceData{ ddgiRayData, computeWriteLayout })
 		.Persistent(
 			ResourceData{ ddgiIrradianceAtlas, computeReadLayout },

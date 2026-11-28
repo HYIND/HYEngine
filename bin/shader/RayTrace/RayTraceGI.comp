@@ -19,21 +19,10 @@ layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1)
 #include "shader/Helper/lightingHelper.comp"
 #include "shader/RayTrace/RayTraceGeneral.comp"
 
-// 反射部分（firstSpecular）光线上的高度雾（见 ReflectionFog.comp）；
-// 体积雾的散射：在段上的代表点朝光源追一条光线判断可见性（只在体积雾模式、这一段有雾时追）
-bool reflectFogRayVisible(vec3 p, vec3 toLight, float maxDist)
-{
-    Ray shadowRay;
-    shadowRay.origin = p;
-    shadowRay.direction = toLight;
-    shadowRay.tMin = 0.01;
-    shadowRay.tMax = maxDist;
-    HitInfo shadowHit;
-    shadowHit.t = shadowRay.tMax;
-    return !traceScene(shadowRay, shadowHit);
-}
+// 反射段体积雾的光源可见性复用光栅化阴影图集，避免每个雾采样点再遍历软件 BVH。
+layout (binding = 13) uniform sampler2D atlasShadowMap;
+#define REFLECT_FOG_USE_ATLAS_SHADOWS
 #define REFLECT_FOG_BINDING 17
-#define REFLECT_FOG_RAY_VISIBLE(p, toLight, maxDist) reflectFogRayVisible((p), (toLight), (maxDist))
 #include "shader/Volume/ReflectionFog.comp"
 
 
@@ -59,7 +48,6 @@ layout (binding = 9) uniform sampler2D gNormal;
 layout (binding = 10) uniform sampler2D gAlbedoOpacity;
 layout (binding = 11) uniform sampler2D gMetallicRoughness;
 layout (binding = 12) uniform sampler2D depthMap;
-layout (binding = 13) uniform sampler2D atlasShadowMap;
 layout (binding = 14) uniform sampler2D SSAOMap;
 layout (binding = 15) uniform samplerCube cubeMap;
 // 路径追踪拆成两路：outputImage = 漫反射（alpha 1），outputSpecularImage = 镜面（alpha = 第一次反弹的命中距离）
@@ -74,6 +62,8 @@ vec3 traceRay(
     uint maxBounce, 
     uint sampleId,
     float lobeRandom,           // 第一次反弹选镜面 / 漫反射用的随机数（tracePath 里分层生成）
+    float coneSpread,
+    float coneWidth0,
     out bool firstSpecular,     // 第一次反弹走的是不是镜面
     inout float firstHitT       // 第一次反弹的命中距离；没打中几何时不改，调用方给 tMax
 ) 
@@ -88,6 +78,7 @@ vec3 traceRay(
     int hitCount = 0;
 
     float throughput = 1.0f;
+    float coneWidth = coneWidth0;
     float pathLength = distance(viewPos, fragPos);
 
     uint seedbase = uint(gl_GlobalInvocationID.x) * 197u 
@@ -173,12 +164,13 @@ vec3 traceRay(
 
         if (!captureCube)
         {
-            //计算该点光照颜色
-            getPBRProperties(hit.materialdata, hit.texCoords, prop);
+            // 与硬件 RTGI 采用相同的 Ray Cone mip 估算，软件路径没有纹理导数。
+            float coneLod = rayConeAdvance(coneWidth, coneSpread, hit);
+            getPBRPropertiesLod(hit.materialdata, hit.texCoords, coneLod, prop);
 
-            vec3 normal = calculateNormal(hit.materialdata, hit.normal, mat3(hit.tangent, hit.bitangent, hit.normal), hit.texCoords);
+            vec3 normal = calculateNormalLod(hit.materialdata, hit.normal, mat3(hit.tangent, hit.bitangent, hit.normal), hit.texCoords, coneLod);
 
-            vec3 emission = calculateEmission(hit.materialdata, hit.texCoords);
+            vec3 emission = calculateEmissionLod(hit.materialdata, hit.texCoords, coneLod);
             // hit.normal 是插值的几何法线，阴影法线偏移用它
             vec3 lightingColor = CalcLightingWithGeometryNormal(
                     camera.view, ray.origin, camera.farPlane,
@@ -225,6 +217,8 @@ void tracePath(
     PBRProperties prop,
     uint maxBounce,
     uint sampleCount,
+    float coneSpread,
+    float coneWidth0,
     out vec3 diffuseOut,
     out vec3 specularOut,
     out float specularHitDistance
@@ -248,7 +242,7 @@ void tracePath(
         float lobeRandom = fract(lobeOffset + float(i) / float(max(sampleCount, 1u)));
         bool isSpecular = false;
         float firstHitT = tMax;
-        vec3 c = traceRay(viewPos, fragPos, fragNormal, prop, maxBounce, i, lobeRandom, isSpecular, firstHitT);
+        vec3 c = traceRay(viewPos, fragPos, fragNormal, prop, maxBounce, i, lobeRandom, coneSpread, coneWidth0, isSpecular, firstHitT);
         if (isSpecular)
         {
             specularSum += c;
@@ -307,10 +301,13 @@ void main()
     HitInfo firstHit;
     calculateFirstHitInfo(firstHit, uv);
 
+    float coneSpread = rayConePixelSpread(camera.projection, float(imageSize.y));
+    float coneWidth0 = coneSpread * distance(camera.position, firstHit.position);
+
     vec3 diffuseColor, specularColor;
     float specularHitDistance;
     tracePath(camera.position, firstHit.position, firstHit.normal, prop, clamp(maxBounce, uint(1) , uint(Max_Bounce_limit)), max(uint(1), sampleRayCount),
-        diffuseColor, specularColor, specularHitDistance);
+        coneSpread, coneWidth0, diffuseColor, specularColor, specularHitDistance);
     // 软件光追不去调制：上采样时两路直接相加（IndirectUpsample.comp mode 4）
     diffuseColor = clamp(diffuseColor * GIIntensity, vec3(0.f), vec3(1000.f));
     specularColor = clamp(specularColor * GIIntensity, vec3(0.f), vec3(1000.f));

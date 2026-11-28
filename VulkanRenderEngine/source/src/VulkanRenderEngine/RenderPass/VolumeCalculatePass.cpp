@@ -129,11 +129,17 @@ ReflectionFogShaderParams BuildReflectionFogShaderParams(RenderState& state, Sce
 
 	if (params.enable && params.volumeFogEnable)
 	{
+		uint32_t dirMetaIndex = 0;
 		for (const auto& info : state.lights.dirLightInfos)
 		{
-			if (params.sunCount >= kReflectionFogMaxSuns)
-				break;
 			if (!info || !info->light || !info->light->GetVolumeLightEnable())
+			{
+				if (info && info->light)
+					++dirMetaIndex;
+				continue;
+			}
+			const uint32_t lightMetaIndex = dirMetaIndex++;
+			if (params.sunCount >= kReflectionFogMaxSuns)
 				continue;
 			const auto& light = info->light;
 			const glm::vec3 direction = light->GetDirection();
@@ -142,35 +148,68 @@ ReflectionFogShaderParams BuildReflectionFogShaderParams(RenderState& state, Sce
 				continue;
 			const glm::vec3 radiance = light->GetColor() * light->GetIntensity() * light->GetVolumetricScatteringIntensity();
 			params.sunToLight[params.sunCount] = glm::vec4(-direction / length, light->GetCastShadow() ? 1.0f : 0.0f);
-			params.sunRadiance[params.sunCount] = glm::vec4(radiance, 0.0f);
+			params.sunRadiance[params.sunCount] = glm::vec4(radiance, static_cast<float>(lightMetaIndex));
 			++params.sunCount;
 		}
 
 		if (volumeMode == Scene3DRenderOption::ReflectionFogVolumeMode::AllLights)
 		{
+			uint32_t pointMetaIndex = 0;
 			for (const auto& info : state.lights.pointLightInfos)
 			{
-				if (params.pointCount >= kReflectionFogMaxPointLights)
-					break;
-				if (!info || !info->light || !info->light->GetVolumeLightEnable())
+				if (!info || !info->light)
 					continue;
 				const auto& light = info->light;
+				bool hasShadowAtlas = false;
+				if (light->GetCastShadow() && info->atlas && state.lights.shadowAtlas)
+				{
+					hasShadowAtlas = true;
+					for (uint32_t face = 0; face < 6; ++face)
+					{
+						AtlasMap::AtlasRect rect;
+						if (!state.lights.shadowAtlas->GetSpace(info->atlas->ids[face], rect))
+						{
+							hasShadowAtlas = false;
+							break;
+						}
+					}
+				}
+				const bool inPointMetaBuffer = !light->GetCastShadow() || hasShadowAtlas;
+				const uint32_t lightMetaIndex = pointMetaIndex;
+				if (inPointMetaBuffer)
+					++pointMetaIndex;
+				if (!light->GetVolumeLightEnable())
+					continue;
 				const float radius = light->GetRadius();
 				if (radius <= 0.0f)
 					continue;
+				if (params.pointCount >= kReflectionFogMaxPointLights)
+					continue;
 				const glm::vec3 radiance = light->GetColor() * light->GetIntensity() * light->GetVolumetricScatteringIntensity();
 				params.pointPosRadius[params.pointCount] = glm::vec4(light->GetPosition(), radius);
-				params.pointRadianceCast[params.pointCount] = glm::vec4(radiance, light->GetCastShadow() ? 1.0f : 0.0f);
+				params.pointRadianceCast[params.pointCount] = glm::vec4(radiance, hasShadowAtlas ? 1.0f : 0.0f);
+				params.pointShadowMeta[params.pointCount] = glm::vec4(static_cast<float>(lightMetaIndex), 0.0f, 0.0f, 0.0f);
 				++params.pointCount;
 			}
 
+			uint32_t spotMetaIndex = 0;
 			for (const auto& info : state.lights.spotLightInfos)
 			{
-				if (params.spotCount >= kReflectionFogMaxSpotLights)
-					break;
-				if (!info || !info->light || !info->light->GetVolumeLightEnable())
+				if (!info || !info->light)
 					continue;
 				const auto& light = info->light;
+				AtlasMap::AtlasRect shadowRect;
+				const bool atlasEntryExists = info->atlas && state.lights.shadowAtlas
+					&& state.lights.shadowAtlas->GetSpace(info->atlas->id, shadowRect);
+				const bool hasShadowAtlas = light->GetCastShadow() && atlasEntryExists;
+				const bool inSpotMetaBuffer = !light->GetCastShadow() || atlasEntryExists;
+				const uint32_t lightMetaIndex = spotMetaIndex;
+				if (inSpotMetaBuffer)
+					++spotMetaIndex;
+				if (!light->GetVolumeLightEnable())
+					continue;
+				if (params.spotCount >= kReflectionFogMaxSpotLights)
+					continue;
 				const float radius = light->GetRadius();
 				if (radius <= 0.0f)
 					continue;
@@ -184,7 +223,7 @@ ReflectionFogShaderParams BuildReflectionFogShaderParams(RenderState& state, Sce
 				params.spotPosRadius[params.spotCount] = glm::vec4(light->GetPosition(), radius);
 				params.spotDirCos[params.spotCount] = glm::vec4(direction / length, cutOff);
 				params.spotRadianceOuter[params.spotCount] = glm::vec4(radiance, outerCutOff);
-				params.spotCastShadow[params.spotCount] = glm::vec4(light->GetCastShadow() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+				params.spotCastShadow[params.spotCount] = glm::vec4(hasShadowAtlas ? 1.0f : 0.0f, static_cast<float>(lightMetaIndex), 0.0f, 0.0f);
 				++params.spotCount;
 			}
 		}

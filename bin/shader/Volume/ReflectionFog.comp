@@ -37,6 +37,16 @@
 #endif
 #endif
 
+#ifndef REFLECT_FOG_SUN_VISIBILITY
+#define REFLECT_FOG_SUN_VISIBILITY(i, p, toLight, maxDist) (REFLECT_FOG_RAY_VISIBLE((p), (toLight), (maxDist)) ? 1.0 : 0.0)
+#endif
+#ifndef REFLECT_FOG_POINT_VISIBILITY
+#define REFLECT_FOG_POINT_VISIBILITY(i, p, toLight, maxDist) (REFLECT_FOG_RAY_VISIBLE((p), (toLight), (maxDist)) ? 1.0 : 0.0)
+#endif
+#ifndef REFLECT_FOG_SPOT_VISIBILITY
+#define REFLECT_FOG_SPOT_VISIBILITY(i, p, toLight, maxDist) (REFLECT_FOG_RAY_VISIBLE((p), (toLight), (maxDist)) ? 1.0 : 0.0)
+#endif
+
 #define REFLECT_FOG_MAX_SUNS 4
 #define REFLECT_FOG_MAX_POINTS 8
 #define REFLECT_FOG_MAX_SPOTS 8
@@ -65,7 +75,77 @@ layout (binding = REFLECT_FOG_BINDING) uniform ReflectFogParams
     vec4 spotDirCos[REFLECT_FOG_MAX_SPOTS];
     vec4 spotRadianceOuter[REFLECT_FOG_MAX_SPOTS];
     vec4 spotCastShadow[REFLECT_FOG_MAX_SPOTS];
+    vec4 pointShadowMeta[REFLECT_FOG_MAX_POINTS];
 } reflectFog;
+
+#ifdef REFLECT_FOG_USE_ATLAS_SHADOWS
+float ReflectFogAtlasSunVisibility(uint fogIndex, vec3 p, vec3 toLight)
+{
+    uint lightIndex = uint(max(reflectFog.sunRadiance[fogIndex].w + 0.5, 0.0));
+    if (lightIndex >= dirLightMetaData.dirLightCount)
+        return 1.0;
+
+    DirLight light = dirLightMetaData.info[lightIndex];
+    if (!light.castShadow || light.cascadeCount <= 0)
+        return 1.0;
+
+    vec4 viewPos = camera.view * vec4(p, 1.0);
+    float shadowFade = DirLightShadowDistanceFade(light, abs(viewPos.z));
+    if (shadowFade <= 0.0)
+        return 1.0;
+
+    DirLightCascade cascade = GetCascade(viewPos, light.cascadeFirst, light.cascadeCount);
+    vec2 subSize = vec2(cascade.atlasWidth, cascade.atlasHeight);
+    float texelWorld = ShadowTexelWorldSize(cascade.lightSpaceMatrix, p, subSize.x);
+    vec3 shadowPos = p + toLight * max(texelWorld * 0.25, 1e-3);
+    vec4 lightSpacePos = cascade.lightSpaceMatrix * vec4(shadowPos, 1.0);
+    float shadow = DirLightShadowCalculation(lightSpacePos, atlasShadowMap, vec2(cascade.atlasX, cascade.atlasY), subSize);
+    return 1.0 - clamp(shadow, 0.0, 1.0) * shadowFade;
+}
+
+float ReflectFogAtlasPointVisibility(uint fogIndex, vec3 p, vec3 toLight)
+{
+    uint lightIndex = uint(max(reflectFog.pointShadowMeta[fogIndex].x + 0.5, 0.0));
+    if (lightIndex >= pointLightMetaData.pointLightCount)
+        return 1.0;
+
+    PointLight light = pointLightMetaData.info[lightIndex];
+    if (!light.castShadow)
+        return 1.0;
+
+    vec3 axisDistance = abs(p - light.position);
+    float texelWorld = 2.0 * max(axisDistance.x, max(axisDistance.y, axisDistance.z))
+        / max(light.atlasSize[0].x, 1.0);
+    vec3 shadowPos = p + toLight * max(texelWorld * 0.25, 1e-3);
+    float shadow = PointLightShadowCalculation(shadowPos, light.position, atlasShadowMap,
+        light.atlasStart, light.atlasSize, light.radius);
+    return 1.0 - clamp(shadow, 0.0, 1.0);
+}
+
+float ReflectFogAtlasSpotVisibility(uint fogIndex, vec3 p, vec3 toLight)
+{
+    uint lightIndex = uint(max(reflectFog.spotCastShadow[fogIndex].y + 0.5, 0.0));
+    if (lightIndex >= spotLightMetaData.spotLightCount)
+        return 1.0;
+
+    SpotLight light = spotLightMetaData.info[lightIndex];
+    if (!light.castShadow)
+        return 1.0;
+
+    vec2 subSize = vec2(light.atlasWidth, light.atlasHeight);
+    float texelWorld = ShadowTexelWorldSize(light.lightSpaceMatrix, p, subSize.x);
+    vec3 shadowPos = p + toLight * max(texelWorld * 0.25, 1e-3);
+    vec4 lightSpacePos = light.lightSpaceMatrix * vec4(shadowPos, 1.0);
+    float shadow = DirLightShadowCalculation(lightSpacePos, atlasShadowMap, vec2(light.atlasX, light.atlasY), subSize);
+    return 1.0 - clamp(shadow, 0.0, 1.0);
+}
+#undef REFLECT_FOG_SUN_VISIBILITY
+#undef REFLECT_FOG_POINT_VISIBILITY
+#undef REFLECT_FOG_SPOT_VISIBILITY
+#define REFLECT_FOG_SUN_VISIBILITY(i, p, toLight, maxDist) ReflectFogAtlasSunVisibility((i), (p), (toLight))
+#define REFLECT_FOG_POINT_VISIBILITY(i, p, toLight, maxDist) ReflectFogAtlasPointVisibility((i), (p), (toLight))
+#define REFLECT_FOG_SPOT_VISIBILITY(i, p, toLight, maxDist) ReflectFogAtlasSpotVisibility((i), (p), (toLight))
+#endif
 
 const float ReflectFogInfinity = 1e5;       // 打到天空的段按这么远算（同 VolumeLut.comp 的 MAX_DISTANCE）
 const float ReflectFogLightDistance = 1e4;  // 到方向光的透射率按这么远算（同 FogVolume.comp）
@@ -185,10 +265,9 @@ void ReflectFogSegment(vec3 start, vec3 dir, float len, bool toSky, float pathOf
         {
             vec3 toLight = reflectFog.sunToLight[i].xyz;
             bool castShadow = reflectFog.sunToLight[i].w > 0.5;
-            if (castShadow && !(REFLECT_FOG_RAY_VISIBLE(p, toLight, ReflectFogLightDistance)))
-                continue;
+            float visibility = castShadow ? REFLECT_FOG_SUN_VISIBILITY(i, p, toLight, ReflectFogLightDistance) : 1.0;
             float lightT = exp(-ReflectFogOpticalDepth(p, toLight, ReflectFogLightDistance, 0.0));
-            stepScatter += reflectFog.sunRadiance[i].rgb * (ReflectFogPhase(dot(toLight, dir)) * lightT);
+            stepScatter += reflectFog.sunRadiance[i].rgb * (ReflectFogPhase(dot(toLight, dir)) * lightT * visibility);
         }
 
         for (uint i = 0u; i < pointCnt; i++)
@@ -201,11 +280,10 @@ void ReflectFogSegment(vec3 start, vec3 dir, float len, bool toSky, float pathOf
                 continue;
             vec3 toLight = delta / dist;
             bool castShadow = reflectFog.pointRadianceCast[i].w > 0.5;
-            if (castShadow && !(REFLECT_FOG_RAY_VISIBLE(p, toLight, dist)))
-                continue;
+            float visibility = castShadow ? REFLECT_FOG_POINT_VISIBILITY(i, p, toLight, dist) : 1.0;
             float atten = ReflectFogPointAttenuation(dist, radius);
             float lightT = exp(-ReflectFogOpticalDepth(p, toLight, dist, 0.0));
-            stepScatter += reflectFog.pointRadianceCast[i].rgb * (atten * ReflectFogPhase(dot(toLight, dir)) * lightT);
+            stepScatter += reflectFog.pointRadianceCast[i].rgb * (atten * ReflectFogPhase(dot(toLight, dir)) * lightT * visibility);
         }
 
         for (uint i = 0u; i < spotCnt; i++)
@@ -227,11 +305,10 @@ void ReflectFogSegment(vec3 start, vec3 dir, float len, bool toSky, float pathOf
                 ? clamp((theta - outerCutOff) / max(cutOff - outerCutOff, 1e-5), 0.0, 1.0)
                 : 1.0;
             bool castShadow = reflectFog.spotCastShadow[i].x > 0.5;
-            if (castShadow && !(REFLECT_FOG_RAY_VISIBLE(p, toLight, dist)))
-                continue;
+            float visibility = castShadow ? REFLECT_FOG_SPOT_VISIBILITY(i, p, toLight, dist) : 1.0;
             float atten = ReflectFogPointAttenuation(dist, radius) * spotIntensity;
             float lightT = exp(-ReflectFogOpticalDepth(p, toLight, dist, 0.0));
-            stepScatter += reflectFog.spotRadianceOuter[i].rgb * (atten * ReflectFogPhase(dot(toLight, dir)) * lightT);
+            stepScatter += reflectFog.spotRadianceOuter[i].rgb * (atten * ReflectFogPhase(dot(toLight, dir)) * lightT * visibility);
         }
 
         scatter += stepScatter;

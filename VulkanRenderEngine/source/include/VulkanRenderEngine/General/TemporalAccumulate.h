@@ -61,7 +61,7 @@ public:
 		std::shared_ptr<UniformBlock>& curCameraUBO,
 		std::shared_ptr<UniformBlock>& prevCameraUBO,
 		const std::shared_ptr<Texture2D>& metallicRoughnessMap = nullptr,	// Specular 时读粗糙度；其他信号可以不给
-		const std::shared_ptr<Texture2D>& hitMotionMap = nullptr			// Specular：第一次反弹命中点的世界空间运动（硬件光追提供），没有就按静止处理
+		const std::shared_ptr<Texture2D>& hitMotionMap = nullptr			// Specular：第一次反弹命中点的世界空间运动，没有就按静止处理
 	);
 
 	// 上一次 Execute 的调试热力图（与输出同尺寸，RGBA16F）；那一次 debugMode 为 0 时返回空

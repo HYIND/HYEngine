@@ -82,15 +82,16 @@ struct alignas(16) ReflectionFogShaderParams
 	uint32_t padding1;
 	uint32_t padding2;
 	glm::vec4 sunToLight[kReflectionFogMaxSuns];					// xyz：指向光源的单位方向；w：是否投射阴影（1 / 0）
-	glm::vec4 sunRadiance[kReflectionFogMaxSuns];					// rgb：颜色 × 照度 × 体积散射强度
+	glm::vec4 sunRadiance[kReflectionFogMaxSuns];					// rgb：颜色 × 照度 × 体积散射强度；w：DirLightMetaData 下标
 	glm::vec4 pointPosRadius[kReflectionFogMaxPointLights];			// xyz：位置；w：半径
 	glm::vec4 pointRadianceCast[kReflectionFogMaxPointLights];		// rgb：颜色 × 强度 × 体积散射强度；w：是否投射阴影（1 / 0）
 	glm::vec4 spotPosRadius[kReflectionFogMaxSpotLights];			// xyz：位置；w：半径
 	glm::vec4 spotDirCos[kReflectionFogMaxSpotLights];				// xyz：照射方向（单位向量）；w：cutOff (cos)
 	glm::vec4 spotRadianceOuter[kReflectionFogMaxSpotLights];		// rgb：颜色 × 强度 × 体积散射强度；w：outerCutOff (cos)
-	glm::vec4 spotCastShadow[kReflectionFogMaxSpotLights];			// x：是否投射阴影（1 / 0）
+	glm::vec4 spotCastShadow[kReflectionFogMaxSpotLights];			// x：是否有图集阴影；y：SpotLightMetaData 下标
+	glm::vec4 pointShadowMeta[kReflectionFogMaxPointLights];		// x：PointLightMetaData 下标
 };
-static_assert(sizeof(ReflectionFogShaderParams) == 960);
+static_assert(sizeof(ReflectionFogShaderParams) == 1088);
 
 ReflectionFogShaderParams BuildReflectionFogShaderParams(RenderState& state, Scene3DRenderOption::ReflectionFogVolumeMode volumeMode);
 

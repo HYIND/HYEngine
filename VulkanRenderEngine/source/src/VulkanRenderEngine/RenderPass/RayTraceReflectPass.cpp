@@ -57,7 +57,8 @@ RayTraceReflectPass::RayTraceReflectPass(const std::string& rayTraceComputerShad
 			.AddUnifromTexture(16)
 			.AddUnifromTexture(17)
 			.AddUnifromTexture(18)
-			.AddUnifromBuffer(19);		// 反射光线上的高度雾（ReflectionFog.comp，和主画面同一份参数）
+			.AddUnifromBuffer(19)		// 反射光线上的高度雾（ReflectionFog.comp，和主画面同一份参数）
+			.AddStorageImage(24);		// 第一次反弹命中点运动
 
 		if (config.Validate())
 			_rayTraceShader.Create(config);
@@ -98,6 +99,7 @@ void RayTraceReflectPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Rend
 	data.temporalAccumulateMomentTexture = ctx.GetTemp(2);
 	data.spatialDenoisingTempTexture = ctx.GetTemp(3);
 	data.denoisedTexture = ctx.GetTemp(4);
+	data.hitMotionTexture = ctx.GetTemp(5);
 
 	data.temporalAccumulateHistoryColorTexture = ctx.GetPersitent(0);
 	data.temporalAccumulateHistoryMomentTexture = ctx.GetPersitent(1);
@@ -160,6 +162,8 @@ bool RayTraceReflectPass::DrawRayTraceReflect(const std::shared_ptr<VKWrapper::V
 
 	if (!target || target->IsEmpty())
 		return false;
+	if (!data.hitMotionTexture || data.hitMotionTexture->IsEmpty())
+		return false;
 
 	auto size = target->GetSize();
 	target->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
@@ -173,6 +177,9 @@ bool RayTraceReflectPass::DrawRayTraceReflect(const std::shared_ptr<VKWrapper::V
 		.setLevelCount(1);
 	cmd->clearColorImage(target->GetImage(), vk::ImageLayout::eGeneral, clearColor, range);
 	target->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+	data.hitMotionTexture->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+	cmd->clearColorImage(data.hitMotionTexture->GetImage(), vk::ImageLayout::eGeneral, clearColor, range);
+	data.hitMotionTexture->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
 
 	auto& binding = registry.Get<ComputeBindingRecord>("binding");
 
@@ -236,6 +243,7 @@ bool RayTraceReflectPass::DrawRayTraceReflect(const std::shared_ptr<VKWrapper::V
 	binding.SetUniformBlock(paramsUBO, 6);
 	binding.SetUniformBlock(CreateReflectionFogUniformBlock(cmd, state, state.option.rayTraceReflectParams.fogVolumeMode), 19);
 	binding.SetStorageImage(target, vk::ImageAspectFlagBits::eColor, 7);
+	binding.SetStorageImage(data.hitMotionTexture, vk::ImageAspectFlagBits::eColor, 24);
 	binding.SetUniformTexture(data.gPosition, vk::ImageAspectFlagBits::eColor, 8);
 	binding.SetUniformTexture(data.gNormal, vk::ImageAspectFlagBits::eColor, 9);
 	binding.SetUniformTexture(data.gAlbedoOpacity, vk::ImageAspectFlagBits::eColor, 10);
@@ -321,7 +329,8 @@ bool RayTraceReflectPass::DrawTemporalAccumulate(const std::shared_ptr<VKWrapper
 		params,
 		state.camera.curUBO,
 		state.camera.prevUBO,
-		data.gMetallicRoughness
+		data.gMetallicRoughness,
+		data.hitMotionTexture
 	);
 
 	cmd->SubmitToQueue();

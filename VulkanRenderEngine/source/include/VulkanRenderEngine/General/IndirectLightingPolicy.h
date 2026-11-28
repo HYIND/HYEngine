@@ -28,7 +28,7 @@
 struct IndirectLightingPolicy
 {
 	bool reflectOn = false;				// SSR / RTR：镜面
-	bool ddgiOn = false;				// DDGI：漫反射（只在有硬件光追时执行）
+	bool ddgiOn = false;				// DDGI：漫反射
 	bool pathTraceOn = false;			// SSGI / RTGI：路径追踪，漫反射 + 镜面
 
 	bool lightingIBLDiffuse = false;	// LightingPass 需要补 IBL 漫反射
@@ -41,7 +41,7 @@ inline IndirectLightingPolicy GetIndirectLightingPolicy(const RenderState& state
 
 	IndirectLightingPolicy policy;
 	policy.reflectOn = flags.ssrOn || flags.rayTraceReflectOn;
-	policy.ddgiOn = flags.ddgiOn && GlobalConfig::RTCoreEnable;	// 同 DDGI 各 Pass 的 ShouldExecute
+	policy.ddgiOn = flags.ddgiOn;
 	policy.pathTraceOn = flags.ssgiOn || flags.rayTraceGIOn;
 
 	policy.lightingIBLDiffuse = !policy.ddgiOn && !policy.pathTraceOn;

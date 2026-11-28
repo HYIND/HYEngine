@@ -1,0 +1,246 @@
+#version 460
+
+#ifndef work_size_x
+#define work_size_x 64
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = 1, local_size_z = 1) in;
+
+// 软件 BVH compute：x 为光线槽位，y 为更新列表里的第几个探针；
+// work_size_x 由 DDGIProbeUpdatePass 配置，ray slot 在 X 维连续分组，方向槽位映射与硬件 raygen 一致。
+// 配合 ddgiProbeRayDirection 里的槽位排列，一个 warp 追的是球面上一块紧凑的方向。
+// 每个线程追踪一条光线，结果写进 rayData 的第 z 个 tile 的 (槽位 % RayGrid, 槽位 / RayGrid)（与 DDGIBlend 的读法一致）：
+// rgb = 命中点出射辐亮度，a = 命中距离（负值 = 背面命中）。
+// 命中点只算漫反射：直接光 + 自发光 + 上一帧 DDGI（多次反弹，只采一个体积）。材质按简化路径读（见 ddgiHitMaterial）。
+// 图集原地更新：这里在混合之前执行，读到的正好是上一帧的结果；新进入体积的格子已被 DDGIReset.comp 清零（n = 0，采样时跳过）。
+// 探针位置 = 格子中心 + 偏移（手动锁定 / 上一帧自动重定位的结果）。
+
+#include "shader/dataDef/MaterialTextureDef.comp"
+#include "shader/Helper/lightingHelper.comp"
+#include "shader/dataDef/camerauboDef.comp"
+#define DDGI_BACKFACE_HITS
+#include "shader/RayTrace/RayTraceGeneral.comp"
+
+#define DDGI_UBO_BINDING 5
+#define DDGI_VOLUME_BINDING 6
+#define DDGI_PROBE_INFO_BINDING 13
+#include "shader/DDGI/DDGICore.comp"
+#include "shader/DDGI/DDGIUniforms.comp"
+
+layout(set = 0, binding = 7, rgba16f) uniform image2D rayData;
+layout(set = 0, binding = 8) uniform sampler2D ddgiIrradianceTex;    // 图集（上一帧混合的结果）
+layout(set = 0, binding = 9) uniform sampler2D ddgiDepthTex;
+layout(set = 0, binding = 10) uniform sampler2D ddgiProbeDataTex;
+layout(set = 0, binding = 11) uniform sampler2D atlasShadowMap;
+layout(std430, set = 0, binding = 12) readonly buffer DDGIUpdateList
+{
+    uint ddgiUpdateList[];
+};
+layout(set = 0, binding = 15) uniform samplerCube cubeMap;
+
+#define DDGI_SAMPLE_SINGLE
+#include "shader/DDGI/DDGISample.comp"
+
+// 命中点的简化材质：探针只存 8×8 的辐照度，命中点只需要漫反射相关的量。
+//   * 只读 albedo、metallic（算 kD）、自发光；不读法线贴图（用插值的顶点法线）、AO、粗糙度；
+//   * mip 按 Ray Cone 选（光追里没有导数，texture() 等于读 mip 0，发散光线的缓存命中很差）：
+//     每条探针光线代表 4π / 光线数 的立体角，锥从探针中心（宽度 0）出发，见 main。
+//     textureLod 会把超出的级数截到纹理的最后一级，没有 mip 的纹理就是 mip 0。
+// metallic 的通道与 MaterialTextureDef.comp 的 getPBRProperties 保持一致（metallicroughness 贴图 .b = metallic、
+// .g = roughness，glTF 约定），否则探针看到的金属度和光栅化 / 反射不一样。
+void ddgiHitMaterial(MaterialData material, vec2 uv, float coneLod, out vec3 diffuseColor, out vec3 emission)
+{
+    vec3 albedo = calculateAlbedoLod(material, uv, coneLod);
+
+    float metallic;
+    if (material.texture_metallicroughness_count > 0)
+        metallic = sampleMaterialTextureLod(material.texture_metallicroughness, uv, coneLod).b;
+    else if (material.texture_metallic_count > 0)
+        metallic = sampleMaterialTextureLod(material.texture_metallic, uv, coneLod).b;
+    else
+        metallic = material.metallic;
+
+    diffuseColor = albedo * (1.0 - metallic);
+
+    emission = calculateEmissionLod(material, uv, coneLod);
+}
+
+float ddgiLightAttenuation(float dist, float radius)
+{
+    float linearRadius = radius * linera_radius_factor;
+    return dist <= linearRadius
+        ? 1.0 / (dist * dist + 1)
+        : mix(1.0 / (linera_radius_factor2 * radius * radius + 1), 0.0,
+              (dist - linearRadius) / (one_minus_linera_radius_factor * radius));
+}
+
+float ddgiDirectionalShadow(DirLight light, vec3 fragPos, vec3 geoNormal)
+{
+    if (!light.castShadow)
+        return 0.0;
+
+    vec4 viewPos = camera.view * vec4(fragPos, 1.0);
+    float shadowFade = DirLightShadowDistanceFade(light, abs(viewPos.z));
+    if (shadowFade <= 0.0)
+        return 0.0;
+
+    DirLightCascade cascade = GetCascade(viewPos, light.cascadeFirst, light.cascadeCount);
+    vec2 subSize = vec2(cascade.atlasWidth, cascade.atlasHeight);
+    float texelWorld = ShadowTexelWorldSize(cascade.lightSpaceMatrix, fragPos, subSize.x);
+    vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -normalize(light.direction), texelWorld, light.shadowNormalBias);
+    vec4 lightSpacePos = cascade.lightSpaceMatrix * vec4(shiftedPos, 1.0);
+    float shadow = DirLightShadowCalculation(lightSpacePos, atlasShadowMap, vec2(cascade.atlasX, cascade.atlasY), subSize);
+    return clamp(shadow, 0.0, 1.0) * shadowFade;
+}
+
+float ddgiPointShadow(PointLight light, vec3 fragPos, vec3 geoNormal)
+{
+    if (!light.castShadow)
+        return 0.0;
+
+    vec3 toLight = normalize(light.position - fragPos);
+    vec3 axisDistance = abs(fragPos - light.position);
+    float texelWorld = 2.0 * max(axisDistance.x, max(axisDistance.y, axisDistance.z))
+        / max(light.atlasSize[0].x, 1.0);
+    vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, toLight, texelWorld, light.shadowNormalBias);
+    return clamp(PointLightShadowCalculation(shiftedPos, light.position, atlasShadowMap,
+        light.atlasStart, light.atlasSize, light.radius), 0.0, 1.0);
+}
+
+float ddgiSpotShadow(SpotLight light, vec3 fragPos, vec3 geoNormal, vec3 lightDir)
+{
+    if (!light.castShadow)
+        return 0.0;
+
+    vec2 subSize = vec2(light.atlasWidth, light.atlasHeight);
+    float texelWorld = ShadowTexelWorldSize(light.lightSpaceMatrix, fragPos, subSize.x);
+    vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -lightDir, texelWorld, light.shadowNormalBias);
+    vec4 lightSpacePos = light.lightSpaceMatrix * vec4(shiftedPos, 1.0);
+    float shadow = DirLightShadowCalculation(lightSpacePos, atlasShadowMap, vec2(light.atlasX, light.atlasY), subSize);
+    return clamp(shadow, 0.0, 1.0);
+}
+
+// DDGI 只累积漫反射出射辐亮度；阴影可见性、bias 和 PCF 与软 RTR / RTGI 共用同一张 shadow atlas。
+vec3 ddgiDiffuseDirectLighting(vec3 fragPos, vec3 N, vec3 diffuseColor)
+{
+    vec3 brdf = diffuseColor / PI;
+    vec3 result = vec3(0.0);
+
+    for (uint i = 0; i < dirLightMetaData.dirLightCount; i++)
+    {
+        DirLight light = dirLightMetaData.info[i];
+        vec3 L = normalize(-light.direction);
+        float NdotL = max(dot(N, L), 0.0);
+        if (NdotL <= 0.0)
+            continue;
+        float visibility = 1.0 - ddgiDirectionalShadow(light, fragPos, N);
+        result += brdf * light.color * light.luxIntensity * NdotL * visibility;
+    }
+
+    for (uint i = 0; i < pointLightMetaData.pointLightCount; i++)
+    {
+        PointLight light = pointLightMetaData.info[i];
+        float dist = length(light.position - fragPos);
+        if (dist >= light.radius)
+            continue;
+        float NdotL = max(dot(N, (light.position - fragPos) / max(dist, 1e-4)), 0.0);
+        if (NdotL <= 0.0)
+            continue;
+        float visibility = 1.0 - ddgiPointShadow(light, fragPos, N);
+        result += brdf * light.color * light.cdIntensity * ddgiLightAttenuation(dist, light.radius) * NdotL * visibility;
+    }
+
+    for (uint i = 0; i < spotLightMetaData.spotLightCount; i++)
+    {
+        SpotLight light = spotLightMetaData.info[i];
+        float dist = length(light.position - fragPos);
+        if (dist >= light.radius)
+            continue;
+
+        float outerCutOff = min(light.cutOff, light.outerCutOff);
+        vec3 lightToFrag = normalize(fragPos - light.position);
+        float theta = dot(lightToFrag, normalize(light.direction));
+        if (theta < outerCutOff)
+            continue;
+        float cone = theta < light.cutOff
+            ? clamp((theta - outerCutOff) / (light.cutOff - outerCutOff), 0.0, 1.0)
+            : 1.0;
+
+        float NdotL = max(dot(N, -lightToFrag), 0.0);
+        if (NdotL <= 0.0)
+            continue;
+        float visibility = 1.0 - ddgiSpotShadow(light, fragPos, N, lightToFrag);
+        result += brdf * light.color * light.cdIntensity * ddgiLightAttenuation(dist, light.radius) * NdotL * cone * visibility;
+    }
+
+    return result;
+}
+
+void main()
+{
+    uint rayTileIndex = gl_GlobalInvocationID.y;
+    if (rayTileIndex >= ddgiUpdateCount())
+        return;
+
+    uint raySlot = gl_GlobalInvocationID.x;
+    if (raySlot >= uint(DDGI_RAY_COUNT))
+        return;
+
+    uint slot = ddgiUpdateList[rayTileIndex];
+    uint v = ddgiFindVolume(slot);
+    if (v == DDGI_INVALID)
+        return;
+
+    ivec3 local = ddgiSlotLocal(v, slot);
+    vec4 prevData = texelFetch(ddgiProbeDataTex, ddgiTileOrigin(slot, 1u), 0);
+
+    vec3 dir = ddgiProbeRayDirection(raySlot, ddgiRandomRotation(ddgiFrameIndex()));
+
+    Ray ray;
+    ray.origin = ddgiCellCenter(v, local) + ddgiCurrentOffset(v, slot, prevData);
+    ray.direction = dir;
+    ray.tMin = 0.0;
+    ray.tMax = ddgi.filterParams.w;
+
+    vec3 radiance = vec3(0.0);
+    float hitDistance = ray.tMax;
+
+    HitInfo hit;
+    hit.t = ray.tMax;
+    if (traceScene(ray, hit))
+    {
+        if (hit.backFace > 0.5)
+        {
+            // 背面命中：不着色；距离缩短到 0.2 倍，让可见性把这个方向视为很近就被挡住
+            // （DDGIBlend 的自动重定位按 5 倍还原真实距离）
+            hitDistance = -hit.t * 0.2;
+        }
+        else
+        {
+            hitDistance = hit.t;
+
+            // Ray Cone：每条光线代表 4π / 光线数 的立体角，扩散角取它的平方根；锥从探针中心出发（宽度 0）
+            float coneSpread = sqrt(4.0 * PI / float(DDGI_RAY_GRID * DDGI_RAY_GRID));
+            float coneWidth = 0.0;
+            float coneLod = rayConeAdvance(coneWidth, coneSpread, hit);
+
+            vec3 diffuseColor, emission;
+            ddgiHitMaterial(hit.materialdata, hit.texCoords, coneLod, diffuseColor, emission);
+            vec3 hitNormal = normalize(hit.normal);
+
+            radiance = ddgiDiffuseDirectLighting(hit.position, hitNormal, diffuseColor) + emission;
+
+            // 多次反弹：Lbar × 漫反射反照率 = 出射辐亮度。帧号不连续时整池已重置，不读
+            if (ddgiHistoryValid())
+                radiance += diffuseColor * ddgiSampleIrradiance(hit.position, hitNormal, -dir);
+        }
+    }
+    else if (ddgi.flags.y != 0u && ddgi.shadingParams.w > 0.0)
+    {
+        radiance = textureLod(cubeMap, dir, 0.0).rgb * ddgi.shadingParams.w;
+    }
+
+    ivec2 tile = ddgiTileOrigin(rayTileIndex, uint(DDGI_RAY_GRID));
+    ivec2 texel = ivec2(int(raySlot % uint(DDGI_RAY_GRID)), int(raySlot / uint(DDGI_RAY_GRID)));
+    imageStore(rayData, tile + texel, vec4(radiance, hitDistance));
+}
