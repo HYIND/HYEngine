@@ -278,6 +278,7 @@ struct EditorSnapshot<AudioSource>
 		snapshot.status->playbackSeconds.store(src.status->playbackSeconds.load(std::memory_order_relaxed), std::memory_order_relaxed);
 		snapshot.status->durationSeconds.store(src.status->durationSeconds.load(std::memory_order_relaxed), std::memory_order_relaxed);
 		snapshot.isLooping = src.isLooping;
+		snapshot.autoplay = src.autoplay;
 		snapshot.channel = src.channel;
 		snapshot.volume = src.volume;
 		snapshot.pitch = src.pitch;
@@ -300,6 +301,7 @@ struct EditorSnapshot<AudioSource>
 	{
 		const bool audioChanged = dst.audioGuid != snapshot.audioGuid;
 		const bool loopingChanged = dst.isLooping != snapshot.isLooping;
+		const bool autoplayChanged = dst.autoplay != snapshot.autoplay;
 		const bool parametersChanged = dst.channel != snapshot.channel
 			|| dst.volume != snapshot.volume
 			|| dst.pitch != snapshot.pitch
@@ -330,8 +332,9 @@ struct EditorSnapshot<AudioSource>
 			else
 				dst.Stop();
 		}
-		dst.isLooping = snapshot.isLooping;
-		dst.channel = snapshot.channel;
+	dst.isLooping = snapshot.isLooping;
+	dst.autoplay = snapshot.autoplay;
+	dst.channel = snapshot.channel;
 		dst.volume = snapshot.volume;
 		dst.pitch = snapshot.pitch;
 		dst.is3D = snapshot.is3D;
@@ -349,6 +352,9 @@ struct EditorSnapshot<AudioSource>
 		dst.occlusionLPF = snapshot.occlusionLPF;
 		if (loopingChanged && dst.status->state == AudioState::Playing)
 			dst.status->loopChanged.store(true, std::memory_order_relaxed);
+		// 播放期间把 autoplay 勾上且当前没在响：重置一次性标记，让下一个 tick 自动开播
+		if (autoplayChanged && dst.autoplay && dst.status->state == AudioState::Stopped)
+			dst.status->autoplayDone = false;
 		if (parametersChanged && dst.status->state == AudioState::Playing)
 			dst.status->parametersChanged.store(true, std::memory_order_relaxed);
 		if (audioChanged)
@@ -476,6 +482,9 @@ inline bool PropertiesHelper::DrawComponent<AudioSource>(AudioSource& comp, Proj
 	ImGui::ProgressBar(progress, ImVec2(0.f, 0.f), "");
 
 	changed |= ImGui::Checkbox("循环播放", &comp.isLooping);
+	changed |= ImGui::Checkbox("自动播放", &comp.autoplay);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("场景开始运行、音频资产就绪后自动开始播放（手动停止后不再自动重播）");
 	changed |= ImGui::DragFloat("音量", &comp.volume, 0.01f, 0.0f, 1.0f, "%.2f");
 	changed |= ImGui::DragFloat("音高倍率", &comp.pitch, 0.01f, XAUDIO2_MIN_FREQ_RATIO, XAUDIO2_DEFAULT_FREQ_RATIO, "%.2fx");
 	if (ImGui::IsItemHovered())
@@ -4261,29 +4270,49 @@ inline bool PropertiesHelper::DrawComponent<Script>(Script& comp, ProjectManager
 	}
 	else
 	{
-		const auto drawAssetPath = [assetManager](const char* label, const AssetGUID& guid)
+		// 脚本资产块（同音频组件交互）：名字 + 路径，块本身是拖拽目标，拖入其他脚本资产直接替换
+		auto database = assetManager ? assetManager->GetDatabase() : nullptr;
+		auto meta = (!comp.data->scriptGuid.empty() && database) ? database->GetAssetMetaByGuid(comp.data->scriptGuid) : nullptr;
+
+		ImGui::TextUnformatted("ScriptSource");
+		ImGui::SameLine();
+		const std::string label = meta ? meta->name : comp.data->scriptGuid.empty() ? "未指定" : "脚本资产丢失";
+		ImGui::Button(label.c_str(), ImVec2(220.f, 0.f));
+		if (meta && ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", meta->path.c_str());
+		if (ImGui::BeginDragDropTarget())
+		{
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_GUID"))
 			{
-				ImGui::Text("%s", label);
-				ImGui::SameLine();
-				if (guid.empty())
+				const char* data = static_cast<const char*>(payload->Data);
+				if (data && *data && database)
 				{
-					ImGui::TextDisabled("Unlinked");
-					return;
+					auto dropMeta = database->GetAssetMetaByGuid(AssetGUID(data));
+					if (dropMeta && dropMeta->type == AssetType::Script)
+					{
+						auto asset = assetManager->LoadAsset(dropMeta->guid);
+						auto source = asset ? asset->AsScript() : nullptr;
+						if (source)
+						{
+							comp.data = std::move(source);
+							comp.needReload = true;
+							changed = true;
+						}
+					}
 				}
-
-				auto database = assetManager ? assetManager->GetDatabase() : nullptr;
-				auto meta = database ? database->GetAssetMetaByGuid(guid) : nullptr;
-				if (!meta)
+			}
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_FILE"))
+			{
+				const char* data = static_cast<const char*>(payload->Data);
+				if (data && strlen(data) > 0)
 				{
-					ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "Missing asset (%s)", guid.c_str());
-					return;
+					std::string fileFullPath(data);
+					if (fs::path(fileFullPath).extension().string() == ".lua" && assetManager)
+						ImguiLayout::HandleScriptFileDrop(fileFullPath, s_drawingEntity, assetManager);
 				}
-
-				ImGui::TextUnformatted(meta->name.c_str());
-				ImGui::TextDisabled("%s", meta->path.c_str());
-			};
-
-		drawAssetPath("ScriptSource", comp.data->scriptGuid);
+			}
+			ImGui::EndDragDropTarget();
+		}
 	}
 
 	changed |= ImGui::Checkbox("Enabled", &comp.enabled);
@@ -4314,45 +4343,6 @@ inline bool PropertiesHelper::DrawComponent<Script>(Script& comp, ProjectManager
 		reloadScript();
 		comp.needReload = true;
 		changed |= true;
-	}
-	if (ImGui::Button("Drop script asset to replace", ImVec2(-FLT_MIN, 0.0f))) {}
-	if (ImGui::BeginDragDropTarget())
-	{
-		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_GUID"))
-		{
-			const char* data = static_cast<const char*>(payload->Data);
-			if (data && *data && assetManager)
-			{
-				auto database = assetManager->GetDatabase();
-				auto meta = database ? database->GetAssetMetaByGuid(AssetGUID(data)) : nullptr;
-				if (meta && meta->type == AssetType::Script)
-				{
-					auto asset = assetManager->LoadAsset(meta->guid);
-					auto source = asset ? asset->AsScript() : nullptr;
-					if (source)
-					{
-						comp.data = std::move(source);
-						comp.needReload = true;
-						changed = true;
-					}
-				}
-			}
-		}
-		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_FILE"))
-		{
-			const char* data = static_cast<const char*>(payload->Data);
-			if (data && strlen(data) > 0)
-			{
-				std::string fileFullPath(data);
-				std::string ext = fs::path(fileFullPath).extension().string();
-				if (ext == ".lua")
-				{
-					if (assetManager)
-						ImguiLayout::HandleScriptFileDrop(fileFullPath, ImguiLayout::selectedEntity, assetManager);
-				}
-			}
-		}
-		ImGui::EndDragDropTarget();
 	}
 
 	return changed;

@@ -20,14 +20,18 @@ struct AudioStatusProxy {
 	std::atomic<bool> parametersChanged{ false };
 	std::atomic<double> playbackSeconds{ 0.0 };
 	std::atomic<double> durationSeconds{ 0.0 };
+	// autoplay 一次性触发标记：只在主线程（AudioSystem::postUpdate）读写，不需要原子。
+	// 手动 Stop 后不再自动重播；更换资产时由 AudioSystem 重置，新资产重新自动开播。
+	bool autoplayDone = false;
 };
 
 struct AudioSource : public IComponent
 {
 	// ========== 音频属性 ==========
-	std::string audioGuid;
+	std::string audioGuid;	// 音频资产引用：资产路径或 GUID 均可（AudioSystem 的 resolver 双解析）
 	std::shared_ptr<AudioInfo> info;
 	bool isLooping = false;
+	bool autoplay = false;	// 场景加载后资产就绪即自动播放（BGM 场景用）
 	AudioChannelID channel = (AudioChannelID)AudioChannelDef::SoundEffects_Channel;
 
 	float volume = 1.0f;
@@ -83,6 +87,7 @@ private:
 		audioGuid = std::move(other.audioGuid);
 		info = std::move(other.info);
 		isLooping = other.isLooping;
+		autoplay = other.autoplay;
 		channel = other.channel;
 
 		volume = other.volume;
@@ -111,6 +116,7 @@ private:
 		audioGuid = other.audioGuid;
 		info = other.info;
 		isLooping = other.isLooping;
+		autoplay = other.autoplay;
 		channel = other.channel;
 
 		volume = other.volume;

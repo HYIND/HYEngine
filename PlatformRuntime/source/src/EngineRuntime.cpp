@@ -1067,6 +1067,7 @@ namespace
 		case AssetType::Script: return "Script";
 		case AssetType::UiDocument: return "UiDocument";
 		case AssetType::UiStyle: return "UiStyle";
+		case AssetType::Audio: return "Audio";
 		default: return "其他类型";
 		}
 	}
@@ -1179,11 +1180,21 @@ void EngineRuntime::RegisterBaseSystems(World& world)
 	if (m_audioDevice)
 	{
 		auto& audioSystem = world.registerSystem<AudioSystem>(ToSystemPriority(EngineSystemPriority::Audio), m_audioDevice);
-		audioSystem.SetAudioResolver([this](const std::string& guid) -> std::shared_ptr<AudioInfo>
+		audioSystem.SetAudioResolver([this](const std::string& reference) -> std::shared_ptr<AudioInfo>
 			{
-				if (!m_project || guid.empty())
+				if (!m_project || reference.empty())
 					return nullptr;
-				auto asset = m_project->LoadAsset(guid);
+				auto database = m_project->GetDatabase();
+				std::shared_ptr<AssetMeta> meta;
+				if (database)
+				{
+					meta = FindAssetMetaByPath(*database, reference);
+					if (!meta)
+						meta = database->GetAssetMetaByGuid(reference);
+				}
+				if (!meta || meta->type != AssetType::Audio)
+					return nullptr;
+				auto asset = m_project->LoadAsset(meta->guid);
 				return asset && asset->GetType() == AssetType::Audio ? asset->AsAudio() : nullptr;
 			});
 	}

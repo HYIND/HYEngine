@@ -65,13 +65,14 @@ class AudioPlayHandle
 {
 public:
 	AudioPlayHandle();
-	static AudioPlayHandle Create();
 
 	explicit operator bool() const;
 	bool operator==(const AudioPlayHandle& other) const;
 	bool operator!=(const AudioPlayHandle& other) const;
 	const SourceVoiceID& getId() const;
 private:
+	friend class AudioDevice;
+	explicit AudioPlayHandle(SourceVoiceID id);
 	SourceVoiceID id;
 };
 namespace std {
@@ -137,6 +138,7 @@ private:
 	IXAudio2* m_xAudio2;
 	IXAudio2MasteringVoice* m_pXAudio2MasteringVoice;
 	std::atomic<DeviceState> m_deviceState;
+	std::atomic<uint64_t> m_voiceIdCounter{ 0 };
 	SafeUnorderedMap<AudioPlayHandle, std::shared_ptr<SourceVoiceHandle>, CoroCriticalSectionLock> m_HandleToSourceVoiceHandle;
 	SafeUnorderedMap<AudioChannelID, IXAudio2SubmixVoice*, CoroCriticalSectionLock> m_ChannelIDToSubmixVoice;
 

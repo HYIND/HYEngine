@@ -794,7 +794,7 @@ void ImguiLayout::SetDockspace(bool firstFrame)
 
 	// 创建 Dockspace
 	ImGuiID dockspace_id = ImGui::GetID("MainDockSpace");
-	ImGui::DockSpace(dockspace_id, ImVec2(0, 0), ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoTabBar);
+	ImGui::DockSpace(dockspace_id, ImVec2(0, 0), ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_AutoHideTabBar);
 
 	// ============ 3. 设置初始布局（仅第一帧） ============
 	if (firstFrame)

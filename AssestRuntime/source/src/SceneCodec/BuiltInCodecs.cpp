@@ -1052,6 +1052,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
         [](const AudioSource& source) {
             return Json{
                 { "audioGuid", source.audioGuid },
+                { "autoplay", source.autoplay },
                 { "isLooping", source.isLooping },
                 { "channel", source.channel },
                 { "volume", source.volume },
@@ -1074,6 +1075,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
         [](AudioSource& source, const Json& data) {
             if (!data.is_object()) return false;
             source.audioGuid = data.value("audioGuid", std::string{});
+            source.autoplay = data.value("autoplay", source.autoplay);
             source.isLooping = data.value("isLooping", source.isLooping);
             source.channel = data.value("channel", source.channel);
             source.volume = data.value("volume", source.volume);
@@ -1097,6 +1099,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
         },
         {}, {}, {}, 1,
         std::vector<ComponentProperty>{
+            MakeComponentProperty<AudioSource, bool>("autoplay", "Autoplay", &AudioSource::autoplay, EditorPropertyKind::Boolean),
             MakeComponentProperty<AudioSource, bool>("isLooping", "Looping", &AudioSource::isLooping, EditorPropertyKind::Boolean),
             MakeComponentProperty<AudioSource, float>("volume", "Volume", &AudioSource::volume, EditorPropertyKind::Float, false, 0.0, 1.0, 0.01),
             MakeComponentProperty<AudioSource, float>("pitch", "Pitch", &AudioSource::pitch, EditorPropertyKind::Float, false, 0.01, 4.0, 0.01),

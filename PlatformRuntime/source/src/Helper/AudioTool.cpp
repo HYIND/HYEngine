@@ -227,12 +227,9 @@ AudioPlayHandle::AudioPlayHandle()
 {
 }
 
-AudioPlayHandle AudioPlayHandle::Create()
+AudioPlayHandle::AudioPlayHandle(SourceVoiceID id)
+	: id(id)
 {
-	static std::atomic<int> counter{ 0 };
-	AudioPlayHandle res;
-	res.id = "__Voice_" + std::to_string(++counter);
-	return res;
 }
 
 AudioPlayHandle::operator bool() const
@@ -472,7 +469,7 @@ AudioPlayHandle AudioDevice::PlayAudio(std::shared_ptr<AudioInfo> audio, AudioCh
 		return AudioPlayHandle();
 	}
 
-	AudioPlayHandle handle = AudioPlayHandle::Create();
+	AudioPlayHandle handle{ "__Voice_" + std::to_string(++m_voiceIdCounter) };
 	std::shared_ptr<SourceVoiceHandle> sourceVoiceHandle = std::make_shared<SourceVoiceHandle>();
 
 	sourceVoiceHandle->source = voice;

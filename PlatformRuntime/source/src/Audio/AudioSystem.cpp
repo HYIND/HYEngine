@@ -72,6 +72,34 @@ void AudioSystem::SetAudioResolver(std::function<std::shared_ptr<AudioInfo>(cons
 	m_audioResolver = std::move(audioResolver);
 }
 
+bool AudioSystem::PlayOneShot(const std::string& reference, AudioChannelID channel, float volume, float pitch)
+{
+	if (!m_audioDevice || !m_audioResolver || reference.empty())
+		return false;
+	auto info = m_audioResolver(reference);
+	if (!info || !info->Valid())
+		return false;
+	Audio3DParams params;	// 2D 播放：音效无需空间化
+	params.is3D = false;
+
+	// 跟踪句柄：完成回调（XAudio2 线程）负责移除，onDetach 负责兜底停止。
+	// 捕获 shared_ptr tracker 而非 this——回调可能晚于系统销毁到达。
+	auto tracker = m_oneShots;
+	auto handle = m_audioDevice->PlayAudio(info, channel, params, false, volume, pitch,
+		[tracker](AudioPlayHandle finished)
+		{
+			std::lock_guard<std::mutex> lock(tracker->mutex);
+			auto& handles = tracker->handles;
+			handles.erase(std::remove(handles.begin(), handles.end(), finished), handles.end());
+		});
+	if (handle)
+	{
+		std::lock_guard<std::mutex> lock(tracker->mutex);
+		tracker->handles.push_back(handle);
+	}
+	return static_cast<bool>(handle);
+}
+
 void AudioSystem::onAttach(World& world)
 {
 	auto audioDevice = m_audioDevice;
@@ -97,6 +125,15 @@ void AudioSystem::onDetach()
 		return;
 	for (auto [entity, audioSource] : m_world->getViewWith<AudioSource>())
 		StopAudio(m_audioDevice, audioSource);
+
+	// one-shot voice 不挂组件，上面那轮遍历够不到——统一停掉。
+	// 手动 Stop 后完成回调不会再触发（设备端已擦除句柄），所以残留条目在这里清空即可
+	{
+		std::lock_guard<std::mutex> lock(m_oneShots->mutex);
+		for (const auto& handle : m_oneShots->handles)
+			m_audioDevice->StopAudio(handle);
+		m_oneShots->handles.clear();
+	}
 }
 
 void AudioSystem::postUpdate(float deltaTime)
@@ -141,6 +178,8 @@ void AudioSystem::UpdateAudioSource(std::shared_ptr<AudioDevice>& audioDevice, E
 	{
 		if (audioSource.status->playHandle)
 			StopAudio(audioDevice, audioSource);
+		// 换了资产重新走一遍 autoplay（BGM 换曲后继续自动播）
+		audioSource.status->autoplayDone = false;
 	}
 	if (audioSource.status->parametersChanged.exchange(false, std::memory_order_relaxed) && audioSource.status->playHandle)
 	{
@@ -162,6 +201,21 @@ void AudioSystem::UpdateAudioSource(std::shared_ptr<AudioDevice>& audioDevice, E
 	}
 	if (audioSource.info && audioSource.info->Valid())
 		audioSource.status->durationSeconds.store(audioSource.info->GetDurationSeconds(), std::memory_order_relaxed);
+
+	// ===== autoplay：世界开始运行（isRunning）且资产就绪时自动开播（一次性）=====
+	// 必须 isRunning：编辑器停止播放会用快照重建编辑世界并跑一帧 world.update，
+	// 若不设此门槛，快照里 autoplay=true / autoplayDone=false 的 BGM 会在编辑模式
+	// 重新开播且无人能停（XAudio2 voice 启动后自主发声）。手动的 Stop 不受影响。
+	// 手动 Stop 后不再自动重播（autoplayDone 已置位）；换资产时由 audioChanged 分支重置。
+	// needsUpdate 时先让本帧处理完待决状态（可能是刚下的 Stop），autoplay 顺延到下一帧，避免抢跑
+	if (audioSource.autoplay && m_world->isRunning() && !audioSource.status->autoplayDone
+		&& !audioSource.status->needsUpdate
+		&& audioSource.info && audioSource.info->Valid())
+	{
+		audioSource.status->autoplayDone = true;
+		audioSource.status->state = AudioState::Playing;
+		audioSource.status->needsUpdate = true;
+	}
 
 	// ===== 处理播放状态变化 =====
 	if (audioSource.status->needsUpdate) {
