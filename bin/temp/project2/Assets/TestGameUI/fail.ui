@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "SceneFailGame",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "FailRoot",
+    "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+    "background": { "tint": [0.03, 0.05, 0.08, 0.55] },
+    "children": [
+      { "type": "image", "name": "FailBanner", "rect": { "x": 437, "y": 111, "w": 125, "h": 100 },
+        "image": "Game/Resource/Fail.png", "fit": "contain" },
+      { "type": "button", "name": "ReturnButton", "rect": { "x": 437, "y": 278, "w": 125, "h": 111 },
+        "text": "返回",
+        "onClick": { "command": "scene.return_from_end", "legacyId": 1700 },
+        "background": { "tint": [0.12, 0.17, 0.24, 0.85], "cornerRadius": 12, "image": "Game/Resource/ButtonBK.png" },
+        "textStyle": { "fontSize": 36, "bold": true, "color": [1.0, 0.95, 0.86, 1.0] },
+        "states": { "hover": { "background": { "tint": [0.20, 0.28, 0.38, 0.92] } } } }
+    ]
+  }
+}

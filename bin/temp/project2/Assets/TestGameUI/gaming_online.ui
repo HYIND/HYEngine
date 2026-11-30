@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "SceneGamingOnline",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "GamingOnlineRoot",
+    "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+    "children": [
+      { "type": "button", "name": "ReturnButton", "rect": { "x": 0, "y": 0, "w": 90, "h": 97 },
+        "onClick": { "command": "gaming.online_return", "legacyId": 1500 },
+        "background": { "tint": [1.0, 1.0, 1.0, 1.0], "image": "Assets/TestGameUI/Sprite_1_Return.png.meta" } }
+    ]
+  }
+}

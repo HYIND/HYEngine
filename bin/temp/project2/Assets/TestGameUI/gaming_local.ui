@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "SceneGamingLocal",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "GamingLocalRoot",
+    "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+    "children": [
+      { "type": "button", "name": "ReturnButton", "rect": { "x": 0, "y": 0, "w": 62, "h": 74 },
+        "onClick": { "command": "gaming.local_return", "legacyId": 1400 },
+        "background": { "tint": [1.0, 1.0, 1.0, 1.0], "image": "Assets/TestGameUI/Sprite_1_Return.png.meta" } },
+      { "type": "panel", "name": "ScorePanel", "rect": { "x": 760, "y": 20, "w": 220, "h": 210 },
+        "background": { "tint": [0.0, 0.0, 0.0, 0.45], "cornerRadius": 12 },
+        "children": [
+          { "type": "text", "name": "ScoreLabel", "text": "SCORE",
+            "rect": { "x": 780, "y": 32, "w": 180, "h": 32 },
+            "textStyle": { "fontSize": 26, "bold": true, "color": [1.0, 1.0, 1.0, 0.85], "align": "left" } },
+          { "type": "text", "name": "ScoreValue", "text": "0",
+            "rect": { "x": 780, "y": 64, "w": 180, "h": 52 },
+            "textStyle": { "fontSize": 44, "bold": true, "color": [1.0, 0.85, 0.3, 1.0], "align": "left" } },
+          { "type": "text", "name": "LinesLabel", "text": "LINES",
+            "rect": { "x": 780, "y": 126, "w": 90, "h": 28 },
+            "textStyle": { "fontSize": 22, "bold": true, "color": [1.0, 1.0, 1.0, 0.85], "align": "left" } },
+          { "type": "text", "name": "LinesValue", "text": "0",
+            "rect": { "x": 780, "y": 154, "w": 90, "h": 46 },
+            "textStyle": { "fontSize": 38, "bold": true, "color": [0.4, 0.9, 1.0, 1.0], "align": "left" } },
+          { "type": "text", "name": "LevelLabel", "text": "LEVEL",
+            "rect": { "x": 884, "y": 126, "w": 96, "h": 28 },
+            "textStyle": { "fontSize": 22, "bold": true, "color": [1.0, 1.0, 1.0, 0.85], "align": "left" } },
+          { "type": "text", "name": "LevelValue", "text": "1",
+            "rect": { "x": 884, "y": 154, "w": 96, "h": 46 },
+            "textStyle": { "fontSize": 38, "bold": true, "color": [0.55, 1.0, 0.5, 1.0], "align": "left" } }
+        ] },
+      { "type": "panel", "name": "GameOverPanel", "rect": { "x": 0, "y": 330, "w": 1000, "h": 340 },
+        "children": [
+          { "type": "text", "name": "GameOverText", "text": "",
+            "rect": { "x": 0, "y": 330, "w": 1000, "h": 130 },
+            "textStyle": { "fontSize": 84, "bold": true, "color": [1.0, 0.25, 0.2, 1.0], "align": "center", "valign": "middle" } },
+          { "type": "text", "name": "GameOverHint", "text": "",
+            "rect": { "x": 0, "y": 480, "w": 1000, "h": 50 },
+            "textStyle": { "fontSize": 32, "bold": true, "color": [1.0, 1.0, 1.0, 0.9], "align": "center", "valign": "middle" } }
+        ] }
+    ]
+  }
+}

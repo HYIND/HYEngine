@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "SceneHall",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "HallRoot",
+    "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+    "children": [
+      { "type": "image", "name": "Background", "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+        "image": "Game/Resource/OP_KB.png", "fit": "cover" },
+
+      { "type": "panel", "name": "MainPanel", "rect": { "x": 44, "y": 33, "w": 912, "h": 934 },
+        "background": { "tint": [0.05, 0.07, 0.10, 0.42], "cornerRadius": 12, "image": "Game/Resource/Text_BK.png" } },
+      { "type": "panel", "name": "RightPanel", "rect": { "x": 601, "y": 500, "w": 345, "h": 374 },
+        "background": { "tint": [0.05, 0.07, 0.10, 0.22], "cornerRadius": 12, "image": "Game/Resource/Text_BK.png" } },
+
+      { "type": "button", "name": "ReturnButton", "rect": { "x": 0, "y": 0, "w": 90, "h": 97 },
+        "onClick": { "command": "scene.exit_hall", "legacyId": 1100 },
+        "background": { "tint": [1.0, 1.0, 1.0, 1.0], "image": "Assets/TestGameUI/Sprite_1_Return.png.meta" } },
+
+      { "type": "text", "name": "RoomListTitle", "rect": { "x": 136, "y": 33, "w": 273, "h": 94 },
+        "text": "房间列表",
+        "textStyle": { "fontSize": 34, "bold": true, "color": [1.0, 0.93, 0.78, 1.0] } },
+      { "type": "text", "name": "UserListTitle", "rect": { "x": 676, "y": 39, "w": 251, "h": 60 },
+        "text": "大厅用户列表",
+        "textStyle": { "fontSize": 28, "bold": true, "color": [1.0, 0.93, 0.78, 1.0] } },
+
+      { "type": "text", "name": "ChannelChar1", "rect": { "x": 90, "y": 546, "w": 46, "h": 46 }, "text": "公",
+        "textStyle": { "fontSize": 30, "color": [0.86, 0.90, 0.97, 1.0] } },
+      { "type": "text", "name": "ChannelChar2", "rect": { "x": 90, "y": 593, "w": 46, "h": 46 }, "text": "共",
+        "textStyle": { "fontSize": 30, "color": [0.86, 0.90, 0.97, 1.0] } },
+      { "type": "text", "name": "ChannelChar3", "rect": { "x": 90, "y": 640, "w": 46, "h": 46 }, "text": "频",
+        "textStyle": { "fontSize": 30, "color": [0.86, 0.90, 0.97, 1.0] } },
+      { "type": "text", "name": "ChannelChar4", "rect": { "x": 90, "y": 686, "w": 46, "h": 46 }, "text": "道",
+        "textStyle": { "fontSize": 30, "color": [0.86, 0.90, 0.97, 1.0] } },
+
+      { "type": "button", "name": "JoinRoomButton", "rect": { "x": 601, "y": 500, "w": 91, "h": 93 },
+        "text": "加入房间",
+        "onClick": { "command": "hall.join_room", "legacyId": 1101 },
+        "background": { "tint": [0.12, 0.17, 0.24, 0.80], "cornerRadius": 10, "image": "Game/Resource/ButtonBK.png" },
+        "textStyle": { "fontSize": 26, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": { "hover": { "background": { "tint": [0.20, 0.28, 0.38, 0.90] } } } },
+      { "type": "button", "name": "CreateRoomButton", "rect": { "x": 774, "y": 500, "w": 172, "h": 93 },
+        "text": "创建房间",
+        "onClick": { "command": "hall.create_room", "legacyId": 1102 },
+        "background": { "tint": [0.12, 0.17, 0.24, 0.80], "cornerRadius": 10, "image": "Game/Resource/ButtonBK.png" },
+        "textStyle": { "fontSize": 26, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": { "hover": { "background": { "tint": [0.20, 0.28, 0.38, 0.90] } } } },
+      { "type": "button", "name": "RefreshButton", "rect": { "x": 601, "y": 593, "w": 91, "h": 93 },
+        "text": "刷新",
+        "onClick": { "command": "hall.refresh", "legacyId": 1103 },
+        "background": { "tint": [0.12, 0.17, 0.24, 0.80], "cornerRadius": 10, "image": "Game/Resource/ButtonBK.png" },
+        "textStyle": { "fontSize": 26, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": { "hover": { "background": { "tint": [0.20, 0.28, 0.38, 0.90] } } } },
+      { "type": "button", "name": "SendButton", "rect": { "x": 601, "y": 780, "w": 91, "h": 93 },
+        "text": "发送",
+        "onClick": { "command": "hall.send_chat", "legacyId": 1104 },
+        "background": { "tint": [0.12, 0.17, 0.24, 0.80], "cornerRadius": 10, "image": "Game/Resource/ButtonBK.png" },
+        "textStyle": { "fontSize": 26, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": { "hover": { "background": { "tint": [0.20, 0.28, 0.38, 0.90] } } } },
+
+      { "type": "scrolllist", "name": "RoomList", "rect": { "x": 136, "y": 121, "w": 365, "h": 373 },
+        "rowHeight": 42,
+        "onChange": { "command": "hall.select_room", "legacyId": 1110 },
+        "onClick": { "command": "hall.enter_room", "legacyId": 1112 },
+        "background": { "tint": [0.04, 0.05, 0.08, 0.55], "cornerRadius": 8 },
+        "textStyle": { "fontSize": 26, "align": "left", "valign": "center", "color": [0.86, 0.90, 0.97, 1.0] },
+        "children": [
+          { "type": "text", "text": "房间 01    1/8" },
+          { "type": "text", "text": "房间 02    3/8" },
+          { "type": "text", "text": "房间 03    0/8" },
+          { "type": "text", "text": "房间 04    8/8" },
+          { "type": "text", "text": "房间 05    2/8" }
+        ] },
+
+      { "type": "scrolllist", "name": "UserList", "rect": { "x": 682, "y": 159, "w": 182, "h": 280 },
+        "rowHeight": 36,
+        "background": { "tint": [0.04, 0.05, 0.08, 0.55], "cornerRadius": 8 },
+        "textStyle": { "fontSize": 22, "align": "left", "valign": "center", "color": [0.82, 0.87, 0.95, 1.0] },
+        "children": [
+          { "type": "text", "text": "玩家 A" },
+          { "type": "text", "text": "玩家 B" },
+          { "type": "text", "text": "玩家 C" }
+        ] },
+
+      { "type": "textblock", "name": "ChatHistory", "rect": { "x": 136, "y": 500, "w": 456, "h": 270 },
+        "background": { "tint": [0.04, 0.05, 0.08, 0.55], "cornerRadius": 8 },
+        "textStyle": { "fontSize": 22, "align": "left", "color": [0.82, 0.87, 0.95, 1.0] },
+        "children": [
+          { "type": "text", "text": "系统：欢迎进入大厅" },
+          { "type": "text", "text": "玩家A：有人开黑吗" }
+        ] },
+
+      { "type": "textinput", "name": "ChatInput", "rect": { "x": 136, "y": 780, "w": 456, "h": 177 },
+        "placeholder": "输入聊天内容，回车发送",
+        "onChange": { "command": "hall.chat_input", "legacyId": 1111 },
+        "background": { "tint": [0.06, 0.08, 0.11, 0.75], "cornerRadius": 8 },
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.90, 0.94, 0.99, 1.0] } }
+    ]
+  }
+}

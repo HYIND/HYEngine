@@ -382,4 +382,9 @@ config/*
 ![Bb]in/noise/
 ![Bb]in/HDRI/
 
+![Bb]in/temp/
+[Bb]in/temp/*
+![Bb]in/temp/project2/
+![Bb]in/temp/project2/**/*.meta
+
 !.gitattributes

@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "SceneRoom",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "RoomRoot",
+    "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+    "children": [
+      { "type": "image", "name": "Background", "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+        "image": "Game/Resource/OP_KB.png", "fit": "cover" },
+
+      { "type": "panel", "name": "MainPanel", "rect": { "x": 44, "y": 33, "w": 912, "h": 934 },
+        "background": { "tint": [0.05, 0.07, 0.10, 0.42], "cornerRadius": 12, "image": "Game/Resource/Text_BK.png" } },
+      { "type": "panel", "name": "RightPanel", "rect": { "x": 601, "y": 500, "w": 345, "h": 374 },
+        "background": { "tint": [0.05, 0.07, 0.10, 0.22], "cornerRadius": 12, "image": "Game/Resource/Text_BK.png" } },
+
+      { "type": "button", "name": "ReturnButton", "rect": { "x": 0, "y": 0, "w": 90, "h": 97 },
+        "onClick": { "command": "scene.exit_room", "legacyId": 1200 },
+        "background": { "tint": [1.0, 1.0, 1.0, 1.0], "image": "Assets/TestGameUI/Sprite_1_Return.png.meta" } },
+
+      { "type": "text", "name": "RoomTitle", "rect": { "x": 136, "y": 33, "w": 456, "h": 94 },
+        "text": "当前房间内玩家情况",
+        "textStyle": { "fontSize": 34, "bold": true, "color": [1.0, 0.93, 0.78, 1.0] } },
+
+      { "type": "text", "name": "ChannelChar1", "rect": { "x": 90, "y": 546, "w": 46, "h": 46 }, "text": "房",
+        "textStyle": { "fontSize": 30, "color": [0.86, 0.90, 0.97, 1.0] } },
+      { "type": "text", "name": "ChannelChar2", "rect": { "x": 90, "y": 593, "w": 46, "h": 46 }, "text": "间",
+        "textStyle": { "fontSize": 30, "color": [0.86, 0.90, 0.97, 1.0] } },
+      { "type": "text", "name": "ChannelChar3", "rect": { "x": 90, "y": 640, "w": 46, "h": 46 }, "text": "频",
+        "textStyle": { "fontSize": 30, "color": [0.86, 0.90, 0.97, 1.0] } },
+      { "type": "text", "name": "ChannelChar4", "rect": { "x": 90, "y": 686, "w": 46, "h": 46 }, "text": "道",
+        "textStyle": { "fontSize": 30, "color": [0.86, 0.90, 0.97, 1.0] } },
+
+      { "type": "button", "name": "StartGameButton", "rect": { "x": 601, "y": 500, "w": 91, "h": 93 },
+        "text": "开始游戏",
+        "onClick": { "command": "room.start_game", "legacyId": 1201 },
+        "background": { "tint": [0.12, 0.17, 0.24, 0.80], "cornerRadius": 10, "image": "Game/Resource/ButtonBK.png" },
+        "textStyle": { "fontSize": 24, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": { "hover": { "background": { "tint": [0.20, 0.28, 0.38, 0.90] } } } },
+      { "type": "button", "name": "SendButton", "rect": { "x": 601, "y": 780, "w": 91, "h": 93 },
+        "text": "发送",
+        "onClick": { "command": "room.send_chat", "legacyId": 1202 },
+        "background": { "tint": [0.12, 0.17, 0.24, 0.80], "cornerRadius": 10, "image": "Game/Resource/ButtonBK.png" },
+        "textStyle": { "fontSize": 24, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": { "hover": { "background": { "tint": [0.20, 0.28, 0.38, 0.90] } } } },
+
+      { "type": "scrolllist", "name": "PlayerList", "rect": { "x": 136, "y": 121, "w": 365, "h": 373 },
+        "rowHeight": 42,
+        "background": { "tint": [0.04, 0.05, 0.08, 0.55], "cornerRadius": 8 },
+        "textStyle": { "fontSize": 26, "align": "left", "valign": "center", "color": [0.86, 0.90, 0.97, 1.0] },
+        "children": [
+          { "type": "text", "text": "玩家 A（房主）" },
+          { "type": "text", "text": "玩家 B" },
+          { "type": "text", "text": "玩家 C" }
+        ] },
+
+      { "type": "textblock", "name": "ChatHistory", "rect": { "x": 136, "y": 500, "w": 456, "h": 270 },
+        "background": { "tint": [0.04, 0.05, 0.08, 0.55], "cornerRadius": 8 },
+        "textStyle": { "fontSize": 22, "align": "left", "color": [0.82, 0.87, 0.95, 1.0] },
+        "children": [
+          { "type": "text", "text": "系统：房间已创建" }
+        ] },
+
+      { "type": "textinput", "name": "ChatInput", "rect": { "x": 136, "y": 780, "w": 456, "h": 177 },
+        "placeholder": "输入聊天内容，回车发送",
+        "background": { "tint": [0.06, 0.08, 0.11, 0.75], "cornerRadius": 8 },
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.90, 0.94, 0.99, 1.0] } }
+    ]
+  }
+}

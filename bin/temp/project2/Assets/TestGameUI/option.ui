@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "SceneOption",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "OptionRoot",
+    "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+    "children": [
+      { "type": "image", "name": "Background", "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+        "image": "Game/Resource/OP_KB.png", "fit": "cover" },
+      { "type": "panel", "name": "MainPanel", "rect": { "x": 44, "y": 33, "w": 912, "h": 934 },
+        "background": { "tint": [0.05, 0.07, 0.10, 0.46], "cornerRadius": 12, "image": "Game/Resource/Text_BK.png" } },
+
+      { "type": "button", "name": "ReturnButton", "rect": { "x": 0, "y": 0, "w": 90, "h": 97 },
+        "onClick": { "command": "scene.exit_option", "legacyId": 1300 },
+        "background": { "tint": [1.0, 1.0, 1.0, 1.0], "image": "Assets/TestGameUI/Sprite_1_Return.png.meta" } },
+
+      { "type": "text", "name": "Title", "rect": { "x": 227, "y": 24, "w": 240, "h": 64 },
+        "text": "设置",
+        "textStyle": { "fontSize": 38, "bold": true, "color": [1.0, 0.93, 0.78, 1.0] } },
+
+      { "type": "text", "name": "FpsLabel", "rect": { "x": 60, "y": 138, "w": 220, "h": 60 },
+        "text": "帧率",
+        "textStyle": { "fontSize": 28, "align": "right", "color": [0.88, 0.92, 0.98, 1.0] } },
+      { "type": "combo", "name": "FpsCombo", "rect": { "x": 306, "y": 138, "w": 300, "h": 60 },
+        "value": 60,
+        "onChange": { "command": "option.fps", "legacyId": 1020 },
+        "options": [
+          { "text": "60",  "value": 60 },
+          { "text": "144", "value": 144 },
+          { "text": "240", "value": 240 }
+        ],
+        "background": { "tint": [0.13, 0.16, 0.22, 1.0], "cornerRadius": 10 },
+        "textStyle": { "fontSize": 28, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+
+      { "type": "text", "name": "AudioTitle", "rect": { "x": 227, "y": 236, "w": 240, "h": 56 },
+        "text": "音频设置",
+        "textStyle": { "fontSize": 32, "bold": true, "color": [1.0, 0.93, 0.78, 1.0] } },
+
+      { "type": "text", "name": "MasterVolumeLabel", "rect": { "x": 135, "y": 313, "w": 90, "h": 34 },
+        "text": "主音量",
+        "textStyle": { "fontSize": 26, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+      { "type": "slider", "name": "MasterVolume", "rect": { "x": 227, "y": 313, "w": 365, "h": 34 },
+        "min": 0, "max": 100, "value": 80, "step": 1,
+        "onChange": { "command": "option.master_volume", "legacyId": 1301 },
+        "background": { "tint": [0.20, 0.24, 0.31, 1.0], "cornerRadius": 17 },
+        "textStyle": { "fontSize": 24, "color": [0.10, 0.12, 0.16, 1.0] } },
+      { "type": "text", "name": "MasterVolumeValue", "rect": { "x": 600, "y": 313, "w": 90, "h": 34 }, "bind": { "node": "MasterVolume", "format": "%.0f%%" },
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+
+      { "type": "text", "name": "MusicVolumeLabel", "rect": { "x": 135, "y": 407, "w": 90, "h": 34 },
+        "text": "音乐",
+        "textStyle": { "fontSize": 26, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+      { "type": "slider", "name": "MusicVolume", "rect": { "x": 227, "y": 407, "w": 365, "h": 34 },
+        "min": 0, "max": 100, "value": 70, "step": 1,
+        "onChange": { "command": "option.music_volume", "legacyId": 1302 },
+        "background": { "tint": [0.20, 0.24, 0.31, 1.0], "cornerRadius": 17 },
+        "textStyle": { "fontSize": 24, "color": [0.10, 0.12, 0.16, 1.0] } },
+      { "type": "text", "name": "MusicVolumeValue", "rect": { "x": 600, "y": 407, "w": 90, "h": 34 }, "bind": { "node": "MusicVolume", "format": "%.0f%%" },
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+
+      { "type": "text", "name": "SoundVolumeLabel", "rect": { "x": 135, "y": 500, "w": 90, "h": 34 },
+        "text": "音效",
+        "textStyle": { "fontSize": 26, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+      { "type": "slider", "name": "SoundVolume", "rect": { "x": 227, "y": 500, "w": 365, "h": 34 },
+        "min": 0, "max": 100, "value": 85, "step": 1,
+        "onChange": { "command": "option.sound_volume", "legacyId": 1303 },
+        "background": { "tint": [0.20, 0.24, 0.31, 1.0], "cornerRadius": 17 },
+        "textStyle": { "fontSize": 24, "color": [0.10, 0.12, 0.16, 1.0] } },
+      { "type": "text", "name": "SoundVolumeValue", "rect": { "x": 600, "y": 500, "w": 90, "h": 34 }, "bind": { "node": "SoundVolume", "format": "%.0f%%" },
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+
+      { "type": "text", "name": "KeyTitle", "rect": { "x": 227, "y": 586, "w": 240, "h": 56 },
+        "text": "键位设置",
+        "textStyle": { "fontSize": 32, "bold": true, "color": [1.0, 0.93, 0.78, 1.0] } },
+
+      { "type": "text", "name": "KeyUpLabel", "rect": { "x": 227, "y": 686, "w": 100, "h": 34 }, "text": "前进",
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+      { "type": "textinput", "name": "KeyUp", "rect": { "x": 330, "y": 682, "w": 91, "h": 40 },
+        "placeholder": "W", "maxLength": 8,
+        "background": { "tint": [0.08, 0.10, 0.14, 0.90], "cornerRadius": 6 },
+        "textStyle": { "fontSize": 24, "color": [0.92, 0.95, 1.0, 1.0] } },
+
+      { "type": "text", "name": "KeyDownLabel", "rect": { "x": 227, "y": 733, "w": 100, "h": 34 }, "text": "后退",
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+      { "type": "textinput", "name": "KeyDown", "rect": { "x": 330, "y": 729, "w": 91, "h": 40 },
+        "placeholder": "S", "maxLength": 8,
+        "background": { "tint": [0.08, 0.10, 0.14, 0.90], "cornerRadius": 6 },
+        "textStyle": { "fontSize": 24, "color": [0.92, 0.95, 1.0, 1.0] } },
+
+      { "type": "text", "name": "KeyLeftLabel", "rect": { "x": 227, "y": 780, "w": 100, "h": 34 }, "text": "左移",
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+      { "type": "textinput", "name": "KeyLeft", "rect": { "x": 330, "y": 776, "w": 91, "h": 40 },
+        "placeholder": "A", "maxLength": 8,
+        "background": { "tint": [0.08, 0.10, 0.14, 0.90], "cornerRadius": 6 },
+        "textStyle": { "fontSize": 24, "color": [0.92, 0.95, 1.0, 1.0] } },
+
+      { "type": "text", "name": "KeyRightLabel", "rect": { "x": 227, "y": 826, "w": 100, "h": 34 }, "text": "右移",
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+      { "type": "textinput", "name": "KeyRight", "rect": { "x": 330, "y": 822, "w": 91, "h": 40 },
+        "placeholder": "D", "maxLength": 8,
+        "background": { "tint": [0.08, 0.10, 0.14, 0.90], "cornerRadius": 6 },
+        "textStyle": { "fontSize": 24, "color": [0.92, 0.95, 1.0, 1.0] } },
+
+      { "type": "text", "name": "KeyReloadLabel", "rect": { "x": 500, "y": 686, "w": 100, "h": 34 }, "text": "装填",
+        "textStyle": { "fontSize": 24, "align": "left", "color": [0.88, 0.92, 0.98, 1.0] } },
+      { "type": "textinput", "name": "KeyReload", "rect": { "x": 600, "y": 682, "w": 91, "h": 40 },
+        "placeholder": "R", "maxLength": 8,
+        "background": { "tint": [0.08, 0.10, 0.14, 0.90], "cornerRadius": 6 },
+        "textStyle": { "fontSize": 24, "color": [0.92, 0.95, 1.0, 1.0] } }
+    ]
+  }
+}

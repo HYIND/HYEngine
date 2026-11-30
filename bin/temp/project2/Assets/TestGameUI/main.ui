@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "SceneMain",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "MainRoot",
+    "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+    "children": [
+      { "type": "image", "name": "Background", "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+        "image": "Assets/TestGameUI/Tex_1_OP_KB.png.meta", "fit": "cover" },
+
+      { "type": "button", "name": "StartGameButton", "rect": { "x": 425, "y": 89, "w": 150, "h": 55 },
+        "text": "开始游戏",
+        "onClick": { "command": "scene.local_game", "legacyId": 1001 },
+        "background": { "tint": [0.80, 0.80, 0.80, 0.9], "cornerRadius": 10, "image": "Assets/TestGameUI/Sprite_1_ButtonBK.png.meta" },
+        "textStyle": { "fontSize": 34, "bold": true, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": {
+          "hover":   { "background": { "tint": [0.18, 0.26, 0.36, 0.90] } },
+          "pressed": { "background": { "tint": [0.06, 0.09, 0.14, 0.95] } } } },
+
+      { "type": "button", "name": "EnterHallButton", "rect": { "x": 425, "y": 200, "w": 150, "h": 56 },
+        "text": "联机大厅",
+        "onClick": { "command": "scene.hall", "legacyId": 1002 },
+        "background": { "tint": [0.80, 0.80, 0.80, 0.9], "cornerRadius": 10, "image": "Assets/TestGameUI/Sprite_1_ButtonBK.png.meta" },
+        "textStyle": { "fontSize": 34, "bold": true, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": {
+          "hover":   { "background": { "tint": [0.18, 0.26, 0.36, 0.90] } },
+          "pressed": { "background": { "tint": [0.06, 0.09, 0.14, 0.95] } } } },
+
+      { "type": "button", "name": "OptionButton", "rect": { "x": 425, "y": 311, "w": 150, "h": 56 },
+        "text": "设置",
+        "onClick": { "command": "scene.option", "legacyId": 1003 },
+        "background": { "tint": [0.80, 0.80, 0.80, 0.9], "cornerRadius": 10, "image": "Assets/TestGameUI/Sprite_1_ButtonBK.png.meta" },
+        "textStyle": { "fontSize": 34, "bold": true, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": {
+          "hover":   { "background": { "tint": [0.18, 0.26, 0.36, 0.90] } },
+          "pressed": { "background": { "tint": [0.06, 0.09, 0.14, 0.95] } } } },
+
+      { "type": "button", "name": "MapEditButton", "rect": { "x": 425, "y": 422, "w": 150, "h": 56 },
+        "text": "地图编辑",
+        "onClick": { "command": "scene.map_edit", "legacyId": 1004 },
+        "background": { "tint": [0.80, 0.80, 0.80, 0.9], "cornerRadius": 10, "image": "Assets/TestGameUI/Sprite_1_ButtonBK.png.meta" },
+        "textStyle": { "fontSize": 34, "bold": true, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": {
+          "hover":   { "background": { "tint": [0.18, 0.26, 0.36, 0.90] } },
+          "pressed": { "background": { "tint": [0.06, 0.09, 0.14, 0.95] } } } },
+
+      { "type": "button", "name": "QuitButton", "rect": { "x": 425, "y": 533, "w": 150, "h": 56 },
+        "text": "退出游戏",
+        "onClick": { "command": "scene.quit", "legacyId": 1005 },
+        "background": { "tint": [0.80, 0.80, 0.80, 0.9], "cornerRadius": 10, "image": "Assets/TestGameUI/Sprite_1_ButtonBK.png.meta" },
+        "textStyle": { "fontSize": 34, "bold": true, "color": [1.0, 0.97, 0.90, 1.0] },
+        "states": {
+          "hover":   { "background": { "tint": [0.18, 0.26, 0.36, 0.90] } },
+          "pressed": { "background": { "tint": [0.06, 0.09, 0.14, 0.95] } } } }
+    ]
+  }
+}
