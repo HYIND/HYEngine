@@ -22,12 +22,12 @@ World::World() {
 }
 
 World::~World() {
-	if (m_entityManager)
-		delete m_entityManager;
-	if (m_componentManager)
-		delete m_componentManager;
 	if (m_systemManager)
 		delete m_systemManager;
+	if (m_componentManager)
+		delete m_componentManager;
+	if (m_entityManager)
+		delete m_entityManager;
 }
 
 // 创建Entity

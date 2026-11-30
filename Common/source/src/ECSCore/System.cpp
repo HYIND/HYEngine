@@ -7,8 +7,8 @@ void System::Attach(World& world) {
 }
 
 void System::Detach() {
-	m_world = nullptr;
 	onDetach();
+	m_world = nullptr;
 }
 
 void System::setName(const std::string& name)
