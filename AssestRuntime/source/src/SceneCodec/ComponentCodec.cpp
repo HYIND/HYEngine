@@ -1,6 +1,9 @@
 #include "SceneCodec/ComponentCodec.h"
 #include "SceneCodec/BuiltInCodecs.h"
 
+#include <cstring>
+#include <map>
+
 #ifdef _WIN32
 #include <Windows.h>
 #endif
@@ -99,47 +102,22 @@ bool NComponentCodec::EngineModuleManager::LoadModule(const fs::path& path, std:
 		|| !api->moduleId
 		|| !*api->moduleId
 		|| !api->registerComponentCodecs
-		|| !api->registerSystems)
+		|| !api->registerSystems
+		|| !api->buildConfig)
 	{
 		FreeLibrary(handle); if (error) *error = "Invalid or incompatible Engine Module API"; return false;
 	}
 
-	static auto IsDebugPair = [](const std::string& a, const std::string& b) -> bool
-		{
-			fs::path pa(a), pb(b);
-
-			std::string extA = pa.extension().string();
-			std::string extB = pb.extension().string();
-
-			static auto toLower = [](std::string& s) {
-				std::transform(s.begin(), s.end(), s.begin(),
-					[](unsigned char c) {
-						return static_cast<char>(std::tolower(c));
-					});
-				};
-
-			toLower(extA);
-			toLower(extB);
-
-			if (extA != extB)
-				return false;
-
-			std::string nameA = pa.stem().string();
-			std::string nameB = pb.stem().string();
-
-			static auto isEndAssociatedWith = [](const std::string& nameA, const std::string& nameB, const std::string& suffix) {
-				if (suffix.empty())
-					return nameA == nameB;
-				return nameA + suffix == nameB || nameB + suffix == nameA;
-				};
-
-			return isEndAssociatedWith(nameA, nameB, "_d")
-				|| isEndAssociatedWith(nameA, nameB, "_debug")
-				|| isEndAssociatedWith(nameA, nameB, "_Debug")
-				|| isEndAssociatedWith(nameA, nameB, "_DEBUG")
-				|| isEndAssociatedWith(nameA, nameB, "D")
-				|| isEndAssociatedWith(nameA, nameB, "d");
-		};
+	// 构建配置必须与宿主一致：Debug/Release 的 STL 布局（_ITERATOR_DEBUG_LEVEL）与
+	// CRT（/MDd vs /MD）不同，模块接口跨边界传 STL 对象，混载必然崩溃或堆损坏。
+	// buildConfig 由模块编译期自动填入（默认值引用 EngineBuildConfig），不依赖文件名。
+	if (std::strcmp(api->buildConfig, EngineBuildConfig) != 0)
+	{
+		FreeLibrary(handle);
+		if (error) *error = std::format("Module build config mismatch in {}: module is '{}', host is '{}'",
+			path.filename().string(), api->buildConfig, EngineBuildConfig);
+		return false;
+	}
 
 	auto it = std::find_if(
 		m_impl->modules.begin(),
@@ -150,16 +128,9 @@ bool NComponentCodec::EngineModuleManager::LoadModule(const fs::path& path, std:
 
 	if (it != m_impl->modules.end()) {
 		FreeLibrary(handle);
-		auto& existModule = *it;
-		if (IsDebugPair(existModule.moduleFileName, path.filename().string()))
-		{
-			return true;
-		}
-		else 
-		{
-			if (error) *error = "Module ID is already loaded";
-			return false;
-		}
+		if (error) *error = std::format("Module ID '{}' is already loaded (loaded from '{}', duplicate from '{}')",
+			api->moduleId, it->moduleFileName, path.filename().string());
+		return false;
 	}
 
 	if (std::any_of(m_impl->modules.begin(), m_impl->modules.end(),
@@ -206,16 +177,59 @@ bool NComponentCodec::EngineModuleManager::LoadModule(const fs::path& path, std:
 
 void NComponentCodec::EngineModuleManager::LoadModulesFromDirectory(const fs::path& directory)
 {
-	if (!fs::exists(directory)) 
+	if (!fs::exists(directory))
 		return;
 
+	// 先收集并整理目录下的 .dll：同一模块可能同时存在 Release（Foo.dll）与 Debug（Foo_d.dll）
+	// 两个产物，全部加载会导致模块重复注册。按当前构建配置严格择一加载：
+	//   Debug 模式只加载 Foo_d.dll，Release 模式只加载 Foo.dll。
+	// 不做跨版本回退：Debug/Release 的 STL 布局（_ITERATOR_DEBUG_LEVEL）和 CRT（/MDd vs /MD）
+	// 都不同，模块接口又大量跨边界传 STL 对象，混载必然崩溃或堆损坏。
+	constexpr bool kPreferDebug =
+#ifdef _DEBUG
+		true;
+#else
+		false;
+#endif
+
+	struct ModuleCandidate
+	{
+		fs::path plainPath; // Foo.dll
+		fs::path debugPath; // Foo_d.dll
+	};
+	std::map<std::string, ModuleCandidate> candidates;
 	for (const auto& entry : fs::directory_iterator(directory))
 	{
-		if (!entry.is_regular_file() || entry.path().extension() != ".dll") continue;
-		std::string error;
-		if (!LoadModule(entry.path(), &error))
-			std::cout << std::format("error when LoadModule with path = {}, error = {}\n", entry.path().string(), error);
+		if (!entry.is_regular_file() || entry.path().extension() != ".dll")
+			continue;
+
+		std::string stem = entry.path().stem().string();
+		constexpr size_t kDebugSuffixLen = 2; // "_d"
+		if (stem.size() > kDebugSuffixLen && stem.compare(stem.size() - kDebugSuffixLen, kDebugSuffixLen, "_d") == 0)
+			candidates[stem.substr(0, stem.size() - kDebugSuffixLen)].debugPath = entry.path();
+		else
+			candidates[stem].plainPath = entry.path();
 	}
+
+	for (auto& [base, candidate] : candidates)
+	{
+		const fs::path& preferred = kPreferDebug ? candidate.debugPath : candidate.plainPath;
+		if (preferred.empty())
+		{
+			std::cout << std::format("skip module '{}' in {}: no {} dll found\n",
+				base, directory.string(), kPreferDebug ? "debug (Foo_d.dll)" : "release (Foo.dll)");
+			continue;
+		}
+
+		std::string error;
+		if (!LoadModule(preferred, &error))
+			std::cout << std::format("error when LoadModule with path = {}, error = {}\n", preferred.string(), error);
+	}
+
+	// 目录加载结束，汇总当前已加载的全部模块 DLL（含此前单独 LoadModule 进来的）
+	std::cout << std::format("engine modules loaded from '{}' : {} dll(s)\n", directory.string(), m_impl->modules.size());
+	for (const auto& module : m_impl->modules)
+		std::cout << std::format("  [{}] {}\n", module.id, module.moduleFileName);
 }
 
 void NComponentCodec::EngineModuleManager::RegisterSystems(World& world)

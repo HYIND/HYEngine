@@ -182,6 +182,12 @@ namespace NComponentCodec
     enum class ModuleHost : uint32_t { Editor, Game, Server };
     inline constexpr uint32_t EngineModuleApiVersion = 4;
 
+#ifdef _DEBUG
+    inline constexpr const char* EngineBuildConfig = "Debug";
+#else
+    inline constexpr const char* EngineBuildConfig = "Release";
+#endif
+
     struct EngineModuleContext
     {
         ModuleHost host = ModuleHost::Game;
@@ -198,6 +204,7 @@ namespace NComponentCodec
         void (*initialize)(const EngineModuleContext&) = nullptr;
         void (*registerSystems)(World&, const EngineModuleContext&) = nullptr;
         void (*shutdown)(const EngineModuleContext&) = nullptr;
+        const char* buildConfig = EngineBuildConfig;
     };
 
     class EngineModuleManager
