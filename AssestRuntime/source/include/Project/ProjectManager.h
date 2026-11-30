@@ -37,6 +37,7 @@ public:
 	bool ImportMeshAsset(const std::string& filePath, const std::string& assetPath, std::vector<AssetMeta>* out = nullptr, bool autoSave = true);
 	bool ImportModelAsset(const std::string& filePath, const std::string& assetPath, std::vector<AssetMeta>* out = nullptr, bool autoSave = true);
 	bool ImportTextureAsset(const std::string& filePath, const std::string& assetPath, const TextureConfig& config, std::vector<AssetMeta>* out = nullptr, bool autoSave = true);
+	bool ImportAudioAsset(const std::string& filePath, const std::string& assetPath, std::vector<AssetMeta>* out = nullptr, bool autoSave = true);
 	// 动图：原文件拷进工程 + 导入配置；图集在加载时生成，不落盘
 	bool ImportAnimatedImageAsset(const std::string& filePath, const std::string& assetPath, const TextureConfig& config, std::vector<AssetMeta>* out = nullptr, bool autoSave = true);
 	// Sprite：原图拷进工程 + 导入配置，区域之后在 Sprite 编辑器里编辑（没有区域时整张图就是一帧）

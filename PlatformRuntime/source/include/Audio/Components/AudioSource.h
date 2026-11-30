@@ -2,6 +2,8 @@
 
 #include "ECSCore/IComponent.h"
 #include "Helper/AudioTool.h"
+#include <atomic>
+#include <utility>
 
 enum class AudioState {
 	Stopped,    // 停止
@@ -13,11 +15,17 @@ struct AudioStatusProxy {
 	AudioState state = AudioState::Stopped;
 	AudioPlayHandle playHandle;
 	bool needsUpdate = false;
+	std::atomic<bool> audioChanged{ false };
+	std::atomic<bool> loopChanged{ false };
+	std::atomic<bool> parametersChanged{ false };
+	std::atomic<double> playbackSeconds{ 0.0 };
+	std::atomic<double> durationSeconds{ 0.0 };
 };
 
 struct AudioSource : public IComponent
 {
 	// ========== 音频属性 ==========
+	std::string audioGuid;
 	std::shared_ptr<AudioInfo> info;
 	bool isLooping = false;
 	AudioChannelID channel = (AudioChannelID)AudioChannelDef::SoundEffects_Channel;
@@ -49,9 +57,88 @@ struct AudioSource : public IComponent
 
 	AudioSource() {}
 	AudioSource(std::shared_ptr<AudioInfo> audioinfo) :info(audioinfo) {}
+
+	AudioSource(const AudioSource& other) { CopyFrom(other); }
+	AudioSource(AudioSource&& other) noexcept { MoveFrom(other); }
+	AudioSource& operator=(const AudioSource& other)
+	{
+		if (this != &other)
+			CopyFrom(other);
+		return *this;
+	}
+	AudioSource& operator=(AudioSource&& other) noexcept
+	{
+		if (this != &other)
+			MoveFrom(other);
+		return *this;
+	}
+
 	void Play() { status->state = AudioState::Playing; status->needsUpdate = true; }
 	void Stop() { status->state = AudioState::Stopped; status->needsUpdate = true; }
 	bool IsPlaying() const { return status->state == AudioState::Playing; }
+
+private:
+	void MoveFrom(AudioSource& other) noexcept
+	{
+		audioGuid = std::move(other.audioGuid);
+		info = std::move(other.info);
+		isLooping = other.isLooping;
+		channel = other.channel;
+
+		volume = other.volume;
+		pitch = other.pitch;
+		is3D = other.is3D;
+
+		minDistance = other.minDistance;
+		maxDistance = other.maxDistance;
+		rolloffFactor = other.rolloffFactor;
+
+		innerAngle = other.innerAngle;
+		innerVolume = other.innerVolume;
+		innerLPF = other.innerLPF;
+		innerReverb = other.innerReverb;
+		outerAngle = other.outerAngle;
+		outerVolume = other.outerVolume;
+		outerLPF = other.outerLPF;
+		outerReverb = other.outerReverb;
+		occlusionLPF = other.occlusionLPF;
+
+		status = std::move(other.status);
+	}
+
+	void CopyFrom(const AudioSource& other)
+	{
+		audioGuid = other.audioGuid;
+		info = other.info;
+		isLooping = other.isLooping;
+		channel = other.channel;
+
+		volume = other.volume;
+		pitch = other.pitch;
+		is3D = other.is3D;
+
+		minDistance = other.minDistance;
+		maxDistance = other.maxDistance;
+		rolloffFactor = other.rolloffFactor;
+
+		innerAngle = other.innerAngle;
+		innerVolume = other.innerVolume;
+		innerLPF = other.innerLPF;
+		innerReverb = other.innerReverb;
+		outerAngle = other.outerAngle;
+		outerVolume = other.outerVolume;
+		outerLPF = other.outerLPF;
+		outerReverb = other.outerReverb;
+		occlusionLPF = other.occlusionLPF;
+
+		// 复制出的实体应是"同配置、未播放"：状态回到 Stopped，
+		// 不继承 playHandle / needsUpdate / 三个变更标志，只带过来资产时长。
+		status = std::make_shared<AudioStatusProxy>();
+		const double duration = other.status
+			? other.status->durationSeconds.load(std::memory_order_relaxed)
+			: 0.0;
+		status->durationSeconds.store(duration, std::memory_order_relaxed);
+	}
 };
 
 HY_DECLARE_ECS_TYPE(AudioSource, "hy.engine.component.AudioSource");

@@ -94,6 +94,7 @@ public:
 
 private:
 	std::shared_ptr<AudioInfo> _audio;
+	AssetPath _path;
 	friend AssetStroage;
 	friend AssetStroageHelper;
 };

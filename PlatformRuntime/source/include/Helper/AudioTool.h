@@ -9,10 +9,12 @@
 #include "SafeStl.h"
 #include "Coroutine.h"
 #include <x3daudio.h>
+#include <chrono>
 
 
 struct Audio3DParams
 {
+	float pitch = 1.0f;
 	// 位置/速度
 	X3DAUDIO_VECTOR position;
 	X3DAUDIO_VECTOR forward;
@@ -93,9 +95,16 @@ public:
 	AudioDevice();
 	~AudioDevice();
 
-	AudioPlayHandle PlayAudio(const AudioInfo& audio, AudioChannelID = 0, Audio3DParams audio3DParams = {}, std::function<void(AudioPlayHandle)> complateCallback = nullptr);
+	AudioPlayHandle PlayAudio(std::shared_ptr<AudioInfo> audio, AudioChannelID = 0, Audio3DParams audio3DParams = {}, bool looping = false, float volume = 1.0f, float pitch = 1.0f, std::function<void(AudioPlayHandle)> complateCallback = nullptr, uint32_t startSample = 0);
 	bool StopAudio(const AudioPlayHandle& handle);
+	bool UpdateAudioParameters(const AudioPlayHandle& handle, float volume, float pitch, AudioChannelID channel, const Audio3DParams& params);
+	bool SetAudioLooping(const AudioPlayHandle& handle, bool looping, AudioPlayHandle& updatedHandle);
+	bool PauseAudio(const AudioPlayHandle& handle);
+	bool ResumeAudio(const AudioPlayHandle& handle);
 	bool IsPlaying(const AudioPlayHandle& handle) const;
+	bool IsPaused(const AudioPlayHandle& handle) const;
+	double GetPlaybackSeconds(const AudioPlayHandle& handle) const;
+	bool SeekAudio(AudioPlayHandle& handle, std::shared_ptr<AudioInfo> audio, double seconds, float volume = 1.0f);
 
 	bool SetMasterVolumn(float volumn);	//0.f-1.f;
 
@@ -148,6 +157,10 @@ public:
 
 	void Cleanup();
 	bool Valid() const;
+	uint32_t GetSampleRate() const;
+	uint16_t GetChannelCount() const;
+	uint16_t GetBitsPerSample() const;
+	double GetDurationSeconds() const;
 
 private:
 	WAVEFORMATEXTENSIBLE _wfx = { 0 };

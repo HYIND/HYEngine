@@ -1,6 +1,7 @@
 #include "Project/AssetDescription.h"
 #include "Project/AssetStroage.h"
 #include "Project/AssetAnalysisHelper.h"
+#include "Helper/AudioTool.h"
 #include <nlohmann/json.hpp>
 #include <format>
 
@@ -485,7 +486,21 @@ std::shared_ptr<StaticMeshAsset> AssetStroageHelper::LoadStaticMesh(AssetMeta& m
 
 std::shared_ptr<AudioAsset> AssetStroageHelper::LoadAudio(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
 {
-	return std::shared_ptr<AudioAsset>();
+	if (!pathProvider)
+		return nullptr;
+
+	AudioAssetDescription desc;
+	if (!desc.LoadFromFile(pathProvider->GetFullPath(meta.path)) || desc.GetPath().empty())
+		return nullptr;
+
+	auto audio = std::make_shared<AudioInfo>();
+	if (!audio->LoadAudioFromFile(pathProvider->GetFullPath(desc.GetPath())) || !audio->Valid())
+		return nullptr;
+
+	auto asset = std::make_shared<AudioAsset>();
+	asset->_audio = std::move(audio);
+	asset->_path = desc.GetPath();
+	return asset;
 }
 
 std::shared_ptr<StaticModelAsset> AssetStroageHelper::LoadStaticModel(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
@@ -649,7 +664,12 @@ bool AssetStroageHelper::SaveAsset(std::shared_ptr<AssetObject> asset, AssetMeta
 	case AssetType::Scene:
 		return SaveScene(std::static_pointer_cast<SceneAsset>(asset), meta, pathProvider);
 	case AssetType::Audio:
-		return false;
+		{
+			auto audioAsset = std::static_pointer_cast<AudioAsset>(asset);
+			AudioAssetDescription desc;
+			desc.SetPath(audioAsset->_path);
+			return desc.SaveToFile(fullPath);
+		}
 	case AssetType::Script:
 		return SaveScript(std::static_pointer_cast<ScriptAsset>(asset), meta, pathProvider);
 	case AssetType::Sprite:

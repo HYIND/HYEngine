@@ -477,6 +477,28 @@ bool ProjectManager::ImportTextureAsset(const std::string& sourcePathStr, const 
 	return true;
 }
 
+bool ProjectManager::ImportAudioAsset(const std::string& sourcePathStr, const std::string& destPathStr, std::vector<AssetMeta>* out, bool autoSave)
+{
+	if (!m_isOpen || !fs::exists(sourcePathStr) || !Tool::IsSubDirectory(destPathStr, m_projectPath)) return false;
+
+	auto extension = fs::path(sourcePathStr).extension().string();
+	std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	if (extension != ".wav") return false;
+
+	fs::path assetPath = fs::relative(fs::path(destPathStr), fs::path(m_projectPath));
+	if (sourcePathStr != destPathStr && !CopyToProject(sourcePathStr, assetPath.string())) return false;
+
+	AssetMeta meta = CreateAssetMeta(AssetType::Audio, assetPath.string());
+	AudioAssetDescription desc;
+	desc.SetPath(assetPath.string());
+	if (!desc.SaveToFile(GetProjectAssetFullPath(meta.path))) return false;
+
+	if (!m_database->AddAssetMeta(meta)) return false;
+	if (out) out->push_back(meta);
+	if (autoSave) SaveProject();
+	return true;
+}
+
 bool ProjectManager::ImportAnimatedImageAsset(const std::string& sourcePathStr, const std::string& destPathStr, const TextureConfig& config, std::vector<AssetMeta>* out, bool autoSave)
 {
 	if (!m_isOpen) return false;
@@ -899,6 +921,7 @@ void ProjectManager::EnsureDirectories() {
 	fs::create_directories(fs::path(m_projectPath) / "Assets/Materials");
 	fs::create_directories(fs::path(m_projectPath) / "Assets/Scenes");
 	fs::create_directories(fs::path(m_projectPath) / "Assets/Others");
+	fs::create_directories(fs::path(m_projectPath) / "Assets/Audio");
 }
 
 void ProjectManager::DeleteAssetsInFolderPrivate(const fs::path& folderPath)
@@ -923,3 +946,4 @@ void ProjectManager::DeleteAssetsInFolderPrivate(const fs::path& folderPath)
 	for (auto& meta : metas)
 		m_database->RemoveAssetMeta(meta.guid);
 }
+

@@ -194,6 +194,7 @@ struct SourceVoiceHandle
 {
 	IXAudio2SourceVoice* source = nullptr;
 	AudioChannelID channelId;
+	std::shared_ptr<AudioInfo> audio;
 	struct
 	{
 		WAVEFORMATEXTENSIBLE wfx;
@@ -202,7 +203,25 @@ struct SourceVoiceHandle
 	std::function<void(AudioPlayHandle)> onComplateFunc;
 
 	Audio3DParams params;
+	uint32_t startSample = 0;
+	uint32_t sampleRate = 0;
+	uint32_t totalSamples = 0;
+	bool looping = false;
+	bool paused = false;
+	float volume = 1.0f;
+	float pitch = 1.0f;
+	float rampStartVolume = 1.0f;
+	float rampStartPitch = 1.0f;
+	float targetVolume = 1.0f;
+	float targetPitch = 1.0f;
+	std::chrono::steady_clock::time_point lastParameterUpdate = std::chrono::steady_clock::now();
+	bool stopAfterParameterRamp = false;
 };
+
+namespace
+{
+	constexpr float kAudioParameterRampSeconds = 0.1f;
+}
 
 AudioPlayHandle::AudioPlayHandle()
 {
@@ -385,6 +404,14 @@ bool AudioInfo::Valid() const
 	return _valid;
 }
 
+uint32_t AudioInfo::GetSampleRate() const { return _wfx.Format.nSamplesPerSec; }
+uint16_t AudioInfo::GetChannelCount() const { return _wfx.Format.nChannels; }
+uint16_t AudioInfo::GetBitsPerSample() const { return _wfx.Format.wBitsPerSample; }
+double AudioInfo::GetDurationSeconds() const
+{
+	return _wfx.Format.nAvgBytesPerSec > 0 ? static_cast<double>(_buffer.AudioBytes) / _wfx.Format.nAvgBytesPerSec : 0.0;
+}
+
 AudioDevice::AudioDevice()
 	:m_xAudio2{}, m_pXAudio2MasteringVoice{}, m_deviceState{ DeviceState::Failed }
 {
@@ -396,9 +423,9 @@ AudioDevice::~AudioDevice()
 	CleanUp();
 }
 
-AudioPlayHandle AudioDevice::PlayAudio(const AudioInfo& audio, AudioChannelID channelId, Audio3DParams audio3DParams, std::function<void(AudioPlayHandle)> complateCallback)
+AudioPlayHandle AudioDevice::PlayAudio(std::shared_ptr<AudioInfo> audio, AudioChannelID channelId, Audio3DParams audio3DParams, bool looping, float volume, float pitch, std::function<void(AudioPlayHandle)> complateCallback, uint32_t startSample)
 {
-	if (m_deviceState != DeviceState::Normal || !audio.Valid() || !m_xAudio2)
+	if (m_deviceState != DeviceState::Normal || !audio || !audio->Valid() || !m_xAudio2)
 		return AudioPlayHandle();
 
 	HRESULT hr = S_OK;
@@ -429,7 +456,7 @@ AudioPlayHandle AudioDevice::PlayAudio(const AudioInfo& audio, AudioChannelID ch
 	IXAudio2SourceVoice* voice;
 	hr = m_xAudio2->CreateSourceVoice(
 		&voice,
-		(WAVEFORMATEX*)&audio._wfx,
+		(WAVEFORMATEX*)&audio->_wfx,
 		0,
 		XAUDIO2_DEFAULT_FREQ_RATIO,
 		this,
@@ -438,17 +465,43 @@ AudioPlayHandle AudioDevice::PlayAudio(const AudioInfo& audio, AudioChannelID ch
 	);
 	if (FAILED(hr) || !voice)
 		return AudioPlayHandle();
+	const float sourceVolume = std::clamp(volume, 0.0f, 1.0f);
+	if (FAILED(voice->SetVolume(sourceVolume)) || FAILED(voice->SetFrequencyRatio(std::clamp(pitch, XAUDIO2_MIN_FREQ_RATIO, XAUDIO2_MAX_FREQ_RATIO))))
+	{
+		voice->DestroyVoice();
+		return AudioPlayHandle();
+	}
 
 	AudioPlayHandle handle = AudioPlayHandle::Create();
 	std::shared_ptr<SourceVoiceHandle> sourceVoiceHandle = std::make_shared<SourceVoiceHandle>();
 
 	sourceVoiceHandle->source = voice;
 	sourceVoiceHandle->channelId = channelId;
+	sourceVoiceHandle->audio = std::move(audio);
 
-	sourceVoiceHandle->audioData.wfx = audio._wfx;
-	sourceVoiceHandle->audioData.buffer.AudioBytes = audio._buffer.AudioBytes;
-	sourceVoiceHandle->audioData.buffer.pAudioData = audio._buffer.pAudioData;  // 音频数据共享（只读）
-	sourceVoiceHandle->audioData.buffer.Flags = audio._buffer.Flags;
+	sourceVoiceHandle->audioData.wfx = sourceVoiceHandle->audio->_wfx;
+	const uint32_t blockAlign = sourceVoiceHandle->audio->_wfx.Format.nBlockAlign;
+	const uint32_t totalSamples = blockAlign ? sourceVoiceHandle->audio->_buffer.AudioBytes / blockAlign : 0;
+	startSample = std::min(startSample, totalSamples);
+	sourceVoiceHandle->startSample = startSample;
+	sourceVoiceHandle->sampleRate = sourceVoiceHandle->audio->_wfx.Format.nSamplesPerSec;
+	sourceVoiceHandle->totalSamples = totalSamples;
+	sourceVoiceHandle->looping = looping;
+	sourceVoiceHandle->volume = std::clamp(volume, 0.0f, 1.0f);
+	sourceVoiceHandle->pitch = std::clamp(pitch, XAUDIO2_MIN_FREQ_RATIO, XAUDIO2_MAX_FREQ_RATIO);
+	sourceVoiceHandle->rampStartVolume = sourceVoiceHandle->targetVolume = sourceVoiceHandle->volume;
+	sourceVoiceHandle->rampStartPitch = sourceVoiceHandle->targetPitch = sourceVoiceHandle->pitch;
+	sourceVoiceHandle->lastParameterUpdate = std::chrono::steady_clock::now();
+	sourceVoiceHandle->audioData.buffer.PlayBegin = startSample;
+	sourceVoiceHandle->audioData.buffer.AudioBytes = sourceVoiceHandle->audio->_buffer.AudioBytes;
+	sourceVoiceHandle->audioData.buffer.pAudioData = sourceVoiceHandle->audio->_buffer.pAudioData;
+	sourceVoiceHandle->audioData.buffer.Flags = looping ? 0 : sourceVoiceHandle->audio->_buffer.Flags;
+	sourceVoiceHandle->audioData.buffer.LoopCount = looping ? XAUDIO2_LOOP_INFINITE : 0;
+	if (looping)
+	{
+		sourceVoiceHandle->audioData.buffer.LoopBegin = startSample;
+		sourceVoiceHandle->audioData.buffer.LoopLength = totalSamples - startSample;
+	}
 	sourceVoiceHandle->audioData.buffer.pContext = new AudioPlayHandle(handle);
 
 	sourceVoiceHandle->onComplateFunc = complateCallback;
@@ -478,6 +531,207 @@ AudioPlayHandle AudioDevice::PlayAudio(const AudioInfo& audio, AudioChannelID ch
 	}
 
 	return handle;
+}
+
+bool AudioDevice::UpdateAudioParameters(const AudioPlayHandle& handle, float volume, float pitch, AudioChannelID channel, const Audio3DParams& params)
+{
+	std::shared_ptr<SourceVoiceHandle> voice;
+	if (!m_HandleToSourceVoiceHandle.Find(handle, voice) || !voice || !voice->source)
+		return false;
+
+	IXAudio2SubmixVoice* targetVoice = nullptr;
+	if (!m_ChannelIDToSubmixVoice.Find(channel, targetVoice) || !targetVoice)
+		return false;
+	const bool channelChanged = channel != voice->channelId;
+	const bool spatializationChanged = params.is3D != voice->params.is3D;
+	if (channelChanged)
+	{
+		XAUDIO2_SEND_DESCRIPTOR send = { 0, targetVoice };
+		XAUDIO2_VOICE_SENDS sends = { 1, &send };
+		if (FAILED(voice->source->SetOutputVoices(&sends)))
+			return false;
+		voice->channelId = channel;
+	}
+
+	voice->params = params;
+	voice->rampStartVolume = voice->volume;
+	voice->rampStartPitch = voice->pitch;
+	voice->targetVolume = std::clamp(volume, 0.0f, 1.0f);
+	voice->targetPitch = std::clamp(pitch, XAUDIO2_MIN_FREQ_RATIO, XAUDIO2_MAX_FREQ_RATIO);
+	voice->lastParameterUpdate = std::chrono::steady_clock::now();
+	voice->stopAfterParameterRamp = false;
+	if (!params.is3D && (channelChanged || spatializationChanged))
+	{
+		XAUDIO2_VOICE_DETAILS targetDetails{};
+		targetVoice->GetVoiceDetails(&targetDetails);
+		const uint32_t sourceChannels = voice->audioData.wfx.Format.nChannels;
+		const uint32_t destinationChannels = targetDetails.InputChannels;
+		std::vector<float> matrix(sourceChannels * destinationChannels, 0.0f);
+		for (uint32_t channelIndex = 0; channelIndex < std::min(sourceChannels, destinationChannels); ++channelIndex)
+			matrix[channelIndex * destinationChannels + channelIndex] = 1.0f;
+		voice->source->SetOutputMatrix(targetVoice, sourceChannels, destinationChannels, matrix.data());
+		XAUDIO2_FILTER_PARAMETERS filter{};
+		filter.Type = LowPassFilter;
+		filter.Frequency = 1.0f;
+		filter.OneOverQ = 1.0f;
+		voice->source->SetFilterParameters(&filter);
+	}
+	return true;
+}
+
+bool AudioDevice::SetAudioLooping(const AudioPlayHandle& handle, bool looping, AudioPlayHandle& updatedHandle)
+{
+	std::shared_ptr<SourceVoiceHandle> voice;
+	if (!m_HandleToSourceVoiceHandle.Find(handle, voice) || !voice || !voice->source || voice->looping == looping)
+		return false;
+
+	XAUDIO2_VOICE_STATE state{};
+	voice->source->GetState(&state);
+	uint32_t currentSample = voice->startSample + static_cast<uint32_t>(state.SamplesPlayed);
+	if (voice->looping && voice->totalSamples > voice->startSample)
+		currentSample = voice->startSample + static_cast<uint32_t>(state.SamplesPlayed % (voice->totalSamples - voice->startSample));
+	else
+		currentSample = std::min(currentSample, voice->totalSamples);
+	const bool wasPaused = voice->paused;
+	if (currentSample >= voice->totalSamples)
+		currentSample = looping && voice->totalSamples > 0 ? 0 : voice->totalSamples;
+	auto audio = voice->audio;
+	const AudioChannelID channel = voice->channelId;
+	const Audio3DParams params = voice->params;
+	const float volume = voice->targetVolume;
+	const float pitch = voice->targetPitch;
+	auto callback = voice->onComplateFunc;
+	updatedHandle = PlayAudio(std::move(audio), channel, params, looping, 0.0f, pitch, std::move(callback), currentSample);
+	if (!updatedHandle)
+		return false;
+	std::shared_ptr<SourceVoiceHandle> updatedVoice;
+	if (!m_HandleToSourceVoiceHandle.Find(updatedHandle, updatedVoice) || !updatedVoice || !updatedVoice->source)
+	{
+		StopAudio(updatedHandle);
+		return false;
+	}
+	updatedVoice->targetVolume = std::clamp(volume, 0.0f, 1.0f);
+	updatedVoice->lastParameterUpdate = std::chrono::steady_clock::now();
+	if (wasPaused)
+	{
+		PauseAudio(updatedHandle);
+		voice->onComplateFunc = nullptr;
+		StopAudio(handle);
+	}
+	else
+	{
+		voice->rampStartVolume = voice->volume;
+		voice->rampStartPitch = voice->pitch;
+		voice->targetVolume = 0.0f;
+		voice->lastParameterUpdate = std::chrono::steady_clock::now();
+		voice->stopAfterParameterRamp = true;
+		voice->onComplateFunc = nullptr;
+	}
+	return true;
+}
+
+bool AudioDevice::PauseAudio(const AudioPlayHandle& handle)
+{
+	std::shared_ptr<SourceVoiceHandle> voice;
+	if (!m_HandleToSourceVoiceHandle.Find(handle, voice) || !voice || !voice->source || voice->paused)
+		return false;
+	if (FAILED(voice->source->Stop()))
+		return false;
+	voice->paused = true;
+	return true;
+}
+
+bool AudioDevice::ResumeAudio(const AudioPlayHandle& handle)
+{
+	std::shared_ptr<SourceVoiceHandle> voice;
+	if (!m_HandleToSourceVoiceHandle.Find(handle, voice) || !voice || !voice->source || !voice->paused)
+		return false;
+	if (FAILED(voice->source->Start(0)))
+		return false;
+	voice->paused = false;
+	voice->rampStartVolume = voice->volume;
+	voice->rampStartPitch = voice->pitch;
+	voice->lastParameterUpdate = std::chrono::steady_clock::now();
+	return true;
+}
+
+bool AudioDevice::IsPaused(const AudioPlayHandle& handle) const
+{
+	std::shared_ptr<SourceVoiceHandle> voice;
+	return m_HandleToSourceVoiceHandle.Find(handle, voice) && voice && voice->paused;
+}
+
+double AudioDevice::GetPlaybackSeconds(const AudioPlayHandle& handle) const
+{
+	std::shared_ptr<SourceVoiceHandle> voice;
+	if (!m_HandleToSourceVoiceHandle.Find(handle, voice) || !voice || !voice->source || !voice->sampleRate)
+		return 0.0;
+	XAUDIO2_VOICE_STATE state{};
+	voice->source->GetState(&state);
+	return static_cast<double>(voice->startSample + state.SamplesPlayed) / voice->sampleRate;
+}
+
+bool AudioDevice::SeekAudio(AudioPlayHandle& handle, std::shared_ptr<AudioInfo> audio, double seconds, float volume)
+{
+	if (!audio || !audio->Valid() || audio->GetSampleRate() == 0 || audio->_wfx.Format.nBlockAlign == 0)
+		return false;
+	const uint32_t totalSamples = audio->_buffer.AudioBytes / audio->_wfx.Format.nBlockAlign;
+	uint32_t sample = static_cast<uint32_t>(std::clamp(seconds, 0.0, audio->GetDurationSeconds()) * audio->GetSampleRate());
+	sample = std::min(sample, totalSamples);
+
+	std::shared_ptr<SourceVoiceHandle> oldVoice;
+	const AudioPlayHandle oldHandle = handle;
+	if (oldHandle)
+		m_HandleToSourceVoiceHandle.Find(oldHandle, oldVoice);
+
+	const bool wasPaused = oldVoice && oldVoice->paused;
+	const AudioChannelID channel = oldVoice ? oldVoice->channelId : 0;
+	const Audio3DParams params = oldVoice ? oldVoice->params : Audio3DParams{};
+	const float pitch = oldVoice ? oldVoice->targetPitch : 1.0f;
+	const bool looping = oldVoice ? oldVoice->looping : false;
+	if (looping && sample >= totalSamples && totalSamples > 0)
+		sample = 0;
+
+	// 启动新 voice 时先静音，再与旧 voice 做短交叉淡化，避免从任意波形相位硬切产生爆音。
+	AudioPlayHandle newHandle = PlayAudio(audio, channel, params, looping, 0.0f, pitch, nullptr, sample);
+	if (!newHandle)
+		return false;
+
+	std::shared_ptr<SourceVoiceHandle> newVoice;
+	if (!m_HandleToSourceVoiceHandle.Find(newHandle, newVoice) || !newVoice || !newVoice->source)
+	{
+		StopAudio(newHandle);
+		return false;
+	}
+
+	const auto now = std::chrono::steady_clock::now();
+	newVoice->targetVolume = std::clamp(volume, 0.0f, 1.0f);
+	newVoice->rampStartVolume = newVoice->volume;
+	newVoice->rampStartPitch = newVoice->pitch;
+	newVoice->lastParameterUpdate = now;
+	if (wasPaused)
+		PauseAudio(newHandle);
+
+	if (oldVoice && oldVoice->source)
+	{
+		if (wasPaused)
+		{
+			oldVoice->onComplateFunc = nullptr;
+			StopAudio(oldHandle);
+		}
+		else
+		{
+			oldVoice->rampStartVolume = oldVoice->volume;
+			oldVoice->rampStartPitch = oldVoice->pitch;
+			oldVoice->targetVolume = 0.0f;
+			oldVoice->lastParameterUpdate = now;
+			oldVoice->stopAfterParameterRamp = true;
+			oldVoice->onComplateFunc = nullptr;
+		}
+	}
+
+	handle = newHandle;
+	return true;
 }
 
 bool AudioDevice::StopAudio(const AudioPlayHandle& playHandle)
@@ -515,7 +769,7 @@ bool AudioDevice::IsPlaying(const AudioPlayHandle& handle) const
 	XAUDIO2_VOICE_STATE state;
 	sourceVoiceHandle->source->GetState(&state);
 
-	return state.BuffersQueued > 0 || state.SamplesPlayed > 0;
+	return !sourceVoiceHandle->paused && state.BuffersQueued > 0;
 }
 
 bool AudioDevice::SetMasterVolumn(float volumn)
@@ -558,6 +812,7 @@ void AudioDevice::OnBufferEnd(void* context)
 	{
 		if (needclose) 	// 播放完成
 		{
+			const AudioPlayHandle completedHandle = *playHandle;
 			sourceVoiceHandle->source->Stop();
 			sourceVoiceHandle->source->DestroyVoice();
 			sourceVoiceHandle->source = nullptr;
@@ -566,7 +821,7 @@ void AudioDevice::OnBufferEnd(void* context)
 			{
 				try
 				{
-					sourceVoiceHandle->onComplateFunc(*playHandle);
+					sourceVoiceHandle->onComplateFunc(completedHandle);
 				}
 				catch (const std::exception&)
 				{
@@ -687,24 +942,49 @@ void AudioDevice::Update3DAudio()
 {
 	if (m_deviceState != DeviceState::Normal) return;
 
-	auto guard = m_HandleToSourceVoiceHandle.MakeLockGuard();
+	std::vector<AudioPlayHandle> voicesToStop;
 
 	m_HandleToSourceVoiceHandle.EnsureCall(
 		[&](std::unordered_map<AudioPlayHandle, std::shared_ptr<SourceVoiceHandle>>& map)->void
 		{
+			const auto now = std::chrono::steady_clock::now();
 			for (auto& [handle, sourceVoiceHandle] : map)
 			{
 				if (!sourceVoiceHandle || !sourceVoiceHandle->source) continue;
-				if (!sourceVoiceHandle->params.is3D) continue;
+				if (sourceVoiceHandle->paused) continue;
+
+				const float elapsed = std::chrono::duration<float>(now - sourceVoiceHandle->lastParameterUpdate).count();
+				const float t = std::clamp(elapsed / kAudioParameterRampSeconds, 0.0f, 1.0f);
+				const float newVolume = sourceVoiceHandle->rampStartVolume + (sourceVoiceHandle->targetVolume - sourceVoiceHandle->rampStartVolume) * t;
+				const float newPitch = sourceVoiceHandle->rampStartPitch + (sourceVoiceHandle->targetPitch - sourceVoiceHandle->rampStartPitch) * t;
+				if (std::abs(newVolume - sourceVoiceHandle->volume) > 1e-4f)
+					sourceVoiceHandle->source->SetVolume(newVolume);
+				sourceVoiceHandle->volume = newVolume;
+				sourceVoiceHandle->pitch = newPitch;
+
+				if (sourceVoiceHandle->stopAfterParameterRamp && t >= 1.0f)
+				{
+					voicesToStop.push_back(handle);
+					continue;
+				}
+				if (!sourceVoiceHandle->params.is3D)
+				{
+					const float frequencyRatio = std::clamp(sourceVoiceHandle->pitch, XAUDIO2_MIN_FREQ_RATIO, XAUDIO2_MAX_FREQ_RATIO);
+					sourceVoiceHandle->source->SetFrequencyRatio(frequencyRatio);
+					continue;
+				}
 
 				IXAudio2SubmixVoice* targetVoice = nullptr;
 				if (!m_ChannelIDToSubmixVoice.Find(sourceVoiceHandle->channelId, targetVoice) || !targetVoice)
 					continue;
 
+				sourceVoiceHandle->params.pitch = sourceVoiceHandle->pitch;
 				Calculate3DEffect(sourceVoiceHandle, targetVoice);
 			}
 		}
 	);
+	for (const auto& handle : voicesToStop)
+		StopAudio(handle);
 }
 
 bool AudioDevice::InitVoiceDevice()
@@ -976,7 +1256,10 @@ void AudioDevice::Calculate3DEffect(std::shared_ptr<SourceVoiceHandle>& sourceVo
 	x3d_emitter.Velocity = sourceVoiceHandle->params.velocity;
 
 	// 距离衰减
-	x3d_emitter.CurveDistanceScaler = sourceVoiceHandle->params.maxDistance;
+	const float minDistance = std::max(sourceVoiceHandle->params.minDistance, 0.001f);
+	const float maxDistance = std::max(sourceVoiceHandle->params.maxDistance, minDistance + 0.001f);
+	const float rolloff = std::max(sourceVoiceHandle->params.rolloffFactor, 0.0f);
+	x3d_emitter.CurveDistanceScaler = maxDistance;
 	x3d_emitter.DopplerScaler = 1.0f;
 
 	// 方向锥
@@ -992,17 +1275,23 @@ void AudioDevice::Calculate3DEffect(std::shared_ptr<SourceVoiceHandle>& sourceVo
 	x3d_emitter.pCone = &myCone;
 	//x3d_emitter.pCone = nullptr;
 
-	static X3DAUDIO_DISTANCE_CURVE_POINT volumePoints[] = {
+	const float minDistanceRatio = std::clamp(minDistance / maxDistance, 0.0001f, 0.9999f);
+	const float midDistanceRatio = (minDistanceRatio + 1.0f) * 0.5f;
+	X3DAUDIO_DISTANCE_CURVE_POINT volumePoints[] = {
 		{0.00f, 1.00f},
-		{0.10f, 0.95f},
-		{0.30f, 0.70f},
-		{0.55f, 0.40f},
-		{0.80f, 0.15f},
-		{1.00f, 0.02f}
+		{minDistanceRatio, 1.00f},
+		{midDistanceRatio, std::pow(0.5f, rolloff)},
+		{1.00f, rolloff > 0.0f ? 0.0f : 1.0f}
 	};
-
-	X3DAUDIO_DISTANCE_CURVE volumeCurve = { volumePoints, 6 };
+	X3DAUDIO_DISTANCE_CURVE volumeCurve = { volumePoints, ARRAYSIZE(volumePoints) };
 	x3d_emitter.pVolumeCurve = &volumeCurve;
+	X3DAUDIO_DISTANCE_CURVE_POINT lpfPoints[] = { {0.0f, 1.0f}, {1.0f, 0.0f} };
+	X3DAUDIO_DISTANCE_CURVE lpfCurve = { lpfPoints, ARRAYSIZE(lpfPoints) };
+	x3d_emitter.pLPFDirectCurve = &lpfCurve;
+	x3d_emitter.pLPFReverbCurve = &lpfCurve;
+	X3DAUDIO_DISTANCE_CURVE_POINT reverbPoints[] = { {0.0f, 0.0f}, {1.0f, 1.0f} };
+	X3DAUDIO_DISTANCE_CURVE reverbCurve = { reverbPoints, ARRAYSIZE(reverbPoints) };
+	x3d_emitter.pReverbCurve = &reverbCurve;
 
 	X3DAudioCalculate(_x3DInstance, &x3d_listener, &x3d_emitter,
 		X3DAUDIO_CALCULATE_MATRIX |
@@ -1043,32 +1332,19 @@ void AudioDevice::Calculate3DEffect(std::shared_ptr<SourceVoiceHandle>& sourceVo
 	}
 
 	// 应用多普勒效应
-	sourceVoiceHandle->source->SetFrequencyRatio(listener.dopplerFactor * dspSettings.DopplerFactor);
+	sourceVoiceHandle->source->SetFrequencyRatio(std::clamp(
+		sourceVoiceHandle->params.pitch * listener.dopplerFactor * dspSettings.DopplerFactor,
+		XAUDIO2_MIN_FREQ_RATIO, XAUDIO2_MAX_FREQ_RATIO));
 
-	// 应用低通滤波（远处声音变闷）
-	float LPF = dspSettings.LPFDirectCoefficient * sourceVoiceHandle->params.occlusionLPF;
-	if (LPF > 0)
-	{
-		float cutoffFrequency = 20.0f * powf(1000.0f, LPF);
-		cutoffFrequency = std::clamp(cutoffFrequency, 20.0f, 20000.0f);
+	// 应用 X3DAudio 距离/方向锥低通及遮挡衰减。
+	const float lpf = std::clamp(dspSettings.LPFDirectCoefficient * sourceVoiceHandle->params.occlusionLPF, 0.0f, 1.0f);
+	const float sampleRate = static_cast<float>(sourceVoiceHandle->audioData.wfx.Format.nSamplesPerSec);
+	const float nyquist = std::max(sampleRate * 0.5f, 20.0f);
+	const float cutoffHz = std::clamp(20.0f + (nyquist - 20.0f) * lpf, 20.0f, nyquist);
+	XAUDIO2_FILTER_PARAMETERS filterParams{};
+	filterParams.Type = LowPassFilter;
+	filterParams.Frequency = XAudio2CutoffFrequencyToOnePoleCoefficient(cutoffHz, sampleRate);
+	filterParams.OneOverQ = 1.0f;
+	sourceVoiceHandle->source->SetFilterParameters(&filterParams);
 
-		// 将 LPFDirectCoefficient 映射为绝对截止频率 (Hz)
-		// 用系数 0.0~1.0 映射到 20Hz ~ 奈奎斯特频率
-		float sampleRate = static_cast<float>(sourceVoiceHandle->audioData.wfx.Format.nSamplesPerSec);
-		float nyquist = sampleRate * 0.5f;
-		float cutoffHz = 20.0f + (nyquist - 20.0f) * LPF;
-		cutoffHz = std::clamp(cutoffHz, 20.0f, nyquist);
-
-		// 使用 XAudio2 提供的转换函数获取归一化频率
-		float normalizedFrequency = XAudio2CutoffFrequencyToOnePoleCoefficient(cutoffHz, sampleRate);
-
-		// 构造滤波器参数
-		XAUDIO2_FILTER_PARAMETERS filterParams = { };
-		filterParams.Type = LowPassFilter;  // 低通滤波器
-		filterParams.Frequency = normalizedFrequency;
-		filterParams.OneOverQ = 1.0f;
-
-		HRESULT hr = sourceVoiceHandle->source->SetFilterParameters(&filterParams);
-		if (FAILED(hr)) {}
-	}
 }

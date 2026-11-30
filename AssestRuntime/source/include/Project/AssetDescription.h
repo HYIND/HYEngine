@@ -93,7 +93,7 @@ private:
 	TextureConfig _config;
 };
 
-class AduioAssetDescription : public AssetDescription
+class AudioAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;

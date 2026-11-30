@@ -353,7 +353,7 @@ bool AnimatedImageAssetDescription::SaveToFile(const std::string& filePath)
 	return SaveJsonFile(filePath, content);
 }
 
-bool AduioAssetDescription::LoadFromFile(const std::string& filePath)
+bool AudioAssetDescription::LoadFromFile(const std::string& filePath)
 {
 	Json content;
 	if (!LoadJsonFile(filePath, content))
@@ -368,7 +368,7 @@ bool AduioAssetDescription::LoadFromFile(const std::string& filePath)
 	return true;
 }
 
-bool AduioAssetDescription::SaveToFile(const std::string& filePath)
+bool AudioAssetDescription::SaveToFile(const std::string& filePath)
 {
 	Json content;
 
@@ -381,9 +381,9 @@ bool AduioAssetDescription::SaveToFile(const std::string& filePath)
 	return SaveJsonFile(filePath, content);
 }
 
-AssetPath AduioAssetDescription::GetPath() const { return _path; }
+AssetPath AudioAssetDescription::GetPath() const { return _path; }
 
-void AduioAssetDescription::SetPath(const AssetPath& assetPath) { _path = assetPath; }
+void AudioAssetDescription::SetPath(const AssetPath& assetPath) { _path = assetPath; }
 
 bool MaterialAssetDescription::LoadFromFile(const std::string& filePath)
 {

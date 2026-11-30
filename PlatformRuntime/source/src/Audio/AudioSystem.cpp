@@ -3,6 +3,8 @@
 #include "Audio/Components/AudioSource.h"
 #include "Components/Transform.h"
 #include "Helper/Tools.h"
+#include <algorithm>
+#include <cmath>
 
 static X3DAUDIO_VECTOR GLMToX3DVector(const glm::vec3& vec)
 {
@@ -19,8 +21,10 @@ static glm::vec3 GetUpDir(const glm::vec3& dir)
 static Audio3DParams Get3DParams(Entity& entity, AudioSource& audioSource)
 {
 	Audio3DParams params;
+	params.pitch = audioSource.pitch;
 	if (!audioSource.is3D)
 	{
+
 		params.is3D = false;
 		return params;
 	}
@@ -43,11 +47,11 @@ static Audio3DParams Get3DParams(Entity& entity, AudioSource& audioSource)
 	params.maxDistance = audioSource.maxDistance;
 	params.rolloffFactor = audioSource.rolloffFactor;
 
-	params.innerVolume = audioSource.volume * audioSource.innerVolume;
+	params.innerVolume = audioSource.innerVolume;
 	params.innerAngle = Tool::AngleToRadian(audioSource.innerAngle);
 	params.innerLPF = audioSource.innerLPF;
 	params.innerReverb = audioSource.innerReverb;
-	params.outerVolume = audioSource.volume * audioSource.outerVolume;
+	params.outerVolume = audioSource.outerVolume;
 	params.outerAngle = Tool::AngleToRadian(audioSource.outerAngle);
 	params.outerLPF = audioSource.outerLPF;
 	params.outerReverb = audioSource.outerReverb;
@@ -59,9 +63,14 @@ static Audio3DParams Get3DParams(Entity& entity, AudioSource& audioSource)
 	return params;
 }
 
-AudioSystem::AudioSystem(std::shared_ptr<AudioDevice> audioDevice)
-	: m_audioDevice(std::move(audioDevice))
+AudioSystem::AudioSystem(std::shared_ptr<AudioDevice> audioDevice, std::function<std::shared_ptr<AudioInfo>(const std::string&)> audioResolver)
+	: m_audioDevice(std::move(audioDevice)), m_audioResolver(std::move(audioResolver))
 {}
+
+void AudioSystem::SetAudioResolver(std::function<std::shared_ptr<AudioInfo>(const std::string&)> audioResolver)
+{
+	m_audioResolver = std::move(audioResolver);
+}
 
 void AudioSystem::onAttach(World& world)
 {
@@ -124,19 +133,42 @@ void AudioSystem::postUpdate(float deltaTime)
 
 void AudioSystem::UpdateAudioSource(std::shared_ptr<AudioDevice>& audioDevice, Entity& entity, AudioSource& audioSource)
 {
-	if (!audioSource.is3D)
-		return;
+	if (!audioSource.audioGuid.empty() && (!audioSource.info || !audioSource.info->Valid()) && m_audioResolver)
+		audioSource.info = m_audioResolver(audioSource.audioGuid);
+	// 更换资产属于换播放内容：停掉旧 voice、清空进度，随后由 Playing 分支用新资产从头播放。
+	// 只改参数/循环时不走这里，当前播放进度得以保留。
+	if (audioSource.status->audioChanged.exchange(false, std::memory_order_relaxed))
+	{
+		if (audioSource.status->playHandle)
+			StopAudio(audioDevice, audioSource);
+	}
+	if (audioSource.status->parametersChanged.exchange(false, std::memory_order_relaxed) && audioSource.status->playHandle)
+	{
+		Audio3DParams params = Get3DParams(entity, audioSource);
+		audioDevice->UpdateAudioParameters(audioSource.status->playHandle, audioSource.volume, audioSource.pitch, audioSource.channel, params);
+	}
+	if (audioSource.status->loopChanged.exchange(false, std::memory_order_relaxed))
+	{
+		if (audioSource.status->playHandle)
+		{
+			AudioPlayHandle updatedHandle;
+			const double previousPosition = audioDevice->GetPlaybackSeconds(audioSource.status->playHandle);
+			if (audioDevice->SetAudioLooping(audioSource.status->playHandle, audioSource.isLooping, updatedHandle))
+			{
+				audioSource.status->playHandle = updatedHandle;
+				audioSource.status->playbackSeconds.store(previousPosition, std::memory_order_relaxed);
+			}
+		}
+	}
+	if (audioSource.info && audioSource.info->Valid())
+		audioSource.status->durationSeconds.store(audioSource.info->GetDurationSeconds(), std::memory_order_relaxed);
 
 	// ===== 处理播放状态变化 =====
 	if (audioSource.status->needsUpdate) {
 		switch (audioSource.status->state)
 		{
 		case AudioState::Playing:
-		{
-			if (!audioSource.status->playHandle)
-				PlayAudio(audioDevice, entity, audioSource);
 			break;
-		}
 		case AudioState::Stopped:
 		{
 			if (audioSource.status->playHandle)
@@ -153,6 +185,20 @@ void AudioSystem::UpdateAudioSource(std::shared_ptr<AudioDevice>& audioDevice, E
 		}
 		audioSource.status->needsUpdate = false;
 	}
+	if (audioSource.status->state == AudioState::Playing && !audioSource.status->playHandle)
+		PlayAudio(audioDevice, entity, audioSource);
+	if (audioSource.status->playHandle)
+	{
+		double playbackSeconds = audioDevice->GetPlaybackSeconds(audioSource.status->playHandle);
+		const double durationSeconds = audioSource.status->durationSeconds.load(std::memory_order_relaxed);
+		if (audioSource.isLooping && durationSeconds > 0.0)
+			playbackSeconds = std::fmod(playbackSeconds, durationSeconds);
+		audioSource.status->playbackSeconds.store(std::clamp(playbackSeconds, 0.0, durationSeconds), std::memory_order_relaxed);
+	}
+	else if (audioSource.status->state == AudioState::Complete)
+		audioSource.status->playbackSeconds.store(audioSource.status->durationSeconds.load(std::memory_order_relaxed), std::memory_order_relaxed);
+	else if (audioSource.status->state == AudioState::Stopped)
+		audioSource.status->playbackSeconds.store(0.0, std::memory_order_relaxed);
 
 	// ===== 2. 计算3D参数 (如果正在播放) =====
 	if (audioSource.is3D && audioSource.status->state == AudioState::Playing && audioSource.status->playHandle)
@@ -166,12 +212,17 @@ void AudioSystem::StopAudio(std::shared_ptr<AudioDevice>& audioDevice, AudioSour
 {
 	audioDevice->StopAudio(audioSource.status->playHandle);
 	audioSource.status->playHandle = AudioPlayHandle();
+	audioSource.status->playbackSeconds.store(0.0, std::memory_order_relaxed);
 }
 
 void AudioSystem::PlayAudio(std::shared_ptr<AudioDevice>& audioDevice, Entity& entity, AudioSource& audioSource)
 {
+	if (!audioSource.info || !audioSource.info->Valid())
+		return;
 	Audio3DParams params = Get3DParams(entity, audioSource);
-	audioSource.status->playHandle = audioDevice->PlayAudio(*(audioSource.info), audioSource.channel, params, [status = audioSource.status](AudioPlayHandle handle)->void {
+	audioSource.status->playbackSeconds.store(0.0, std::memory_order_relaxed);
+	audioSource.status->durationSeconds.store(audioSource.info->GetDurationSeconds(), std::memory_order_relaxed);
+	audioSource.status->playHandle = audioDevice->PlayAudio(audioSource.info, audioSource.channel, params, audioSource.isLooping, audioSource.volume, audioSource.pitch, [status = audioSource.status](AudioPlayHandle handle)->void {
 		status->playHandle = AudioPlayHandle();
 		status->state = AudioState::Complete;
 		status->needsUpdate = true;

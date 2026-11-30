@@ -1046,6 +1046,66 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
             return true;
         }));
 
+    result.push_back(GenerateComponentCodec<AudioSource>(
+        "engine.audioSource",
+        "Audio Source",
+        [](const AudioSource& source) {
+            return Json{
+                { "audioGuid", source.audioGuid },
+                { "isLooping", source.isLooping },
+                { "channel", source.channel },
+                { "volume", source.volume },
+                { "pitch", source.pitch },
+                { "is3D", source.is3D },
+                { "minDistance", source.minDistance },
+                { "maxDistance", source.maxDistance },
+                { "rolloffFactor", source.rolloffFactor },
+                { "innerAngle", source.innerAngle },
+                { "innerVolume", source.innerVolume },
+                { "innerLPF", source.innerLPF },
+                { "innerReverb", source.innerReverb },
+                { "outerAngle", source.outerAngle },
+                { "outerVolume", source.outerVolume },
+                { "outerLPF", source.outerLPF },
+                { "outerReverb", source.outerReverb },
+                { "occlusionLPF", source.occlusionLPF }
+            };
+        },
+        [](AudioSource& source, const Json& data) {
+            if (!data.is_object()) return false;
+            source.audioGuid = data.value("audioGuid", std::string{});
+            source.isLooping = data.value("isLooping", source.isLooping);
+            source.channel = data.value("channel", source.channel);
+            source.volume = data.value("volume", source.volume);
+            source.pitch = data.value("pitch", source.pitch);
+            source.is3D = data.value("is3D", source.is3D);
+            source.minDistance = data.value("minDistance", source.minDistance);
+            source.maxDistance = data.value("maxDistance", source.maxDistance);
+            source.rolloffFactor = data.value("rolloffFactor", source.rolloffFactor);
+            source.innerAngle = data.value("innerAngle", source.innerAngle);
+            source.innerVolume = data.value("innerVolume", source.innerVolume);
+            source.innerLPF = data.value("innerLPF", source.innerLPF);
+            source.innerReverb = data.value("innerReverb", source.innerReverb);
+            source.outerAngle = data.value("outerAngle", source.outerAngle);
+            source.outerVolume = data.value("outerVolume", source.outerVolume);
+            source.outerLPF = data.value("outerLPF", source.outerLPF);
+            source.outerReverb = data.value("outerReverb", source.outerReverb);
+            source.occlusionLPF = data.value("occlusionLPF", source.occlusionLPF);
+            source.info.reset();
+            source.status = std::make_shared<AudioStatusProxy>();
+            return true;
+        },
+        {}, {}, {}, 1,
+        std::vector<ComponentProperty>{
+            MakeComponentProperty<AudioSource, bool>("isLooping", "Looping", &AudioSource::isLooping, EditorPropertyKind::Boolean),
+            MakeComponentProperty<AudioSource, float>("volume", "Volume", &AudioSource::volume, EditorPropertyKind::Float, false, 0.0, 1.0, 0.01),
+            MakeComponentProperty<AudioSource, float>("pitch", "Pitch", &AudioSource::pitch, EditorPropertyKind::Float, false, 0.01, 4.0, 0.01),
+            MakeComponentProperty<AudioSource, bool>("is3D", "3D Spatialization", &AudioSource::is3D, EditorPropertyKind::Boolean),
+            MakeComponentProperty<AudioSource, float>("minDistance", "Min Distance", &AudioSource::minDistance, EditorPropertyKind::Float, false, 0.0, 100000.0, 0.1),
+            MakeComponentProperty<AudioSource, float>("maxDistance", "Max Distance", &AudioSource::maxDistance, EditorPropertyKind::Float, false, 0.0, 100000.0, 0.1),
+            MakeComponentProperty<AudioSource, float>("rolloffFactor", "Rolloff", &AudioSource::rolloffFactor, EditorPropertyKind::Float, false, 0.0, 10.0, 0.01)
+        }));
+
     result.push_back(GenerateComponentCodec<CameraComponent>(
         "engine.camera",
         "Camera",

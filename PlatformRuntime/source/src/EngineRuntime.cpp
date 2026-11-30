@@ -1177,7 +1177,16 @@ void EngineRuntime::RegisterBaseSystems(World& world)
 	world.registerSystem<DestroySystem>(ToSystemPriority(EngineSystemPriority::Destroy));
 	world.registerSystem<CameraFollowSystem>(ToSystemPriority(EngineSystemPriority::CameraFollow));
 	if (m_audioDevice)
-		world.registerSystem<AudioSystem>(ToSystemPriority(EngineSystemPriority::Audio), m_audioDevice);
+	{
+		auto& audioSystem = world.registerSystem<AudioSystem>(ToSystemPriority(EngineSystemPriority::Audio), m_audioDevice);
+		audioSystem.SetAudioResolver([this](const std::string& guid) -> std::shared_ptr<AudioInfo>
+			{
+				if (!m_project || guid.empty())
+					return nullptr;
+				auto asset = m_project->LoadAsset(guid);
+				return asset && asset->GetType() == AssetType::Audio ? asset->AsAudio() : nullptr;
+			});
+	}
 	world.registerSystem<AnimationSystem>(ToSystemPriority(EngineSystemPriority::Animation));
 	world.registerSystem<ParticleSystem>(ToSystemPriority(EngineSystemPriority::Particle));
 	world.registerSystem<LaserBeamSystem>(ToSystemPriority(EngineSystemPriority::LaserBeam));
