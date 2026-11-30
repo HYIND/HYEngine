@@ -261,8 +261,8 @@ static void RegisterAllComponents()
     PropertiesHelper::RegisterComponent<Sprite>();
     PropertiesHelper::RegisterComponent<AnimatedImagePlayer>();
     PropertiesHelper::RegisterComponent<Camera2D>();
+    PropertiesHelper::RegisterComponent<AudioSource>();
     PropertiesHelper::RegisterCustomDraw(ComponentType<DDGIVolumeComponent>::getId(), &DDGIEditor::DrawVolumeComponent);
-    // 名称：不依赖编解码器的注册顺序（RegisterComponent 要先找到 codec），直接注册绘制函数
     PropertiesHelper::RegisterCustomDraw(ComponentType<TagEditorName>::getId(), &DrawEditorNameTag);
 }
 

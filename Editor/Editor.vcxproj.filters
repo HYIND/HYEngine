@@ -106,6 +106,9 @@
     <ClInclude Include="source\include\TextAssetEditor.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="source\src\ImguiLayoutInternal.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Filter Include="资源文件">
@@ -132,9 +135,6 @@
     <Filter Include="头文件\ImguiInit">
       <UniqueIdentifier>{29dc4318-7d3e-448f-88d9-4b21bbac2047}</UniqueIdentifier>
     </Filter>
-    <Filter Include="头文件\Components">
-      <UniqueIdentifier>{4da7ac8c-1eef-4923-acad-a83e6eca7efc}</UniqueIdentifier>
-    </Filter>
     <Filter Include="ImGuiColorTextEdit">
       <UniqueIdentifier>{5446eb4a-0763-46b6-8cc6-889bd8d4305e}</UniqueIdentifier>
     </Filter>
@@ -156,6 +156,15 @@
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="source\src\ImguiLayout.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="source\src\ImguiLayoutAssetBrowser.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="source\src\ImguiLayoutMaterialEditor.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="source\src\ImguiLayoutViewport.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="Imguizmo\GraphEditor.cpp">
@@ -228,6 +237,9 @@
       <Filter>ImGuiColorTextEdit</Filter>
     </ClCompile>
     <ClCompile Include="source\src\TextAssetEditor.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="source\src\AudioAssetEditor.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
   </ItemGroup>

@@ -185,6 +185,7 @@
     <ClInclude Include="source\include\SceneEditor.h" />
     <ClInclude Include="source\include\ViewportCamera.h" />
     <ClInclude Include="source\include\EditorGlfwInput.h" />
+    <ClInclude Include="source\src\ImguiLayoutInternal.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="ImGuiColorTextEdit\TextEditor.cpp">
@@ -205,7 +206,11 @@
     <ClCompile Include="source\src\TextAssetEditor.cpp" />
     <ClCompile Include="source\src\AssetThumbnails.cpp" />
     <ClCompile Include="source\src\MaterialPreview.cpp" />
+    <ClCompile Include="source\src\AudioAssetEditor.cpp" />
     <ClCompile Include="source\src\ImguiLayout.cpp" />
+    <ClCompile Include="source\src\ImguiLayoutAssetBrowser.cpp" />
+    <ClCompile Include="source\src\ImguiLayoutMaterialEditor.cpp" />
+    <ClCompile Include="source\src\ImguiLayoutViewport.cpp" />
     <ClCompile Include="source\src\PropertiesHelper.cpp" />
     <ClCompile Include="source\src\DDGIEditor.cpp" />
     <ClCompile Include="source\src\ViewportIcons.cpp" />

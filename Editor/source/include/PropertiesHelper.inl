@@ -5,6 +5,7 @@
 #include "PlatformRuntimeComponents.h"
 #include "CommonComponent.h"
 #include "Sprite2DEditor.h"
+#include "AudioAssetEditor.h"
 #include "AssetThumbnails.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 #include "PhysicsShapeFromModel.h"
@@ -266,6 +267,95 @@ struct EditorSnapshot<Movement>
 	}
 };
 
+template <>
+struct EditorSnapshot<AudioSource>
+{
+	static void Make(const AudioSource& src, AudioSource& snapshot)
+	{
+		snapshot.audioGuid = src.audioGuid;
+		snapshot.info = src.info;
+		snapshot.status->state = src.status->state;
+		snapshot.status->playbackSeconds.store(src.status->playbackSeconds.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		snapshot.status->durationSeconds.store(src.status->durationSeconds.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		snapshot.isLooping = src.isLooping;
+		snapshot.channel = src.channel;
+		snapshot.volume = src.volume;
+		snapshot.pitch = src.pitch;
+		snapshot.is3D = src.is3D;
+		snapshot.minDistance = src.minDistance;
+		snapshot.maxDistance = src.maxDistance;
+		snapshot.rolloffFactor = src.rolloffFactor;
+		snapshot.innerAngle = src.innerAngle;
+		snapshot.innerVolume = src.innerVolume;
+		snapshot.innerLPF = src.innerLPF;
+		snapshot.innerReverb = src.innerReverb;
+		snapshot.outerAngle = src.outerAngle;
+		snapshot.outerVolume = src.outerVolume;
+		snapshot.outerLPF = src.outerLPF;
+		snapshot.outerReverb = src.outerReverb;
+		snapshot.occlusionLPF = src.occlusionLPF;
+	}
+
+	static void Apply(AudioSource&& snapshot, AudioSource& dst)
+	{
+		const bool audioChanged = dst.audioGuid != snapshot.audioGuid;
+		const bool loopingChanged = dst.isLooping != snapshot.isLooping;
+		const bool parametersChanged = dst.channel != snapshot.channel
+			|| dst.volume != snapshot.volume
+			|| dst.pitch != snapshot.pitch
+			|| dst.is3D != snapshot.is3D
+			|| dst.minDistance != snapshot.minDistance
+			|| dst.maxDistance != snapshot.maxDistance
+			|| dst.rolloffFactor != snapshot.rolloffFactor
+			|| dst.innerAngle != snapshot.innerAngle
+			|| dst.innerVolume != snapshot.innerVolume
+			|| dst.innerLPF != snapshot.innerLPF
+			|| dst.innerReverb != snapshot.innerReverb
+			|| dst.outerAngle != snapshot.outerAngle
+			|| dst.outerVolume != snapshot.outerVolume
+			|| dst.outerLPF != snapshot.outerLPF
+			|| dst.outerReverb != snapshot.outerReverb
+			|| dst.occlusionLPF != snapshot.occlusionLPF;
+		if (audioChanged)
+		{
+			dst.audioGuid = std::move(snapshot.audioGuid);
+			dst.info.reset();
+		}
+		else if (snapshot.info)
+			dst.info = std::move(snapshot.info);
+		if (dst.status->state != snapshot.status->state)
+		{
+			if (snapshot.status->state == AudioState::Playing)
+				dst.Play();
+			else
+				dst.Stop();
+		}
+		dst.isLooping = snapshot.isLooping;
+		dst.channel = snapshot.channel;
+		dst.volume = snapshot.volume;
+		dst.pitch = snapshot.pitch;
+		dst.is3D = snapshot.is3D;
+		dst.minDistance = snapshot.minDistance;
+		dst.maxDistance = snapshot.maxDistance;
+		dst.rolloffFactor = snapshot.rolloffFactor;
+		dst.innerAngle = snapshot.innerAngle;
+		dst.innerVolume = snapshot.innerVolume;
+		dst.innerLPF = snapshot.innerLPF;
+		dst.innerReverb = snapshot.innerReverb;
+		dst.outerAngle = snapshot.outerAngle;
+		dst.outerVolume = snapshot.outerVolume;
+		dst.outerLPF = snapshot.outerLPF;
+		dst.outerReverb = snapshot.outerReverb;
+		dst.occlusionLPF = snapshot.occlusionLPF;
+		if (loopingChanged && dst.status->state == AudioState::Playing)
+			dst.status->loopChanged.store(true, std::memory_order_relaxed);
+		if (parametersChanged && dst.status->state == AudioState::Playing)
+			dst.status->parametersChanged.store(true, std::memory_order_relaxed);
+		if (audioChanged)
+			dst.status->audioChanged.store(true, std::memory_order_relaxed);
+	}
+};
+
 // 注册组件
 template<typename T>
 void PropertiesHelper::RegisterComponent()
@@ -309,6 +399,126 @@ void PropertiesHelper::RegisterComponent()
 			};
 	}
 
+}
+
+template<>
+inline bool PropertiesHelper::DrawComponent<AudioSource>(AudioSource& comp, ProjectManager* assetManager)
+{
+	bool changed = false;
+	auto database = assetManager ? assetManager->GetDatabase() : nullptr;
+	auto meta = (!comp.audioGuid.empty() && database) ? database->GetAssetMetaByGuid(comp.audioGuid) : nullptr;
+
+	ImGui::TextUnformatted("音频片段");
+	ImGui::SameLine();
+	const std::string label = meta ? meta->name : comp.audioGuid.empty() ? "未指定" : "音频资产丢失";
+	ImGui::Button(label.c_str(), ImVec2(220.f, 0.f));
+	if (meta && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+		AudioAssetEditor::Open(meta->guid);
+	if (ImGui::BeginDragDropTarget())
+	{
+		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_GUID"))
+		{
+			const char* data = static_cast<const char*>(payload->Data);
+			auto dropped = data && *data && database ? database->GetAssetMetaByGuid(AssetGUID(data)) : nullptr;
+			if (dropped && dropped->type == AssetType::Audio)
+			{
+				comp.audioGuid = dropped->guid;
+				comp.info.reset();
+				changed = true;
+			}
+		}
+		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_FILE"))
+		{
+			const char* path = static_cast<const char*>(payload->Data);
+			if (path && *path)
+			{
+				std::string extension = fs::path(path).extension().string();
+				std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				if (extension == ".wav" && assetManager && s_drawingEntity)
+					ImguiLayout::HandleAudioAssetFileDrop(path, s_drawingEntity, assetManager);
+			}
+		}
+		ImGui::EndDragDropTarget();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("从资产浏览器拖入 WAV 音频资产");
+
+	if (ImGui::Button("清除", ImVec2(70.f, 0.f)) && !comp.audioGuid.empty())
+	{
+		comp.audioGuid.clear();
+		comp.info.reset();
+		comp.Stop();
+		changed = true;
+	}
+	ImGui::SameLine();
+	if (ImGui::Button(comp.IsPlaying() ? "停止" : "播放", ImVec2(70.f, 0.f)))
+	{
+		if (comp.IsPlaying())
+			comp.Stop();
+		else if (!comp.audioGuid.empty() && assetManager)
+		{
+			auto asset = assetManager->LoadAsset(comp.audioGuid);
+			comp.info = asset && asset->GetType() == AssetType::Audio ? asset->AsAudio() : nullptr;
+			if (comp.info)
+				comp.Play();
+		}
+		changed = true;
+	}
+	const double duration = comp.status->durationSeconds.load(std::memory_order_relaxed);
+	const double playback = std::clamp(comp.status->playbackSeconds.load(std::memory_order_relaxed), 0.0, duration);
+	auto formatTime = [](double seconds) {
+		const auto totalSeconds = static_cast<uint32_t>(std::max(seconds, 0.0));
+		return std::format("{:02}:{:02}", totalSeconds / 60, totalSeconds % 60);
+	};
+	ImGui::Text("%s / %s", formatTime(playback).c_str(), formatTime(duration).c_str());
+	float progress = duration > 0.0 ? static_cast<float>(playback / duration) : 0.0f;
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::ProgressBar(progress, ImVec2(0.f, 0.f), "");
+
+	changed |= ImGui::Checkbox("循环播放", &comp.isLooping);
+	changed |= ImGui::DragFloat("音量", &comp.volume, 0.01f, 0.0f, 1.0f, "%.2f");
+	changed |= ImGui::DragFloat("音高倍率", &comp.pitch, 0.01f, XAUDIO2_MIN_FREQ_RATIO, XAUDIO2_DEFAULT_FREQ_RATIO, "%.2fx");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("改变播放速率和音调。1.0x 为原速；当前音频设备支持范围：%.2fx–%.2fx。", XAUDIO2_MIN_FREQ_RATIO, XAUDIO2_DEFAULT_FREQ_RATIO);
+	const char* channels[] = { "背景音乐", "音效" };
+	int channelIndex = comp.channel == (AudioChannelID)AudioChannelDef::BGM_Channel ? 0 : 1;
+	if (ImGui::Combo("输出通道", &channelIndex, channels, IM_ARRAYSIZE(channels)))
+	{
+		comp.channel = channelIndex == 0 ? (AudioChannelID)AudioChannelDef::BGM_Channel : (AudioChannelID)AudioChannelDef::SoundEffects_Channel;
+		changed = true;
+	}
+	changed |= ImGui::Checkbox("启用 3D 空间化", &comp.is3D);
+	if (comp.is3D)
+	{
+		if (ImGui::TreeNode("距离衰减"))
+		{
+			if (ImGui::DragFloat("最小距离", &comp.minDistance, 0.1f, 0.0f, comp.maxDistance, "%.2f m"))
+			{
+				comp.minDistance = std::min(comp.minDistance, comp.maxDistance);
+				changed = true;
+			}
+			if (ImGui::DragFloat("最大距离", &comp.maxDistance, 0.1f, comp.minDistance, 100000.0f, "%.2f m"))
+				changed = true;
+			changed |= ImGui::DragFloat("衰减强度", &comp.rolloffFactor, 0.01f, 0.0f, 10.0f, "%.2f");
+			ImGui::TreePop();
+		}
+		if (ImGui::TreeNode("方向锥"))
+		{
+			if (ImGui::DragFloat("内锥角度", &comp.innerAngle, 1.f, 0.f, comp.outerAngle, "%.0f°"))
+			{
+				comp.innerAngle = std::min(comp.innerAngle, comp.outerAngle);
+				changed = true;
+			}
+			changed |= ImGui::DragFloat("内锥音量", &comp.innerVolume, 0.01f, 0.f, 1.f, "%.2f");
+			changed |= ImGui::DragFloat("内锥低通", &comp.innerLPF, 0.01f, 0.f, 1.f, "%.2f");
+			changed |= ImGui::DragFloat("外锥角度", &comp.outerAngle, 1.f, comp.innerAngle, 360.f, "%.0f°");
+			changed |= ImGui::DragFloat("外锥音量", &comp.outerVolume, 0.01f, 0.f, 1.f, "%.2f");
+			changed |= ImGui::DragFloat("外锥低通", &comp.outerLPF, 0.01f, 0.f, 1.f, "%.2f");
+			ImGui::TreePop();
+		}
+		changed |= ImGui::DragFloat("遮挡低通", &comp.occlusionLPF, 0.01f, 0.f, 1.f, "%.2f");
+	}
+	return changed;
 }
 
 template<typename Owner, typename FieldType>

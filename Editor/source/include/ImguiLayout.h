@@ -42,7 +42,9 @@ public:
 	static void HandleScriptFileDrop(const std::string& filePath, Entity target, ProjectManager* projectManager);
 	static void ApplyScriptAsset(Entity target, const AssetMeta& meta, ProjectManager* projectManager);
 	static void HandleUIAssetFileDrop(const std::string& filePath, Entity target, ProjectManager* projectManager);
+	static void HandleAudioAssetFileDrop(const std::string& filePath, Entity target, ProjectManager* projectManager);
 	static void ApplyUIAsset(Entity target, const AssetMeta& meta, ProjectManager* projectManager);
+	static void ApplyAudioAsset(Entity target, const AssetMeta& meta);
 	static void OpenMaterialEditor(const AssetGUID& guid);
 
 	// 贴图 <-> 精灵互转：都是用同一张原图（不复制文件）走一遍导入弹窗，配置默认从原资产带过来，

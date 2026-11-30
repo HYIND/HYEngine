@@ -24,6 +24,11 @@ static bool DetectType(const std::string& path, AssetType& type)
 		type = AssetType::StaticModel;
 		return true;
 	}
+	if (ext == ".wav")
+	{
+		type = AssetType::Audio;
+		return true;
+	}
 	if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga")
 	{
 		type = AssetType::Texture;
@@ -166,6 +171,7 @@ void AssetImportPopup::DrawPopup(ProjectManager* projectManager)
 		case AssetType::Scene:
 			break;
 		case AssetType::Audio:
+			ImGui::TextUnformatted("仅支持 WAV 音频文件。");
 			break;
 		case AssetType::Script:
 			break;
@@ -207,6 +213,7 @@ void AssetImportPopup::DrawPopup(ProjectManager* projectManager)
 					case AssetType::Scene:
 						break;
 					case AssetType::Audio:
+						imported = projectManager->ImportAudioAsset(m_wantImportFilePathBuffer, m_wantImportAssetPathBuffer, &importedMetas);
 						break;
 					case AssetType::Script:
 						imported = projectManager->ImportScriptAsset(m_wantImportFilePathBuffer, m_wantImportAssetPathBuffer, &importedMetas);
