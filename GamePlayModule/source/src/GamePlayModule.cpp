@@ -236,11 +236,15 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     auto& weapon = world.registerSystem<WeaponSystem>();
     auto& lightShow = world.registerSystem<LightShowSystem>();
     auto& lightFollow = world.registerSystem<LightFollowSystem>();
+    // 俄罗斯方块玩法桥：onAttach 里向 ScriptSystem 注册 TetrisModule（set_ui_text / clear_row_fx 等）。
+    // 引擎系统（含 ScriptSystem）在 RegisterBaseSystems 里先注册，这里一定晚于 VM 初始化。
+    auto& tetris = world.registerSystem<TetrisSystem>(ToSystemPriority(EngineSystemPriority::Script) - 40);
 
     movement.setPriority(movementPriority);
     weapon.setPriority(weaponPriority);
     cameraFollow.setPriority(ToSystemPriority(EngineSystemPriority::CameraFollow));
     lightFollow.setPriority(lightFollowPriority);
+    (void)tetris;
 
     (void)health;
     (void)lightShow;
