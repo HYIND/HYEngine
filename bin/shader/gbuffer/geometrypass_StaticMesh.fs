@@ -29,6 +29,16 @@ void main()
 	MaterialData material = materials[materialIndex];
 
 	vec3 normal = calculateNormal(material, FragNormal, TBN, FragTextureCoords);
+	// 双面材质支持：背面被光栅化时，几何法线和贴图法线仍然指向"模型正面"方向，需要翻转
+	// 才能让后续 LightingPass 的光照计算用到真正朝向摄像机的那一侧法线，原因和
+	// transparent_static.fs 一致（单面材质背面被硬件剔除，不会走到这里，不受影响）。
+	// 这个 fs 是 static/skinned 共用的（GeometryPass 构造时两条管线指定同一个 fragmentPath）
+	vec3 geometryNormal = FragNormal;
+	if (!gl_FrontFacing)
+	{
+		normal = -normal;
+		geometryNormal = -geometryNormal;
+	}
 
 	vec3 albedo = vec3(0.8);
 	float metallic = 0.1;
@@ -44,7 +54,7 @@ void main()
 	if (opacity < 0.01)
 		discard;
 
-	gPosition = vec4(FragPos, PackGeometryNormal(FragNormal));
+	gPosition = vec4(FragPos, PackGeometryNormal(geometryNormal));
 	gNormal = normal;
 	gAlbedoOpacity = vec4(albedo, opacity);
 	gMetallicRoughness = vec4(metallic, roughness, ambientOcclusion, material.IOR);
