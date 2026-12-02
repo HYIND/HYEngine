@@ -161,7 +161,7 @@ private:
         std::shared_ptr<RenderPassBase> atmospherePreCalculate, skyboxPreCalculate, cloudPreCalculate, skyIblDiffusePreCalculate, iblPreCalculate, hzb, lightingShadowDepth, geometry, ssao, lighting, skyBox;
         std::shared_ptr<RenderPassBase> rayTraceGeneral, rayTraceReflect, rayTraceGI, ssr, ssgi;
         std::shared_ptr<RenderPassBase> ddgiUpdate, ddgiBlend, ddgiApply, ddgiProbeDraw;
-        std::shared_ptr<RenderPassBase> indirectDiffuseCombin, indirectSpecularCombin, indirectPathTracingCombin, combinIndirectLighting;
+        std::shared_ptr<RenderPassBase> indirectDiffuseCombin, indirectSpecularCombin, combinIndirectLighting;
         std::shared_ptr<RenderPassBase> lightDraw, volumeLut, volumeCombine, transparent, effect, gBufferHistoryCopy;
         // 只在 GlobalConfig::EditorViewportFeatures 打开时创建
         std::shared_ptr<RenderPassBase> editorPick, editorSelectionMask;
@@ -174,7 +174,7 @@ private:
                 &atmospherePreCalculate, &skyboxPreCalculate, &cloudPreCalculate, &iblPreCalculate, &hzb, &lightingShadowDepth, &geometry, &ssao, &lighting, &skyBox,
                 &rayTraceGeneral, &rayTraceReflect, &rayTraceGI, &ssr, &ssgi,
                 &ddgiUpdate, &ddgiBlend, &ddgiApply, &ddgiProbeDraw,
-                &indirectDiffuseCombin, &indirectSpecularCombin, &indirectPathTracingCombin, &combinIndirectLighting,
+                &indirectDiffuseCombin, &indirectSpecularCombin, &combinIndirectLighting,
                 &lightDraw, &volumeLut, &volumeCombine, &transparent, &effect, &gBufferHistoryCopy, &editorPick, &editorSelectionMask })
             {
                 if (*pass)

@@ -402,11 +402,13 @@ void GBufferHistoryCopyPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, R
 {
 	auto gPosition = ctx.GetInput(0);
 	auto gNormal = ctx.GetInput(1);
+	auto gEntityId = ctx.GetInput(2);	// 可选：没开编辑器实体 ID 功能、或节点没声明这个 Input 时为空
 	auto gDepthStencil = ctx.GetFrameLocal(0);
 
 	auto gPositionHistory = ctx.GetPersitent(0);
 	auto gNormalHistory = ctx.GetPersitent(1);
 	auto gDepthStencilHistory = ctx.GetPersitent(2);
+	auto gEntityIdHistory = ctx.GetPersitent(3);	// 与 gEntityId 配对，没声明时为空
 
 	auto cmd = cmdCtx.GetCmd();
 	if (!cmd)
@@ -416,6 +418,8 @@ void GBufferHistoryCopyPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, R
 	Texture2D::CopyTextureAsync(cmd, gPosition, gPositionHistory);
 	Texture2D::CopyTextureAsync(cmd, gNormal, gNormalHistory);
 	Texture2D::CopyTextureAsync(cmd, gDepthStencil, gDepthStencilHistory);
+	if (gEntityId && gEntityIdHistory)
+		Texture2D::CopyTextureAsync(cmd, gEntityId, gEntityIdHistory);
 
 	if (cmd->IsRecording())
 		cmd->SubmitToQueue();

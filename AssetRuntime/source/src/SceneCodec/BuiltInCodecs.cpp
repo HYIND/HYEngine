@@ -2169,6 +2169,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
 
             return Json{
                 { "enable", emitter.enable },
+                { "emitterAsset", emitter.emitterAsset },
                 { "renderer", EncodeParticleRenderer(p.renderer) },
                 { "blendMode", GetParticleBlendModeName(p.blendMode) },
                 { "emitRate", p.emitRate },
@@ -2204,6 +2205,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
 
             ParticleEmitter decoded;
             decoded.enable = data.value("enable", true);
+            decoded.emitterAsset = data.value("emitterAsset", std::string{});
 
             auto& p = decoded.emitterParams;
             p.renderer = DecodeParticleRenderer(data.value("renderer", Json()));

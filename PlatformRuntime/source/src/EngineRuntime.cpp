@@ -868,6 +868,28 @@ bool EngineRuntime::LoadModules(const std::string& directory, std::string* error
 	return true;
 }
 
+bool EngineRuntime::ReloadModules(const std::string& directory, std::string* error)
+{
+	if (!m_initialized)
+	{
+		if (error)
+			*error = "EngineRuntime must be initialized before reloading modules";
+		return false;
+	}
+
+	// 热重载的前提：场景必须已经关闭。模块导出的组件/系统代码物理上驻留在 DLL 里，
+	// World 还活着时卸载 DLL 会让这些代码段变成悬空内存，必须由调用方先 CloseScene()。
+	if (m_world)
+	{
+		if (error)
+			*error = "场景仍处于打开状态，必须先关闭场景才能重新加载模块";
+		return false;
+	}
+
+	UnloadModules();
+	return LoadModules(directory, error);
+}
+
 void EngineRuntime::UnloadModules()
 {
 	if (!m_moduleManager)

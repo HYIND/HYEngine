@@ -10,6 +10,7 @@
 #include "VulkanRenderEngine/GlobalConfig.h"
 #include "PhysicsShapeFromModel.h"
 #include "PhysicsDebugView.h"
+#include "ParticleEmitterEditor.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -3534,6 +3535,96 @@ inline bool PropertiesHelper::DrawComponent<ParticleEmitter>(ParticleEmitter& co
 	auto& p = comp.emitterParams;
 	auto database = assetManager ? assetManager->GetDatabase() : nullptr;
 
+	// ---- 粒子发射器资产绑定：和模型/材质槛位一样，拖一个 .particleemitter 资产进来就把它的参数克隆套用；
+	//      之后编辑下面的 Generators/Updaters 只改本实体这份拷贝，不会回写资产；资产改了也不会自动跟过来，
+	//      点 Refresh 或重新拖拽才会同步（和 RenderStaticModel 的材质球覆盖是同一套语义）。----
+	{
+		auto meta = (database && !comp.emitterAsset.empty()) ? database->GetAssetMetaByGuid(comp.emitterAsset) : nullptr;
+		ImGui::TextUnformatted("Emitter Asset");
+		ImGui::SameLine();
+		std::string label = comp.emitterAsset.empty() ? "None (drag an emitter asset here)"
+			: (meta ? meta->name : std::string("Missing asset"));
+		ImGui::Button(label.c_str(), ImVec2(-80.f, 0.f));
+		if (meta && ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", meta->path.c_str());
+		if (ImGui::BeginDragDropTarget())
+		{
+			if (const auto* payload = ImGui::AcceptDragDropPayload("ASSET_GUID"))
+			{
+				const auto* guidData = static_cast<const char*>(payload->Data);
+				auto dropped = (guidData && guidData[0] != 0 && database) ? database->GetAssetMetaByGuid(AssetGUID(guidData)) : nullptr;
+				if (dropped && dropped->type == AssetType::ParticleEmitter && assetManager)
+				{
+					auto asset = std::dynamic_pointer_cast<ParticleEmitterAsset>(assetManager->LoadAsset(dropped->guid));
+					if (asset)
+					{
+						comp.emitterAsset = dropped->guid;
+						p.CopyFrom(asset->GetEmitterParams());
+						changed = true;
+					}
+				}
+			}
+			ImGui::EndDragDropTarget();
+		}
+		ImGui::SameLine();
+		ImGui::BeginDisabled(comp.emitterAsset.empty());
+		if (ImGui::SmallButton("Refresh##emitter_asset_refresh"))
+		{
+			auto asset = assetManager ? std::dynamic_pointer_cast<ParticleEmitterAsset>(assetManager->LoadAsset(comp.emitterAsset)) : nullptr;
+			if (asset)
+			{
+				p.CopyFrom(asset->GetEmitterParams());
+				changed = true;
+			}
+		}
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("从资产重新套用一次（资产改了之后，这个实体不会自动跟，需要手动刷新）");
+		ImGui::EndDisabled();
+		if (!comp.emitterAsset.empty())
+		{
+			ImGui::SameLine();
+			if (ImGui::SmallButton("X##clear_emitter_asset"))
+			{
+				comp.emitterAsset.clear();
+				changed = true;
+			}
+		}
+	}
+
+	if (ImGui::Checkbox("Enable", &comp.enable))
+		changed = true;
+
+	// 绑定了资产之后，下面这一大段 Generators/Updaters 的编辑 UI 不再直接展开——改这里只改本实体
+	// 克隆的那份拷贝，容易让人误以为是在改资产本身（见上面"Emitter Asset"绑定槛位的说明）。
+	// 和 Script 组件绑定脚本资产后的做法一致：绑定态只给一个去资产编辑器改的入口 + 几个最关键字段的
+	// 只读概览，没绑资产的旧用法（手搓一个不挂资产的粒子发射器）完全不受影响，照常展开全部编辑 UI。
+	if (!comp.emitterAsset.empty())
+	{
+		ImGui::TextDisabled("参数来自上面绑定的资产，这里不重复编辑");
+		ImGui::BulletText("Emit Rate: %.1f    Max Particles: %d", p.emitRate, p.maxParticles);
+		ImGui::BulletText("Renderer: %s", std::holds_alternative<ParticleMeshRenderer>(p.renderer) ? "Mesh" : "Billboard");
+		if (ImGui::Button("编辑资产##open_emitter_asset_editor"))
+			ParticleEmitterEditor::Open(comp.emitterAsset);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("打开粒子发射器资产编辑器修改参数；保存后会自动推送到所有引用这个资产的实体");
+	}
+	else
+	{
+		changed |= PropertiesHelper::DrawParticleEmitterParams(p, assetManager);
+	}
+
+	return changed;
+}
+
+// 粒子发射器参数本体的编辑 UI：和 DrawComponent<ParticleEmitter> 共享这份核心逻辑，但不含资产绑定槛位、
+// 不含 Enable 开关、不含"已绑资产则收起"的闸门——那些是组件面板自己的外壳，画在这里会导致资产编辑器
+// 里出现一个毫无意义的"把资产拖进自己"的槛位，拖进去后 comp.emitterAsset 被设置又触发闸门，整段编辑 UI
+// 反而消失。ParticleEmitterEditor 直接拿 EmitterParams 调用这个函数，不经过 DrawComponent，两套布局
+// 因此不会被混在一起。
+inline bool PropertiesHelper::DrawParticleEmitterParams(EmitterParams& p, ProjectManager* assetManager)
+{
+	bool changed = false;
+	auto database = assetManager ? assetManager->GetDatabase() : nullptr;
 	const auto assetLabel = [database](const AssetGUID& guid, const char* emptyLabel)
 		{
 			if (guid.empty())
@@ -3573,9 +3664,6 @@ inline bool PropertiesHelper::DrawComponent<ParticleEmitter>(ParticleEmitter& co
 			}
 			return picked;
 		};
-
-	if (ImGui::Checkbox("Enable", &comp.enable))
-		changed = true;
 
 	ImGui::TextDisabled("Emission");
 	ImGui::SetNextItemWidth(150.f);

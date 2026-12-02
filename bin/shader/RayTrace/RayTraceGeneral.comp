@@ -37,6 +37,7 @@ struct MeshData
     int bvhNodeFirst;   //meshBVHNodeBuffer.nodes中的首个bvhnode位置
     int bvhNodeCount;   //bvhnode数量
     mat4 prevModel;     // 上一帧模型矩阵，用于反射命中运动重投影
+    uint entityId;      // 所属实体，追加在末尾与 C++ 端 comp_MeshData 一致
 };
 
 struct MeshMatData
@@ -95,6 +96,7 @@ struct HitInfo {
     MaterialData materialdata;
     vec3 prevPosition;
     float coneLodBase;
+    uint entityId;
     float backFace;
 };
 
@@ -395,7 +397,6 @@ bool findHitPointOnMeshData(int index, inout Ray worldRay, inout HitInfo hit)
         {
             for (int idx = node.idFirst; idx < node.idFirst + node.idCount; idx++) 
             {
-                // int triIdx = meshBVHIndicesBuffer.indices[meshdata.bvhIndicesFirst + m];       
                 tri = triangleBuffer.triangles[meshdata.triangleFirst + idx];
                 if (intersectTriangle(localRay, tri, t , localposition, u, v)) 
                 {
@@ -453,6 +454,7 @@ bool findHitPointOnMeshData(int index, inout Ray worldRay, inout HitInfo hit)
                         hit.normal = N;
                         hit.texCoords = texCoords;
                         hit.materialdata = meshmatDataBuffer.meshmatdata[index].mat;
+                        hit.entityId = meshdata.entityId;
                     }
 
                     localRay.tMax = t;

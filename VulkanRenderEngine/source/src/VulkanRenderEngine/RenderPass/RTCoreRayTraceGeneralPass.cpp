@@ -23,9 +23,10 @@ struct alignas(16) InstanceInfo
 	uint32_t skinnedVertexOffset;	// 该网格在本帧蒙皮顶点缓冲里的起始顶点
 
 	alignas(16) glm::mat4 prevModel;	// 上一帧的模型矩阵：命中点上一帧位置（反射时域累积的运动重投影）
+	uint32_t entityId = UINT32_MAX;	// 所属实体，追加在末尾不挪动旧字段偏移；见 RenderItem::Item::entityId
 };
 
-static_assert(sizeof(InstanceInfo) == 272, "InstanceInfo 布局要和 ClosestHit.rchit / DDGIClosestHit.rchit 里的同名结构保持一致");
+static_assert(sizeof(InstanceInfo) == 288, "InstanceInfo 布局要和 ClosestHit.rchit / DDGIClosestHit.rchit 里的同名结构保持一致（entityId 追加在末尾，DDGI 不用也要同步加占位字段保持对齐）");
 
 // 关掉后：顶点 / 索引块换地址时不再重建全部静态 BLAS（见 UpdateBlasData）。出问题时改成 true 对比原来的行为。
 static constexpr bool kRebuildBlasWhenGeometryBufferMoves = false;
@@ -774,6 +775,7 @@ bool RTCoreRayTraceGeneralPass::SetupGeneralBuffer(RenderState& state)
 		info.normalMatRow2 = mat[1];
 		info.normalMatRow3 = mat[2];
 		info.materialIndex = materialIndex;
+		info.entityId = item.entityId;
 		info.indexOffset = meta.firstIndex;
 		info.vertexOffset = meta.vertexOffset;
 		info.skinned = 0;
@@ -893,6 +895,7 @@ bool RTCoreRayTraceGeneralPass::SetupGeneralBuffer(RenderState& state)
 			info.normalMatRow2 = mat[1];
 			info.normalMatRow3 = mat[2];
 			info.materialIndex = skinnedMaterialIndexs[i];
+			info.entityId = item.entityId;
 			info.indexOffset = skinnedRequests[i].firstIndex;
 			info.vertexOffset = 0;										// 蒙皮网格不用静态顶点块
 			info.skinned = 1;

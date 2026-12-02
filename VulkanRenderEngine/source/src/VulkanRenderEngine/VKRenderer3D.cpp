@@ -401,12 +401,12 @@ void VKRenderer3D::InitSceneRenderGraph()
 				const auto& denoiseDebug = state.option.denoiseDebug;
 				if (state.option.DenoiseDebugEffective())
 				{
-					// 降噪调试：场景颜色只保留被调试 Pass 所在的分支（输入顺序：漫反射、镜面、路径追踪），
-					// 不叠加原场景颜色。同分支另一个 Pass（RTR 与 SSR、RTGI 与 SSGI）开着时它的结果仍会叠加
+					// 降噪调试：场景颜色只保留被调试 Pass 所在的分支（输入顺序：漫反射、镜面；RTGI/SSGI 已改为纯漫反射，归到漫反射分支），
+					// 不叠加原场景颜色。同分支另一个 Pass（RTR 与 SSR、DDGI 与 RTGI/SSGI）开着时它的结果仍会叠加
 					// 被调试的 Pass 没开时不走这里（分支输出是清零的，替换后整屏发黑），按正常画面合成
 					using Target = Scene3DRenderOption::DenoiseDebugTarget;
 					const bool specular = denoiseDebug.target == Target::RayTraceReflect || denoiseDebug.target == Target::SSR;
-					if (auto tex = ctx.GetInput(specular ? 1 : 2))
+					if (auto tex = ctx.GetInput(specular ? 1 : 0))
 						all_tex.push_back(tex);
 					if (all_tex.empty())
 						return;
@@ -675,7 +675,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 		// 间接光合成：漫反射 / 镜面 / 路径追踪三路分别合成，最后加到场景颜色（分工见 IndirectLightingPolicy.h）
 		auto indirectDiffuseCombinTask = pool.Submit([] { return MakeIndirectBranchCombinPass(); });
 		auto indirectSpecularCombinTask = pool.Submit([] { return MakeIndirectBranchCombinPass(); });
-		auto indirectPathTracingCombinTask = pool.Submit([] { return MakeIndirectBranchCombinPass(); });
 		auto combinIndirectLightingTask = pool.Submit([] { return MakeConbinIndirectLightingPass(); });
 
 		// ---- 3. 汇合 ----
@@ -702,7 +701,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 		auto ssgiPass = ssgiTask->get();
 		auto indirectDiffuseCombinPass = indirectDiffuseCombinTask->get();
 		auto indirectSpecularCombinPass = indirectSpecularCombinTask->get();
-		auto indirectPathTracingCombinPass = indirectPathTracingCombinTask->get();
 		auto combinIndirectLightingPass = combinIndirectLightingTask->get();
 		auto lightDrawPass = lightDrawTask->get();
 		auto volumeLutPass = volumeLutTask->get();
@@ -773,7 +771,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 		passes->ddgiProbeDraw = std::move(ddgiProbeDrawPass);
 		passes->indirectDiffuseCombin = std::move(indirectDiffuseCombinPass);
 		passes->indirectSpecularCombin = std::move(indirectSpecularCombinPass);
-		passes->indirectPathTracingCombin = std::move(indirectPathTracingCombinPass);
 		passes->combinIndirectLighting = std::move(combinIndirectLightingPass);
 		passes->lightDraw = std::move(lightDrawPass);
 		passes->volumeLut = std::move(volumeLutPass);
@@ -848,10 +845,9 @@ void VKRenderer3D::InitSceneRenderGraph()
 	auto ddgiProbeStats = resbuilder.CreateTexture(ddgiProbeTexelSize.x, ddgiProbeTexelSize.y, vk::Format::eR32G32B32A32Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "ddgiProbeStats");
 	auto ddgi_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge, "ddgi_Output");
 	// 间接光分支合成结果（全分辨率，已乘材质）：
-	//   漫反射 = 纯漫反射方案（DDGI）；镜面 = 纯镜面方案（RTR + SSR）；路径追踪 = 漫反射 + 镜面都有的方案（RTGI + SSGI）
+	//   漫反射 = 纯漫反射方案（DDGI + RTGI）；镜面 = 纯镜面方案（RTR + SSR）；路径追踪 = 漫反射 + 镜面都有的方案（目前只有 SSGI）
 	auto indirectDiffuse_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "indirectDiffuse_Output");
 	auto indirectSpecular_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "indirectSpecular_Output");
-	auto indirectPathTracing_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "indirectPathTracing_Output");
 	auto atlasShadowMap = resbuilder.CreateVariableTexture(vk::Format::eD32Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "atlasShadow");
 
 	// 上一帧的 G-Buffer（持久资源）：RTR / RTGI / SSR / SSGI / VolumeLut 声明成 Persistent 直接读（追加在各自 Persistent 列表末尾），
@@ -859,6 +855,10 @@ void VKRenderer3D::InitSceneRenderGraph()
 	auto gPositionHistory = resbuilder.CreateTexture(gPosition, "gPositionHistory");
 	auto gNormalHistory = resbuilder.CreateTexture(gNormal, "gNormalHistory");
 	auto gDepthStencilHistory = resbuilder.CreateTexture(gDepthStencil, "gDepthStencilHistory");
+	// 表面物体 ID 的历史（可选，只有 gEntityId 存在时才建）：RTGI / RTR 的时域降噪用它做「物体身份是否相同」的判定
+	std::optional<RenderGraph::RenderGraphResource> gEntityIdHistory;
+	if (gEntityId)
+		gEntityIdHistory = resbuilder.CreateTexture(*gEntityId, "gEntityIdHistory");
 
 
 	// 不透明物体
@@ -885,7 +885,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 	auto ddgiProbeDrawNode = _sceneRenderGraph->AddNode("ddgiProbeDrawNode");
 	auto indirectDiffuseCombinNode = _sceneRenderGraph->AddNode("indirectDiffuseCombinNode");
 	auto indirectSpecularCombinNode = _sceneRenderGraph->AddNode("indirectSpecularCombinNode");
-	auto indirectPathTracingCombinNode = _sceneRenderGraph->AddNode("indirectPathTracingCombinNode");
 	auto combinIndirectLightingNode = _sceneRenderGraph->AddNode("combinIndirectLightingNode");
 	auto lightDrawNode = _sceneRenderGraph->AddNode("lightDrawNode");
 	auto opaqueFence = _sceneRenderGraph->AddFence("opaqueFence");
@@ -1007,7 +1006,9 @@ void VKRenderer3D::InitSceneRenderGraph()
 			ResourceData{ rtLowRes("rayTraceReflect_Temp3"), computeWriteLayout },
 			ResourceData{ rtLowRes("rayTraceReflect_Temp4"), computeWriteLayout },
 			ResourceData{ rtLowRes("rayTraceReflect_Temp5"), computeWriteLayout },		// 空域滤波结果，上采样的输入
-			ResourceData{ rtLowRes("rayTraceReflect_HitMotion"), computeWriteLayout }	// 第一次反弹命中点的运动
+			ResourceData{ rtLowRes("rayTraceReflect_HitMotion"), computeWriteLayout },	// 第一次反弹命中点的运动
+			// Temp 6：第一次反弹命中物体 ID（可选信号，软硬光追都写；软件没有命中运动但一样写它）
+			ResourceData{ resbuilder.CreateTexture(rtLowResWidth, rtLowResHeight, GeometryPass::GetEntityIdFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "rayTraceReflect_HitEntityId"), computeWriteLayout }
 		)
 		// 命中点的漫反射间接光采样 DDGI（可选持久资源：DDGI 从没执行过时为空，不会因此分配）
 		.PersistentOption(
@@ -1022,11 +1023,18 @@ void VKRenderer3D::InitSceneRenderGraph()
 			// 上一帧的 G-Buffer（Persistent 2 ~ 4）
 			ResourceData{ gPositionHistory, computeReadLayout },
 			ResourceData{ gNormalHistory, computeReadLayout },
-			ResourceData{ gDepthStencilHistory, computeReadLayout }
+			ResourceData{ gDepthStencilHistory, computeReadLayout },
+			// Persistent 5：命中物体 ID 的历史（与 Temp 6 配对，本 Pass 自己手动拷贝，不走 IndirectSignalDenoiser）
+			ResourceData{ resbuilder.CreateTexture(rtLowResWidth, rtLowResHeight, GeometryPass::GetEntityIdFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "rayTraceReflect_HitEntityIdHistory"), computeReadLayout }
 		)
 		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, lightingShadowDepthNode, geometryNode, rayTraceGeneralNode, ddgiBlendNode)
 		.Before(opaqueFence)
 		.FrameLocal(ResourceData{ gDepthStencil, computeReadLayout });
+	if (gEntityId)
+	{
+		rayTraceReflectNode->Input(ResourceData{ *gEntityId, computeReadLayout });					// Input 7：当前帧表面物体 ID
+		rayTraceReflectNode->Persistent(ResourceData{ *gEntityIdHistory, computeReadLayout });			// Persistent 6：上一帧表面物体 ID
+	}
 
 	rayTraceGINode->SetRenderPass(P.rayTraceGI)
 		.Input(
@@ -1039,22 +1047,14 @@ void VKRenderer3D::InitSceneRenderGraph()
 			ResourceData{ rtLowRes("rayTraceGI_Temp2"), computeWriteLayout },
 			ResourceData{ rtLowRes("rayTraceGI_Temp3"), computeWriteLayout },
 			ResourceData{ rtLowRes("rayTraceGI_Temp4"), computeWriteLayout },
-			ResourceData{ rtLowRes("rayTraceGI_Temp5"), computeWriteLayout },		// 空域滤波结果，上采样的输入
-			// 路径追踪拆成两路：Temp 0 ~ 4 是漫反射，5 ~ 9 是镜面（顺序相同，见 RTCoreRayTraceGIPass::Execute）
-			ResourceData{ rtLowRes("rayTraceGI_SpecTemp1"), computeWriteLayout },
-			ResourceData{ rtLowRes("rayTraceGI_SpecTemp2"), computeWriteLayout },
-			ResourceData{ rtLowRes("rayTraceGI_SpecTemp3"), computeWriteLayout },
-			ResourceData{ rtLowRes("rayTraceGI_SpecTemp4"), computeWriteLayout },
-			ResourceData{ rtLowRes("rayTraceGI_SpecTemp5"), computeWriteLayout },
-			ResourceData{ rtLowRes("rayTraceGI_SpecHitMotion"), computeWriteLayout }	// 镜面那一路命中点的运动（硬件光追，Temp 10）
+			ResourceData{ rtLowRes("rayTraceGI_Temp5"), computeWriteLayout }		// 空域滤波结果，上采样的输入
+			// RTGI 现在是纯漫反射光追GI，只有这一路（Temp 0 ~ 4），不再有镜面通道
 		)
 		.Output(ResourceData{ rayTraceGI_Output, computeWriteLayout })
 		.Persistent(
 			ResourceData{ rtLowRes("rayTraceGI_historyColorTexture"), computeReadLayout },
 			ResourceData{ rtLowRes("rayTraceGI_historyMomentTexture"), computeReadLayout },
-			ResourceData{ rtLowRes("rayTraceGI_specHistoryColorTexture"), computeReadLayout },
-			ResourceData{ rtLowRes("rayTraceGI_specHistoryMomentTexture"), computeReadLayout },
-			// 上一帧的 G-Buffer（Persistent 4 ~ 6）
+			// 上一帧的 G-Buffer（Persistent 2 ~ 4）
 			ResourceData{ gPositionHistory, computeReadLayout },
 			ResourceData{ gNormalHistory, computeReadLayout },
 			ResourceData{ gDepthStencilHistory, computeReadLayout }
@@ -1062,6 +1062,11 @@ void VKRenderer3D::InitSceneRenderGraph()
 		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, lightingShadowDepthNode, geometryNode, rayTraceGeneralNode)
 		.Before(opaqueFence)
 		.FrameLocal(ResourceData{ gDepthStencil, computeReadLayout });
+	if (gEntityId)
+	{
+		rayTraceGINode->Input(ResourceData{ *gEntityId, computeReadLayout });					// Input 7：当前帧表面物体 ID
+		rayTraceGINode->Persistent(ResourceData{ *gEntityIdHistory, computeReadLayout });		// Persistent 5：上一帧表面物体 ID
+	}
 
 	ssrNode->SetRenderPass(P.ssr)
 		.Input(
@@ -1110,22 +1115,15 @@ void VKRenderer3D::InitSceneRenderGraph()
 			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp2"), computeWriteLayout },
 			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp3"), computeWriteLayout },
 			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp4"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp5"), computeWriteLayout },		// 漫反射空域滤波结果
-			// 路径追踪拆成两路：Temp 0 ~ 4 是漫反射，5 ~ 9 是镜面（顺序相同，见 SSGIPass::Execute）
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_specTemp1"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_specTemp2"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_specTemp3"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_specTemp4"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_specTemp5"), computeWriteLayout }
+			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp5"), computeWriteLayout }		// 漫反射空域滤波结果
+			// SSGI 现在是纯漫反射屏幕空间GI，只有这一路（Temp 0 ~ 4），不再有镜面通道
 		)
 		.External(ExternalResourceData{ Ext_RenderTargetColorBuffer, computeReadLayout })
 		.Output(ResourceData{ ssgi_Output, computeWriteLayout })
 		.Persistent(
 			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_historyColorTexture"), computeReadLayout },
 			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_historyMomentTexture"), computeReadLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_specHistoryColorTexture"), computeReadLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_specHistoryMomentTexture"), computeReadLayout },
-			// 上一帧的 G-Buffer（Persistent 4 ~ 6）
+			// 上一帧的 G-Buffer（Persistent 2 ~ 4）
 			ResourceData{ gPositionHistory, computeReadLayout },
 			ResourceData{ gNormalHistory, computeReadLayout },
 			ResourceData{ gDepthStencilHistory, computeReadLayout }
@@ -1182,10 +1180,12 @@ void VKRenderer3D::InitSceneRenderGraph()
 		// 漫反射合成
 		indirectDiffuseCombinNode->SetRenderPass(P.indirectDiffuseCombin)
 			.InputOption(
-				ResourceData{ ddgi_Output, computeReadLayout }
+				ResourceData{ ddgi_Output, computeReadLayout },
+				ResourceData{ rayTraceGI_Output, computeReadLayout },	// RTGI 现在是纯漫反射光追GI，归到漫反射合成这一路
+				ResourceData{ ssgi_Output, computeReadLayout }		// SSGI 现在是纯漫反射屏幕空间GI，同样归到这一路
 			)
 			.Output(ResourceData{ indirectDiffuse_Output, computeWriteLayout })
-			.After(ddgiApplyNode)
+			.After(ddgiApplyNode, rayTraceGINode, ssgiNode)
 			.Before(opaqueFence);
 
 		// 镜面合成
@@ -1198,26 +1198,16 @@ void VKRenderer3D::InitSceneRenderGraph()
 			.After(rayTraceReflectNode, ssrNode)
 			.Before(opaqueFence);
 
-		// 路径追踪合成：漫反射 + 镜面两个波瓣都有的方案（RTGI + SSGI）
-		indirectPathTracingCombinNode->SetRenderPass(P.indirectPathTracingCombin)
-			.InputOption(
-				ResourceData{ rayTraceGI_Output, computeReadLayout },
-				ResourceData{ ssgi_Output, computeReadLayout }
-			)
-			.Output(ResourceData{ indirectPathTracing_Output, computeWriteLayout })
-			.After(rayTraceGINode, ssgiNode)
-			.Before(opaqueFence);
-
-		// 最终合成：场景颜色（直接光 + 自发光 + LightingPass 补的 IBL）+ 漫反射 + 镜面 + 路径追踪
+		// 最终合成：场景颜色（直接光 + 自发光 + LightingPass 补的 IBL）+ 漫反射 + 镜面
+		// 路径追踪这条合成路径已去掉：RTGI / SSGI 都已改为纯漫反射方案，不再有同时覆盖漫反射+镜面的技术
 		combinIndirectLightingNode->SetRenderPass(P.combinIndirectLighting)
 			.Input(
 				ResourceData{ indirectDiffuse_Output, computeReadLayout },
-				ResourceData{ indirectSpecular_Output, computeReadLayout },
-				ResourceData{ indirectPathTracing_Output, computeReadLayout }
+				ResourceData{ indirectSpecular_Output, computeReadLayout }
 			)
 			.External(ExternalResourceData{ Ext_RenderTargetColorBuffer, transferReadLayout })
 			.Temp(ResourceData{ resbuilder.CreateTexture(sceneColorBuffer, "combinIndirectLightingPass_temp1"), transferWriteLayout })
-			.After(indirectDiffuseCombinNode, indirectSpecularCombinNode, indirectPathTracingCombinNode)
+			.After(indirectDiffuseCombinNode, indirectSpecularCombinNode)
 			.Before(opaqueFence);
 	}
 
@@ -1294,6 +1284,11 @@ void VKRenderer3D::InitSceneRenderGraph()
 		)
 		.After(opaqueFence, volumeLutNode)
 		.FrameLocal(ResourceData{ gDepthStencil, transferReadLayout });
+	if (gEntityId)
+	{
+		gBufferHistoryCopyNode->Input(ResourceData{ *gEntityId, transferReadLayout });				// Input 2
+		gBufferHistoryCopyNode->Persistent(ResourceData{ *gEntityIdHistory, transferWriteLayout });	// Persistent 3
+	}
 
 	transparentNode->SetRenderPass(P.transparent)
 		.Input(ResourceData{ atlasShadowMap, graphicsReadLayout })

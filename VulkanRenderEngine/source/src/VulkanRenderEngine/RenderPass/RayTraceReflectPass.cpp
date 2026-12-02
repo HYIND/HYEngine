@@ -58,7 +58,8 @@ RayTraceReflectPass::RayTraceReflectPass(const std::string& rayTraceComputerShad
 			.AddUnifromTexture(17)
 			.AddUnifromTexture(18)
 			.AddUnifromBuffer(19)		// 反射光线上的高度雾（ReflectionFog.comp，和主画面同一份参数）
-			.AddStorageImage(24);		// 第一次反弹命中点运动
+			.AddStorageImage(24)		// 第一次反弹命中点运动
+			.AddStorageImage(25);		// 第一次反弹命中物体 ID（可选，供 TemporalAccumulate 做虚像历史判定）
 
 		if (config.Validate())
 			_rayTraceShader.Create(config);
@@ -309,7 +310,9 @@ bool RayTraceReflectPass::DrawTemporalAccumulate(const std::shared_ptr<VKWrapper
 		.varianceClipGamma = state.option.rayTraceReflectParams.varianceClipGamma,
 		.debugMode = state.option.denoiseDebug.ModeFor(Scene3DRenderOption::DenoiseDebugTarget::RayTraceReflect),
 		// 镜面信号：光追端把第一次反弹的命中距离写在 alpha 里，时域累积额外做虚像重投影（反射内容移动时不糊）
-		.signalType = static_cast<uint32_t>(TemporalAccumulate::SignalType::Specular)
+		.signalType = static_cast<uint32_t>(TemporalAccumulate::SignalType::Specular),
+		// 排除"没打中几何体、只打到天空"的哨兵值（见 RayTraceReflect.comp 的 hitDistance = ... : max(tMax, 1e-3)）
+		.hitDistanceSentinel = std::max(0.f, state.option.rayTraceReflectParams.tMax)
 	};
 
 	_temporalAccumulate.Execute(

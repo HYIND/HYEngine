@@ -1,5 +1,6 @@
 ﻿#include "Project/AssetObject.h"
 #include "Project/AssetStroage.h"
+#include "SceneCodec/ParticleEmitterParamsCodec.h"
 
 AssetType AssetObject::GetType() const {
 	return _type;
@@ -387,3 +388,40 @@ AnimationClipAsset::AnimationClipAsset() { _type = AssetType::AnimationClip; }
 AnimationClipAsset::~AnimationClipAsset() { _animationClip.reset(); }
 
 std::shared_ptr<AnimationClip> AnimationClipAsset::AsAnimationClip() { return _animationClip; }
+
+ParticleEmitterAsset::ParticleEmitterAsset() { _type = AssetType::ParticleEmitter; }
+
+EmitterParams ParticleEmitterAsset::GetEmitterParams() const
+{
+	EmitterParams copy;
+	{
+		std::lock_guard lock(_mutex);
+		copy.CopyFrom(_params);
+	}
+
+	// 磁盘/编码里的渲染器槛位只存 materialGuid/modelGuid 字符串；真正的 material/model 指针在这里
+	// 按需解析——和 StaticModelAsset::AsStaticModel() 用 _storage 解析网格/材质依赖是同一个套路，
+	// 不在 Load 时一次性解析完存死，保证资产库里的内容更新后，下次取用能拿到最新版本。
+	if (auto storage = _storage.lock())
+	{
+		auto resolveModel = [&storage](const AssetGUID& guid) -> std::shared_ptr<StaticModel>
+			{
+				auto asset = storage->LoadAsset(guid);
+				return asset ? asset->AsStaticModel() : nullptr;
+			};
+		auto resolveMaterial = [&storage](const AssetGUID& guid) -> std::shared_ptr<Material>
+			{
+				auto asset = storage->LoadAsset(guid);
+				return asset ? asset->AsMaterial() : nullptr;
+			};
+		NParticleEmitterParamsCodec::ResolveRendererAssets(copy, resolveModel, resolveMaterial);
+	}
+
+	return copy;
+}
+
+void ParticleEmitterAsset::SetEmitterParams(const EmitterParams& params)
+{
+	std::lock_guard lock(_mutex);
+	_params.CopyFrom(params);
+}

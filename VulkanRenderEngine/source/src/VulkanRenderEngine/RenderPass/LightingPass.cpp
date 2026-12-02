@@ -64,8 +64,7 @@ void LightingPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph
 
 	// IBL 按漫反射 / 镜面两个维度分别补：哪个维度已经有间接光 Pass 负责，这里就不加（分工见 IndirectLightingPolicy.h）
 	//   SSR / RTR 开启   → 不补镜面
-	//   DDGI 开启        → 不补漫反射（体积没覆盖到的部分由 DDGIApply 回退到 IBL 漫反射）
-	//   SSGI / RTGI 开启 → 路径追踪同时含漫反射与镜面，两项都不补
+	//   DDGI / RTGI / SSGI 开启 → 不补漫反射（三者现在都是纯漫反射方案；没覆盖到的部分回退到 IBL 漫反射）
 	const IndirectLightingPolicy policy = GetIndirectLightingPolicy(state);
 	const IBLResources ibl = SelectIBLResources(state);
 	const bool iblReady = (policy.lightingIBLDiffuse || policy.lightingIBLSpecular) && ibl.IBLReady();

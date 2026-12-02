@@ -184,6 +184,7 @@ bool RayTraceGeneralPass::SetupGeneralBuffer(RenderState& state)
 		comp_MeshMatData meshmatdata;
 
 		meshmatdata.mesh.model = item.transform;
+		meshmatdata.mesh.entityId = item.entityId;
 		meshmatdata.mesh.invModel = glm::inverse(item.transform);
 		meshmatdata.mesh.prevModel = item.prevTransform;
 		glm::mat4 mat = transpose(meshmatdata.mesh.invModel);

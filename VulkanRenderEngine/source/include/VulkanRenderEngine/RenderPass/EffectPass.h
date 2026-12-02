@@ -3,15 +3,57 @@
 #include <vector>
 #include <memory>
 #include <unordered_map>
+#include <functional>
 
 #include "glm/glm.hpp"
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
+#include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/Base/DynamicBlock.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include "VulkanRenderEngine/Base/StaticModel.h"
 #include "VulkanRenderEngine/General/RenderState.h"
 #include "./RenderPassBase.h"
 
+namespace VKWrapper { class VKCommandBuffer; }
+class HDRIEnvironment;
+class BloomPass;
+class GlobalPostProcessPass;
+class VertexBufferBlock;
+class IndexBufferBlock;
+
+// 预览专用的最小摄像机输入：等价于 RenderStateBuilder::SetCamera 的那几项，但预览窗口不需要整个 RenderState。
+// 由调用方（编辑器）按简单的 orbit 摄像机算好这些向量/矩阵传进来。
+struct ParticlePreviewCamera
+{
+	glm::mat4 projection = glm::mat4(1.0f);
+	glm::mat4 view = glm::mat4(1.0f);
+	glm::vec3 position = glm::vec3(0.0f);
+	glm::vec3 direction = glm::vec3(0.0f, 0.0f, -1.0f);
+	glm::vec3 directionUp = glm::vec3(0.0f, 1.0f, 0.0f);
+	glm::vec3 directionRight = glm::vec3(1.0f, 0.0f, 0.0f);
+	float nearPlane = 0.1f;
+	float farPlane = 100.0f;
+	float fov = 45.0f;
+};
+
+// 预览的 HDRI 背景（可选）：background 为空＝不画天空盒，背景保持纯黑（默认）。
+// 和材质预览的"环境"概念一致：yaw 是背景绕 Y 轴转的角度，intensity 是背景强度（光照强度的类比）。
+struct ParticlePreviewEnvironment
+{
+	std::shared_ptr<const HDRIEnvironment> background;
+	float yaw = 0.0f;
+	float intensity = 1.0f;
+};
+
+// 预览的后处理：Bloom + 曝光 + 色调映射（ACES），和正式游戏用的是同一套 BloomPass / GlobalPostProcessPass，
+// 只是额外需要的"亮部提取"换成了适配单张缓冲的小 compute shader（见 EnsurePreviewPostProcessReady）。
+struct ParticlePreviewPostProcess
+{
+	bool bloomOn = true;
+	float bloomThreshold = 1.0f;
+	float bloomIntensity = 0.6f;
+	float exposure = 1.0f;
+};
 
 class EffectPass : public RenderPassBase
 {
@@ -25,11 +67,22 @@ public:
 		const std::string& oitCompositeVertexShaderPath = "shader/effect/particle_oit_composite.vs",
 		const std::string& oitCompositeFragmentShaderPath = "shader/effect/particle_oit_composite.fs"
 	);
-	virtual ~EffectPass() = default;
+	virtual ~EffectPass();
 
 	virtual bool ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state) override;
 	virtual void FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state) override;
 	virtual void Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state) override;
+
+	// ---------------- 预览专用：不进 RenderGraph ----------------
+	// 给一份 ParticleFrameData（和 ParticleSystem::GetFrameData() 拿到的完全一样）+ 一个简单摄像机 + 输出目标，
+	// 同步画一帧，和 MaterialPreviewPass::Render 的契约一样：output 是调用方建好的 RGBA8 可采样贴图
+	// （ImGui 直接画它）。内部自己建 HDR 中间目标来画，画完经过 Bloom + GlobalPostProcessPass（ACES 色调映射 +
+	// 曝光，可选叠加 HDRI 背景）写进 output，不再是简单的线性 blit。
+	// 混合方式（Additive/OIT）和 Custom 网格几何解析都调用 DrawInstances / GetModelGeometry 复用
+	// 正式渲染路径的那一份，不是另写一套简化逻辑——预览效果和游戏内严格一致。
+	// 只在编辑器主线程同步调用；内部会创建/提交命令缓冲并立即等待完成。
+	bool RenderPreview(const ParticleFrameData& frameData, const ParticlePreviewCamera& camera, const std::shared_ptr<Texture2D>& output,
+		const ParticlePreviewEnvironment& environment = {}, const ParticlePreviewPostProcess& postProcess = {});
 
 private:
 	struct DrawGroup
@@ -56,6 +109,35 @@ private:
 	std::shared_ptr<StaticModel> _sphereModel;
 	std::shared_ptr<StaticModel> _cubeModel;
 	bool _unitMeshRegistered = false;
+
+	// 预览专用的实例缓冲，和正式渲染的 _instanceBuffer 是两个独立对象（预览每次画的粒子数据来自
+	// 编辑器自己模拟的 World，不是这一帧场景里真正的 ParticleSystem，不能共用同一块显存）
+	std::shared_ptr<StorageBlock> _previewInstanceBuffer;
+
+	void EnsureUnitMeshesRegistered();
+
+	// 真正画粒子的那一段：Additive 两段（直接画）+ AlphaBlend 的 OIT 三段（accum/reveal 累积 →
+	// 合成叠到颜色上）。Execute() 和 RenderPreview() 共用这一份，不分别维护两套混合逻辑。
+	// colorView/depthView 是最终叠加粒子的目标；clearColorTarget/clearDepthTarget 控制这两个附件
+	// 这次调用是否先清空——正式渲染里它们已经被更早的 Pass 填过内容，所以 Execute() 传 false（Load）；
+	// 预览窗口是独立的一帧，没有更早的 Pass，RenderPreview() 传 true（Clear）。
+	// accumTexture/revealTexture 仅在存在 AlphaBlend 批次时才需要，调用方按 drawGroups 是否含
+	// AlphaBlend 决定要不要建它们；drawGroups 不含 AlphaBlend 时传 nullptr 即可。
+	// drawBackground：主颜色子通道刚 beginRendering 之后、画粒子之前的一个可选回调，用来画 HDRI 天空盒
+	// 背景（预览专用）；Execute() 不传（空回调＝和以前完全一样，不影响正式渲染）。
+	void DrawInstances(
+		const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
+		const std::vector<DrawGroup>& drawGroups,
+		const std::shared_ptr<StorageBlock>& instanceBuffer,
+		const std::shared_ptr<UniformBlock>& cameraCurUBO,
+		const std::shared_ptr<UniformBlock>& cameraPrevUBO,
+		vk::ImageView colorView, vk::ImageView depthView,
+		uint32_t width, uint32_t height,
+		const std::shared_ptr<Texture2D>& accumTexture,
+		const std::shared_ptr<Texture2D>& revealTexture,
+		bool clearColorTarget,
+		bool clearDepthTarget,
+		const std::function<void(const std::shared_ptr<VKWrapper::VKCommandBuffer>&)>& drawBackground = {});
 
 	struct ModelSubMeshGeometry
 	{
@@ -98,4 +180,33 @@ private:
 	float _cubeRadius = 0.8661f;
 
 	std::vector<std::shared_ptr<StaticModel>> _frameModels;
+
+	// ---------------- 预览专用：HDRI 天空盒 ----------------
+	struct PreviewMeshBuffers
+	{
+		std::shared_ptr<VertexBufferBlock> vertices;
+		std::shared_ptr<IndexBufferBlock> indices;
+		uint32_t indexCount = 0;
+	};
+	GraphicsPipeline _previewSkyShader;
+	PreviewMeshBuffers _previewSkyTriangle;
+	bool _previewSkyReady = false;
+	void EnsurePreviewSkyReady();
+
+	// ---------------- 预览专用：Bloom + 色调映射 ----------------
+	ComputePipeline _previewBloomExtractShader;
+	std::unique_ptr<BloomPass> _previewBloomPass;
+	std::unique_ptr<GlobalPostProcessPass> _previewPostProcessPass;
+	bool _previewPostProcessPipelinesReady = false;
+
+	std::shared_ptr<Texture2D> _previewBrightBuffer;
+	std::vector<std::shared_ptr<Texture2D>> _previewBloomMipBuffers;
+	uint32_t _previewBloomWidth = 0;
+	uint32_t _previewBloomHeight = 0;
+
+	std::shared_ptr<Texture2D> _previewNeutralLocalExposureMap;	// 1x1，R 通道 0（exp2(0)=1，等于不做局部曝光调整）
+
+	void EnsurePreviewPostProcessPipelinesReady();
+	// 按输出分辨率（重新）建亮部缓冲 + bloom mip 链；分辨率不变就跳过
+	void EnsurePreviewBloomTargets(uint32_t width, uint32_t height);
 };

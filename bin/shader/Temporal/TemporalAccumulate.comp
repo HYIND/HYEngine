@@ -69,6 +69,16 @@ layout (binding = 0) uniform Params
     float specularMinAccumulate;   // 镜面信号：最光滑的表面最多累积几帧（随粗糙度过渡到 maxAccumulateCount）
     float specularParallaxScale;   // 镜面信号：按视差缩短历史的灵敏度倒数，<= 0 关闭（见混合部分）
     uint hitMotionValid;           // 镜面信号：1 = hitMotionTexture 有效（命中点运动，只有硬件光追提供）
+    // 物体 ID（可选，通用模块不强制要求）：以下两项由 C++ 侧内部填写
+    uint entityIdValid;            // 1 = currentEntityIdMap / prevEntityIdMap 都给了（表面重投影的物体身份判定）
+    uint hitEntityIdValid;         // 1 = hitEntityIdMap / prevHitEntityIdMap 都给了（镜面虚像历史的物体身份判定）
+    // 物体 ID 不匹配时的历史点权重（软判定）：1.0 = 不管身份匹配与否都照收，0.0 = 不匹配就完全拒绝（旧的硬判定）
+    float entityMismatchWeight;
+    // 命中距离的"没打中几何体"哨兵值（配合上游 tMax）：>= 它的命中距离视为"打到了天空"，
+    // 求邻域中位数时排除；<= 0 关闭（不排除）
+    float hitDistanceSentinel;
+    // 世界距离不匹配时的历史点权重（软判定）：1.0 = 不管越界与否都照收，0.0 = 越界就完全拒绝（旧的硬判定）
+    float positionMismatchWeight;
 };
 
 layout (binding = 1, rgba16f) uniform image2D outputImage;
@@ -92,6 +102,12 @@ layout (binding = 15) uniform sampler2D fastHistoryTexture;
 layout (binding = 16, rgba16f) uniform image2D fastOutputImage;
 // 镜面信号：第一次反弹命中点的世界空间运动（上一帧位置 - 本帧位置），w = 1 有效（与 rawTexture 同尺寸）
 layout (binding = 17) uniform sampler2D hitMotionTexture;
+
+// 物体 ID（可选）：R32_UINT，0 = 没有物体。entityIdValid/hitEntityIdValid 为 0 时不读，绑的是占位贴图
+layout (binding = 18) uniform usampler2D currentEntityIdMap;      // 当前帧表面物体 ID（全分辨率 G-Buffer，按 UV 采样）
+layout (binding = 19) uniform usampler2D prevEntityIdMap;         // 上一帧表面物体 ID（同上，按 UV 采样）
+layout (binding = 20) uniform usampler2D hitEntityIdMap;          // 本帧命中物体 ID（镜面信号，输出分辨率）
+layout (binding = 21) uniform usampler2D prevHitEntityIdMap;      // 上一帧命中物体 ID（镜面信号，同上）
 
 const uint kDebugHistoryLength = 1u;
 const uint kDebugRejectReason = 2u;
@@ -179,7 +195,10 @@ float GetHitDistance(ivec2 coord, ivec2 size)
         for (int x = -1; x <= 1; ++x)
         {
             float h = texelFetch(rawTexture, clamp(coord + ivec2(x, y), ivec2(0), size - 1), 0).a;
-            if (h > 0.0)
+            // 排除"没打中几何体、只打到天空"的哨兵值：否则真实距离和哨兵值（差几个数量级）混进同一批样本求中位数，
+            // 物体/天空交界处会在两者之间剧烈跳变（这是边缘闪烁比物体内部更严重的根因）
+            bool isSentinel = hitDistanceSentinel > 0.0 && h >= hitDistanceSentinel * 0.999;
+            if (h > 0.0 && !isSentinel)
             {
                 // 插入排序
                 int k = count;
@@ -249,7 +268,8 @@ HistorySample EmptyHistory(vec3 reason)
 HistorySample ReprojectHistory(vec2 historyUV, bool checkPosition, float hitCheck,
     vec3 currentWorldPos, vec3 currentNormal, vec3 n,
     float planeTolerance, float positionTolerance,
-    float hitDistance, float hitTolerance)
+    float hitDistance, float hitTolerance,
+    bool checkEntity, uint currentEntityId, usampler2D prevEntityTex)   // 物体 ID 判定（可选）：checkEntity 为 false 时不比较
 {
     // 边界检查（上一帧没有这个位置）
     if (any(lessThanEqual(historyUV, vec2(0.0))) || any(greaterThanEqual(historyUV, vec2(1.0))))
@@ -296,14 +316,34 @@ HistorySample ReprojectHistory(vec2 historyUV, bool checkPosition, float hitChec
         vec3 d = currentWorldPos - tapPos;
         bool normalValid = dot(currentNormal, tapNormal) > normalThreshold;
         bool depthValid = abs(dot(n, d)) < planeTolerance;
-        // 世界距离：兜住同一平面上但重投影错位太远的情况（运动矢量误差）
-        bool positionValid = !checkPosition || dot(d, d) < positionTolerance * positionTolerance;
-        if (!normalValid || !depthValid || !positionValid)
+        if (!normalValid || !depthValid)
         {
             s.reason += (!normalValid ? vec3(1.0, 0.0, 0.0)         // 红 = 法线
-                      : !depthValid  ? vec3(0.0, 1.0, 0.0)          // 绿 = 平面距离
-                      :                vec3(0.0, 0.0, 1.0)) * w;    // 蓝 = 世界距离
+                      :                vec3(0.0, 1.0, 0.0)) * w;    // 绿 = 平面距离
             continue;
+        }
+
+        // 世界距离：兜住同一平面上但重投影错位太远的情况（运动矢量误差）。软判定，不是直接拒绝——
+        // 这项检测只测切向滑动（法线/平面距离测的是垂直方向，测不出切向滑动），对运动矢量的亚像素误差很敏感，
+        // 哪怕镜头完全静止也会逐帧概率性越界；硬拒绝会把 trackHit 从稳定的历史平均值硬切成当帧噪声值，
+        // 在镜面场景（virtualAmount 高）里直接表现为持续闪烁。越界比例从 1 到 2 之间平滑降到
+        // positionMismatchWeight 这个下限，而不是硬阈值一步到位
+        float positionRatio = checkPosition ? sqrt(dot(d, d)) / max(positionTolerance, 1e-5) : 0.0;
+        float positionWeight = checkPosition ? mix(1.0, clamp(positionMismatchWeight, 0.0, 1.0), smoothstep(1.0, 2.0, positionRatio)) : 1.0;
+        s.reason += vec3(0.0, 0.0, 1.0) * w * (1.0 - positionWeight);    // 蓝 = 世界距离（降权比例）
+        w *= positionWeight;
+        if (w <= 0.0)
+            continue;
+
+        // 物体 ID：软判定，不直接拒绝——不匹配时按 entityMismatchWeight 降权，而不是整个 tap 清零。
+        // 命中物体 ID 本身逐帧有噪声（最后一个命中样本覆盖写），硬判定会把这个噪声直接放大成逐帧闪烁
+        if (checkEntity)
+        {
+            float entityWeight = (texture(prevEntityTex, tapUV).r == currentEntityId) ? 1.0 : clamp(entityMismatchWeight, 0.0, 1.0);
+            s.reason += vec3(1.0, 0.5, 0.0) * w * (1.0 - entityWeight);    // 橙 = 物体 ID 不同（降权比例）
+            w *= entityWeight;
+            if (w <= 0.0)
+                continue;
         }
 
         if (tapColor.a > 0.0)
@@ -414,8 +454,10 @@ void main()
     // ---------------- 重投影：表面（运动矢量） ----------------
     // 镜面信号在表面重投影上也比命中距离：反射内容变了（镜头不动、反射里的物体在动时，表面和虚像取的是同一个历史点），
     // 表面历史一样是错的。当前帧邻域里没有镜面样本时无从判断，不比
+    uint currentEntityId = entityIdValid != 0u ? texture(currentEntityIdMap, currentUV).r : 0u;
     HistorySample surfaceHistory = ReprojectHistory(historyUV, true, hitCheck,
-        currentWorldPos, currentNormal, n, planeTolerance, positionTolerance, hitDistance, hitTolerance);
+        currentWorldPos, currentNormal, n, planeTolerance, positionTolerance, hitDistance, hitTolerance,
+        entityIdValid != 0u, currentEntityId, prevEntityIdMap);
 
     // ---------------- 重投影：虚像（只有镜面信号） ----------------
     // 虚像位置用的命中距离：优先取表面历史上累积的命中距离（时域稳定，不受命中距离判定影响）。单帧的命中距离噪声很大，
@@ -454,8 +496,10 @@ void main()
                 vec2 virtualHistoryUV = historyUV + delta;
                 virtualMotion = currentUV - virtualHistoryUV;
                 // 命中距离判定和「当前帧」的命中距离比；当前帧邻域里没有镜面样本时无从判断，不比
+                uint currentHitEntityId = hitEntityIdValid != 0u ? texelFetch(hitEntityIdMap, coord, 0).r : 0u;
                 virtualHistory = ReprojectHistory(virtualHistoryUV, false, hitCheck,
-                    currentWorldPos, currentNormal, n, planeTolerance, positionTolerance, hitDistance, hitTolerance);
+                    currentWorldPos, currentNormal, n, planeTolerance, positionTolerance, hitDistance, hitTolerance,
+                    hitEntityIdValid != 0u, currentHitEntityId, prevHitEntityIdMap);
             }
         }
         else if (virtualAmount > 0.0)
@@ -532,8 +576,10 @@ void main()
     vec4 finalColor = mix(currentColor, historyColor, historyBlendFactor);
     // 命中距离累积得快一些（最多保留 80% 历史），反射内容变化后命中距离检测能尽快对上；
     // 这一帧没有命中距离（邻域里都没有镜面样本）时沿用历史，不往 0 衰减
+    // 上限从 0.8 调到 0.95：GetHitDistance 已经排除了"没打中几何体"的哨兵值，物体内部残留的单样本采样噪声
+    // 可以像 RGB/矩通道一样更充分地收敛；代价是反射内容真的变化时，命中距离跟上变化的速度会稍慢
     if (specularSignal)
-        finalColor.a = hitDistance > 0.0 ? mix(hitDistance, historyColor.a, min(historyBlendFactor, 0.8)) : historyColor.a;
+        finalColor.a = hitDistance > 0.0 ? mix(hitDistance, historyColor.a, min(historyBlendFactor, 0.95)) : historyColor.a;
     float finalM1 = mix(currentM1, historyM1, historyBlendFactor);
     float finalM2 = mix(currentM2, historyM2, historyBlendFactor);
 

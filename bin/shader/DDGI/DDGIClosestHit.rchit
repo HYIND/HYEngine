@@ -24,6 +24,7 @@ struct InstanceInfo {
     uint skinned;
     uint skinnedVertexOffset;
     mat4 prevModel;             // 与 ClosestHit.rchit 一致（DDGI 不用）
+    uint entityId;              // 与 ClosestHit.rchit 一致（DDGI 不用，只是占位保持布局对齐）
 };
 
 struct HitPayLoad {
@@ -37,6 +38,7 @@ struct HitPayLoad {
     bool isHit;
     vec3 prevPosition;      // 命中点上一帧的世界位置（物体运动；反射的时域累积用）。没有运动信息时等于 position
     float coneLodBase;      // Ray Cone：0.5·log2(UV 面积 / 世界面积) - log2|n_geo · d|（同 ClosestHit.rchit）
+    uint entityId;           // 与 ClosestHit.rchit 一致（DDGI 不用，只是占位保持布局对齐）
 };
 
 layout(location = 0) rayPayloadInEXT HitPayLoad payload;

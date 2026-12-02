@@ -125,6 +125,22 @@ private:
 	std::map<TextureType, AssetGUID> _dependencyTexture;
 };
 
+// 粒子发射器：纯虚拟资产，没有物理源文件，不需要强类型字段——EmitterParams 的编解码已经在
+// NParticleEmitterParamsCodec 里实现（借用组件编解码器），这里只是原样存一份 JSON，和
+// SceneAssetDescription 是同一个套路。
+class ParticleEmitterAssetDescription : public AssetDescription
+{
+public:
+	virtual bool LoadFromFile(const std::string& filePath) override;
+	virtual bool SaveToFile(const std::string& filePath) override;
+
+	nlohmann::json GetJsonData() const;
+	void SetJsonData(const nlohmann::json&);
+
+private:
+	nlohmann::json _json = nlohmann::json::object();
+};
+
 class StaticModelAssetDescription : public AssetDescription
 {
 public:

@@ -61,10 +61,7 @@ RTCoreRayTraceGIPass::RTCoreRayTraceGIPass(
 			.AddUnifromTexture(12)
 			.AddUnifromTexture(13)
 			.AddUnifromTexture(14)
-			.AddUnifromTexture(15)
-			.AddStorageImage(16)		// 镜面那一路的追踪结果（alpha = 第一次反弹的命中距离）
-			.AddStorageImage(17)		// 镜面那一路第一次反弹命中点的运动
-			.AddUnifromBuffer(18);		// 反射部分高度雾（ReflectionFog.comp，和主画面同一份参数）
+			.AddUnifromTexture(15);
 
 		if (config.Validate())
 			_rayTraceShader.Create(config);
@@ -97,14 +94,16 @@ void RTCoreRayTraceGIPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Ren
 	data.atlasShadowMap = ctx.GetInput(4);
 	data.ssaoMap = ctx.GetInput(5);
 	data.gMotionVector = ctx.GetInput(6);
-	data.gPrevPosition = ctx.GetPersitent(4);
-	data.gPrevNormal = ctx.GetPersitent(5);
-	data.gPrevDepthStencil = ctx.GetPersitent(6);
+	data.gPrevPosition = ctx.GetPersitent(2);
+	data.gPrevNormal = ctx.GetPersitent(3);
+	data.gPrevDepthStencil = ctx.GetPersitent(4);
+	data.entityId = ctx.GetInput(7);			// 可选：没开编辑器实体 ID 功能时为空
+	data.prevEntityId = ctx.GetPersitent(5);	// 与 entityId 配对
 
 	data.gDepthStencil = ctx.GetFrameLocal(0);
 
-	// Temp 0 ~ 4：漫反射（追踪 / 时域颜色 / 时域矩 / 空域乒乓 / 空域结果），5 ~ 9：镜面，顺序相同
-	// Persistent 0 ~ 1：漫反射历史（颜色 / 矩），2 ~ 3：镜面历史，4 ~ 6：上一帧 G-Buffer
+	// Temp 0 ~ 4：纯漫反射GI（追踪 / 时域颜色 / 时域矩 / 空域乒乓 / 空域结果）；镜面反射交给RTR，这里不再有specular通道
+	// Persistent 0 ~ 1：漫反射历史（颜色 / 矩），2 ~ 4：上一帧 G-Buffer
 	auto bindSignal = [&](IndirectSignalDenoiser::Textures& tex, uint32_t tempBase, uint32_t persistentBase) {
 		tex.origin = ctx.GetTemp(tempBase + 0);
 		tex.temporalColor = ctx.GetTemp(tempBase + 1);
@@ -115,8 +114,6 @@ void RTCoreRayTraceGIPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Ren
 		tex.historyMoment = ctx.GetPersitent(persistentBase + 1);
 	};
 	bindSignal(data.diffuse, 0, 0);
-	bindSignal(data.specular, 5, 2);
-	data.specular.hitMotion = ctx.GetTemp(10);		// 镜面那一路命中点的运动（硬件光追才有）
 
 	data.outPutTexture = ctx.GetOutput(0);
 
@@ -163,9 +160,8 @@ void RTCoreRayTraceGIPass::SetGeneralBuffer(std::shared_ptr<RTCoreRayTraceGenera
 bool RTCoreRayTraceGIPass::DrawRayTraceGI(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, FrameRenderData& data, RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
 	auto& target = data.diffuse.origin;
-	auto& specularTarget = data.specular.origin;
 
-	if (!target || target->IsEmpty() || !specularTarget || specularTarget->IsEmpty())
+	if (!target || target->IsEmpty())
 		return false;
 
 	auto size = target->GetSize();
@@ -179,16 +175,7 @@ bool RTCoreRayTraceGIPass::DrawRayTraceGI(const std::shared_ptr<VKWrapper::VKCom
 		.setBaseMipLevel(0)
 		.setLevelCount(1);
 	cmd->clearColorImage(target->GetImage(), vk::ImageLayout::eGeneral, clearColor, range);
-	specularTarget->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
-	cmd->clearColorImage(specularTarget->GetImage(), vk::ImageLayout::eGeneral, clearColor, range);
 	target->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
-	specularTarget->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
-	auto& hitMotion = data.specular.hitMotion;
-	if (!hitMotion || hitMotion->IsEmpty())
-		return false;
-	hitMotion->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
-	cmd->clearColorImage(hitMotion->GetImage(), vk::ImageLayout::eGeneral, clearColor, range);
-	hitMotion->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
 
 	auto& binding = registry.Get<RayTracingBindingRecord>("binding");
 
@@ -236,10 +223,7 @@ bool RTCoreRayTraceGIPass::DrawRayTraceGI(const std::shared_ptr<VKWrapper::VKCom
 	binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);
 	binding.SetBindlessMaterialTexture(IndirectDrawManager::Instance()->GetMaterialSSBO(), BindlessTextureManager::Instance());
 	binding.SetUniformBlock(paramsUBO, 6);
-	binding.SetUniformBlock(CreateReflectionFogUniformBlock(cmd, state, state.option.rayTraceGIParams.fogVolumeMode), 18);
 	binding.SetStorageImage(target, vk::ImageAspectFlagBits::eColor, 7);
-	binding.SetStorageImage(specularTarget, vk::ImageAspectFlagBits::eColor, 16);
-	binding.SetStorageImage(hitMotion, vk::ImageAspectFlagBits::eColor, 17);
 	binding.SetUniformTexture(data.gPosition, vk::ImageAspectFlagBits::eColor, 8);
 	binding.SetUniformTexture(data.gNormal, vk::ImageAspectFlagBits::eColor, 9);
 	binding.SetUniformTexture(data.gAlbedoOpacity, vk::ImageAspectFlagBits::eColor, 10);
@@ -272,7 +256,9 @@ bool RTCoreRayTraceGIPass::DrawDenoise(const std::shared_ptr<VKWrapper::VKComman
 		.prevPosition = data.gPrevPosition,
 		.prevNormal = data.gPrevNormal,
 		.prevDepth = data.gPrevDepthStencil,
-		.metallicRoughness = data.gMetallicRoughness
+		.metallicRoughness = data.gMetallicRoughness,
+		.entityId = data.entityId,
+		.prevEntityId = data.prevEntityId
 	};
 
 	TemporalAccumulate::Params diffuseParams{
@@ -282,14 +268,9 @@ bool RTCoreRayTraceGIPass::DrawDenoise(const std::shared_ptr<VKWrapper::VKComman
 		.normalThreshold = giParams.normalThreshold,
 		.motionWeightScale = giParams.motionWeightScale,
 		.varianceClipGamma = giParams.varianceClipGamma,
-		// 降噪调试看漫反射那一路（GI 的主体）
+		// 降噪调试看漫反射那一路（GI 的主体，现在也是唯一一路）
 		.debugMode = state.option.denoiseDebug.ModeFor(Scene3DRenderOption::DenoiseDebugTarget::RayTraceGI)
 	};
-
-	// 镜面那一路：alpha 是第一次反弹的命中距离，时域累积额外做虚像重投影
-	TemporalAccumulate::Params specularParams = diffuseParams;
-	specularParams.debugMode = 0;
-	specularParams.signalType = static_cast<uint32_t>(TemporalAccumulate::SignalType::Specular);
 
 	AtrousBilateralFilter::Params filterParams{
 		.normalFactor = giParams.normalFactor,
@@ -297,21 +278,15 @@ bool RTCoreRayTraceGIPass::DrawDenoise(const std::shared_ptr<VKWrapper::VKComman
 		.luminanceFactor = giParams.luminanceFactor
 	};
 
-	if (!_diffuseDenoiser.Execute(cmd, gbuffer, data.diffuse, diffuseParams, filterParams, giParams.filterCount, state.camera.curUBO, state.camera.prevUBO))
-		return false;
-	// 镜面那一路：按粗糙度 / 命中距离限制空域滤波半径（光滑表面的反射不被抹糊）
-	AtrousBilateralFilter::Params specularFilterParams = filterParams;
-	specularFilterParams.specularMode = 1;
-	return _specularDenoiser.Execute(cmd, gbuffer, data.specular, specularParams, specularFilterParams, giParams.filterCount, state.camera.curUBO, state.camera.prevUBO);
+	return _diffuseDenoiser.Execute(cmd, gbuffer, data.diffuse, diffuseParams, filterParams, giParams.filterCount, state.camera.curUBO, state.camera.prevUBO);
 }
 
 bool RTCoreRayTraceGIPass::DrawUpsample(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, FrameRenderData& data, RenderState& state)
 {
-	// 低分辨率降噪结果（漫反射 + 镜面两路）→ 全分辨率输出：联合双边上采样（按平面距离 / 法线拒绝跨边缘的点），两路用同一套权重。
-	// 光追端已分别除以漫反射率 / 镜面反射率（RayTraceGI.rgen），这里各自乘回再相加
+	// 低分辨率降噪结果（纯漫反射GI）→ 全分辨率输出：联合双边上采样（按平面距离 / 法线拒绝跨边缘的点）。
+	// 光追端已除以漫反射率（RayTraceGI.rgen），这里上采样后乘回（Remodulation::Diffuse）
 	const auto& diffuse = data.diffuse.output;
-	const auto& specular = data.specular.output;
-	if (!diffuse || diffuse->IsEmpty() || !specular || specular->IsEmpty() || !data.outPutTexture || data.outPutTexture->IsEmpty())
+	if (!diffuse || diffuse->IsEmpty() || !data.outPutTexture || data.outPutTexture->IsEmpty())
 		return false;
 
 	// 降噪调试：上采样漫反射那一路的调试热力图代替降噪结果（不重新调制），最终合成时替换场景颜色显示
@@ -327,10 +302,9 @@ bool RTCoreRayTraceGIPass::DrawUpsample(const std::shared_ptr<VKWrapper::VKComma
 		data.gAlbedoOpacity,
 		data.gMetallicRoughness,
 		data.outPutTexture,
-		debugView ? IndirectUpsample::Remodulation::None : IndirectUpsample::Remodulation::DiffuseSpecular,
+		debugView ? IndirectUpsample::Remodulation::None : IndirectUpsample::Remodulation::Diffuse,
 		state.camera.curUBO,
-		state.camera.prevUBO,
-		specular
+		state.camera.prevUBO
 	);
 
 	cmd->SubmitToQueue();
@@ -349,10 +323,7 @@ void RTCoreRayTraceGIPass::SetEnable(bool enable) const
 		return;
 	_enable = enable;
 	if (_enable)
-	{
 		_diffuseDenoiser.ResetHistory();
-		_specularDenoiser.ResetHistory();
-	}
 }
 
 bool RTCoreRayTraceGIPass::BindAccelerationStructure(RayTracingBindingRecord& binding)
@@ -378,5 +349,4 @@ void RTCoreRayTraceGIPass::OnResize(uint32_t width, uint32_t height)
 {
 	// 渲染图按新尺寸重建，历史纹理是新分配的（内容未定义）：下一帧先清历史
 	_diffuseDenoiser.ResetHistory();
-	_specularDenoiser.ResetHistory();
 }

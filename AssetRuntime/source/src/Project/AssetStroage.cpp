@@ -1,6 +1,7 @@
 #include "Project/AssetDescription.h"
 #include "Project/AssetStroage.h"
 #include "Project/AssetAnalysisHelper.h"
+#include "SceneCodec/ParticleEmitterParamsCodec.h"
 #include "Helper/AudioTool.h"
 #include <nlohmann/json.hpp>
 #include <format>
@@ -26,6 +27,7 @@ private:
 	static std::shared_ptr<AnimationClipAsset> LoadAnimationClip(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<SpriteAsset> LoadSprite(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<AnimatedImageAsset> LoadAnimatedImage(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static std::shared_ptr<ParticleEmitterAsset> LoadParticleEmitter(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 
 public:
 	static bool SaveAsset(std::shared_ptr<AssetObject> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
@@ -41,6 +43,7 @@ private:
 	static bool SaveScript(std::shared_ptr<ScriptAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveSprite(std::shared_ptr<SpriteAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveAnimatedImage(std::shared_ptr<AnimatedImageAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static bool SaveParticleEmitter(std::shared_ptr<ParticleEmitterAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 };
 
 bool AssetStroageHelper::RefreshScriptIfChanged(const AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider, ScriptAsset& asset, std::shared_ptr<ScriptSourceData>* outData)
@@ -393,6 +396,8 @@ std::shared_ptr<AssetObject> AssetStroageHelper::LoadAsset(AssetMeta& meta, std:
 		return LoadSprite(meta, pathProvider);
 	case AssetType::AnimatedImage:
 		return LoadAnimatedImage(meta, pathProvider);
+	case AssetType::ParticleEmitter:
+		return LoadParticleEmitter(meta, pathProvider);
 	default:
 		return nullptr;
 	}
@@ -591,6 +596,23 @@ std::shared_ptr<MaterialAsset> AssetStroageHelper::LoadMaterial(AssetMeta& meta,
 	return asset;
 }
 
+std::shared_ptr<ParticleEmitterAsset> AssetStroageHelper::LoadParticleEmitter(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+{
+	auto asset = std::make_shared<ParticleEmitterAsset>();
+	if (!pathProvider)
+		return asset;
+
+	ParticleEmitterAssetDescription desc;
+	if (!desc.LoadFromFile(pathProvider->GetFullPath(meta.path)))
+		return asset;
+
+	EmitterParams params;
+	if (NParticleEmitterParamsCodec::Decode(desc.GetJsonData(), params))
+		asset->_params = params;
+
+	return asset;
+}
+
 std::shared_ptr<SceneAsset> AssetStroageHelper::LoadScene(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
 {
 	if (!pathProvider)
@@ -676,6 +698,8 @@ bool AssetStroageHelper::SaveAsset(std::shared_ptr<AssetObject> asset, AssetMeta
 		return SaveSprite(std::static_pointer_cast<SpriteAsset>(asset), meta, pathProvider);
 	case AssetType::AnimatedImage:
 		return SaveAnimatedImage(std::static_pointer_cast<AnimatedImageAsset>(asset), meta, pathProvider);
+	case AssetType::ParticleEmitter:
+		return SaveParticleEmitter(std::static_pointer_cast<ParticleEmitterAsset>(asset), meta, pathProvider);
 	default:
 		return false;
 	}
@@ -720,6 +744,20 @@ bool AssetStroageHelper::SaveMaterial(std::shared_ptr<MaterialAsset> asset, Asse
 	MaterialAssetDescription description;
 	description.SetProperties(asset->GetProperties());
 	description.SetTexture(asset->GetTextureDependencies());
+	return description.SaveToFile(fullMetaPath);
+}
+
+bool AssetStroageHelper::SaveParticleEmitter(std::shared_ptr<ParticleEmitterAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+{
+	if (!asset || !pathProvider)
+		return false;
+
+	const std::string fullMetaPath = pathProvider->GetFullPath(meta.path);
+	if (fullMetaPath.empty())
+		return false;
+
+	ParticleEmitterAssetDescription description;
+	description.SetJsonData(NParticleEmitterParamsCodec::Encode(asset->GetEmitterParams()));
 	return description.SaveToFile(fullMetaPath);
 }
 

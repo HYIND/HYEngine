@@ -4,6 +4,7 @@
 #include "Render/Components/RenderSkinnedModel.h"
 #include "Render/Components/SkeletonAnimatorGroup.h"
 #include "Render/Components/ParticleEmitter.h"
+#include "SceneCodec/ParticleEmitterParamsCodec.h"
 #include "VulkanRenderEngine/Base/Skeleton.h"
 #include "VulkanRenderEngine/Base/AnimationClip.h"
 #include "VulkanRenderEngine/Base/StaticModel.h"
@@ -339,41 +340,9 @@ bool SceneCodec::Deserialize(
 			if (!emitter)
 				continue;
 
-			auto& renderer = emitter->emitterParams.renderer;
-
-			if (auto* billboardRenderer = std::get_if<ParticleBillboardRenderer>(&renderer))
-			{
-				if (!billboardRenderer->materialGuid.empty() && resolveMaterialAsset)
-				{
-					auto material = resolveMaterialAsset(billboardRenderer->materialGuid);
-					if (material && material->GetAssetGUID() == billboardRenderer->materialGuid)
-						billboardRenderer->material = std::move(material);
-					else
-						billboardRenderer->material.reset();
-				}
-			}
-			else if (auto* meshRenderer = std::get_if<ParticleMeshRenderer>(&renderer))
-			{
-				// Custom：模型自带几何与材质
-				if (!meshRenderer->modelGuid.empty() && resolveModelAsset)
-				{
-					auto model = resolveModelAsset(meshRenderer->modelGuid);
-					if (model && model->GetAssetGUID() == meshRenderer->modelGuid)
-						meshRenderer->model = std::move(model);
-					else
-						meshRenderer->model.reset();
-				}
-
-				// Cube / Sphere：内置网格，只解析可选材质
-				if (!meshRenderer->materialGuid.empty() && resolveMaterialAsset)
-				{
-					auto material = resolveMaterialAsset(meshRenderer->materialGuid);
-					if (material && material->GetAssetGUID() == meshRenderer->materialGuid)
-						meshRenderer->material = std::move(material);
-					else
-						meshRenderer->material.reset();
-				}
-			}
+			// 和粒子发射器资产的解析共用同一份逻辑（NParticleEmitterParamsCodec::ResolveRendererAssets），
+			// 不在两处分别维护同一段 GUID 换指针的代码。
+			NParticleEmitterParamsCodec::ResolveRendererAssets(emitter->emitterParams, resolveModelAsset, resolveMaterialAsset);
 		}
 	}
 	catch (const std::exception&)

@@ -40,10 +40,9 @@ private:
 
 		std::shared_ptr<Texture2D> outPutTexture;
 
-		// 路径追踪拆成漫反射 / 镜面两路，各自的追踪结果与降噪资源（全分辨率）；
-		// 降噪后重新调制并相加写到 outPutTexture（IndirectUpsample 同分辨率，DiffuseSpecular）
+		// 纯漫反射屏幕空间GI：追踪结果与降噪资源（全分辨率）；镜面反射交给SSR/RTR，这里不再有specular通道
+		// 降噪后重新调制写到 outPutTexture（IndirectUpsample 同分辨率，Diffuse）
 		IndirectSignalDenoiser::Textures diffuse;
-		IndirectSignalDenoiser::Textures specular;
 	};
 
 	bool DrawSSGI(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, FrameRenderData& data, RenderGraph::FrameDataRegistry& registry, RenderState& state);
@@ -59,8 +58,7 @@ private:
 
 	std::shared_ptr<UniformBlock> _SSGIParamsUBO;
 
-	// 漫反射 / 镜面两路各一套时域 + 空域降噪（镜面那一路做虚像重投影）。SetEnable 是 const，要能重置历史
+	// 纯漫反射GI的时域 + 空域降噪。SetEnable 是 const，要能重置历史
 	mutable IndirectSignalDenoiser _diffuseDenoiser;
-	mutable IndirectSignalDenoiser _specularDenoiser;
 	IndirectUpsample _combine;		// 同分辨率：两路分别乘回反射率再相加
 };

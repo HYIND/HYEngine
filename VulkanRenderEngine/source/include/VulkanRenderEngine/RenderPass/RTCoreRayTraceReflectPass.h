@@ -47,6 +47,8 @@ private:
 		std::shared_ptr<Texture2D> gPrevPosition;
 		std::shared_ptr<Texture2D> gPrevNormal;
 		std::shared_ptr<Texture2D> gPrevDepthStencil;
+		std::shared_ptr<Texture2D> entityId;		// 可选：当前帧表面物体 ID（没开编辑器实体 ID 功能时为空）
+		std::shared_ptr<Texture2D> prevEntityId;	// 可选：上一帧表面物体 ID（与 entityId 同时有才生效）
 
 		std::shared_ptr<Texture2D> originTexture;
 		std::shared_ptr<Texture2D> outPutTexture;
@@ -56,6 +58,8 @@ private:
 		std::shared_ptr<Texture2D> spatialDenoisingTempTexture;
 		std::shared_ptr<Texture2D> denoisedTexture;
 		std::shared_ptr<Texture2D> hitMotionTexture;		// 第一次反弹命中点的世界空间运动（低分辨率，Temp 5）			// 空域滤波结果（低分辨率），再联合双边上采样到 outPutTexture（全分辨率）
+		std::shared_ptr<Texture2D> hitEntityId;			// 第一次反弹命中物体 ID（低分辨率，Temp）
+		std::shared_ptr<Texture2D> hitEntityIdHistory;	// 上一帧命中物体 ID（低分辨率，Persistent）
 
 		std::shared_ptr<Texture2D> temporalAccumulateHistoryColorTexture;
 		std::shared_ptr<Texture2D> temporalAccumulateHistoryMomentTexture;

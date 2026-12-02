@@ -45,13 +45,14 @@ private:
 		std::shared_ptr<Texture2D> gPrevPosition;
 		std::shared_ptr<Texture2D> gPrevNormal;
 		std::shared_ptr<Texture2D> gPrevDepthStencil;
+		std::shared_ptr<Texture2D> entityId;		// 可选：当前帧表面物体 ID（没开编辑器实体 ID 功能时为空）
+		std::shared_ptr<Texture2D> prevEntityId;	// 可选：上一帧表面物体 ID（与 entityId 同时有才生效）
 
 		std::shared_ptr<Texture2D> outPutTexture;
 
-		// 路径追踪拆成漫反射 / 镜面两路，各自的追踪结果与降噪资源（低分辨率）；
+		// 纯漫反射光追GI：追踪结果与降噪资源（低分辨率）；镜面反射交给RTR，这里不再有specular通道
 		// 降噪后联合双边上采样 + 分别重新调制，合成到 outPutTexture（全分辨率）
 		IndirectSignalDenoiser::Textures diffuse;
-		IndirectSignalDenoiser::Textures specular;
 	};
 
 	bool DrawRayTraceGI(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, FrameRenderData& data, RenderGraph::FrameDataRegistry& registry, RenderState& state);
@@ -74,8 +75,7 @@ private:
 	std::shared_ptr<RTCoreRayTraceGeneralBuffer> _buffers;
 	std::shared_ptr<UniformBlock> _RayTraceParamsUBO;
 
-	// 漫反射 / 镜面两路各一套时域 + 空域降噪（镜面那一路做虚像重投影）。SetEnable 是 const，要能重置历史
+	// 纯漫反射GI的时域 + 空域降噪。SetEnable 是 const，要能重置历史
 	mutable IndirectSignalDenoiser _diffuseDenoiser;
-	mutable IndirectSignalDenoiser _specularDenoiser;
 	IndirectUpsample _upsample;
 };

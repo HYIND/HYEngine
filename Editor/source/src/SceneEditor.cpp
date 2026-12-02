@@ -634,6 +634,40 @@ void SceneEditor::StopWorld()
     _editorState = EditorWorldState::Editing;
 }
 
+bool SceneEditor::ReloadGameplayModules(const std::string& sceneGuidToReopen, std::string* error)
+{
+    // 只在编辑态允许：运行/暂停态下场景线程可能还在跑，模块代码段这时候换掉不安全。
+    // 调用方（菜单/按钮）应该在非 Editing 态直接禁用这个入口，这里再兜底一次。
+    if (_editorState != EditorWorldState::Editing)
+    {
+        if (error)
+            *error = "必须先停止运行，回到编辑态才能重新加载模块";
+        return false;
+    }
+
+    // 复用 StopWorld 的关闭路径：StopSceneThread + CloseScene，保证 World 被同步销毁，
+    // 模块贡献的组件/系统析构代码在 FreeLibrary 之前跑完。
+    StopWorld();
+
+    const std::string moduleDirectory = (GetEditorExecutableDirectory() / "Modules").string();
+    std::string reloadError;
+    if (!m_runtime.ReloadModules(moduleDirectory, &reloadError))
+    {
+        if (error)
+            *error = reloadError.empty() ? "模块重新加载失败" : reloadError;
+        // 模块没加载成功，场景先留空；不在这里自动退回默认世界，
+        // 避免掩盖模块加载失败这件事——调用方应该把错误展示给用户。
+        return false;
+    }
+
+    // 重新打开场景：有 guid 就按 guid 读盘还原；没有（从未保存过的临时场景）就退回默认世界。
+    if (!sceneGuidToReopen.empty())
+        return LoadSceneAsset(sceneGuidToReopen);
+
+    InitDefaultWorld();
+    return true;
+}
+
 RaycastHit SceneEditor::RayCast(const glm::vec3& origin, const glm::vec3& direction)
 {
     if (_world->isRunning())
@@ -879,6 +913,28 @@ void SceneEditor::ReloadScriptAssets(const std::vector<std::shared_ptr<ScriptSou
                     break;
                 }
             }
+        }
+        };
+
+    if (_world->isRunning())
+        _world->SubmitCommand(apply);
+    else
+        apply(*_world);
+}
+
+void SceneEditor::ReloadParticleEmitterAsset(const AssetGUID& guid, const EmitterParams& params)
+{
+    if (!_world || guid.empty())
+        return;
+
+    // 和 ReloadScriptAssets 同一个思路：资产编辑器保存后，把新参数"克隆"推给所有引用这个资产的实体。
+    // emitterParams 是按值存在组件里的（不是 shared_ptr），所以这里是整段拷贝，不是换指针；
+    // 已经发射出去的粒子不受影响，之后新发射的粒子按新参数走。
+    auto apply = [guid, params](World& world) {
+        for (auto [entity, emitter] : world.getViewWith<ParticleEmitter>())
+        {
+            if (emitter.emitterAsset == guid)
+                emitter.emitterParams.CopyFrom(params);
         }
         };
 

@@ -57,7 +57,12 @@ TemporalAccumulate::TemporalAccumulate(const std::string& temporalAccumulateShad
 		.AddUnifromTexture(14)		// metallic / roughness（镜面信号的虚像重投影按粗糙度分配）
 		.AddUnifromTexture(15)		// 快速历史（上一帧）
 		.AddStorageImage(16)		// 快速历史（这一帧）
-		.AddUnifromTexture(17);		// 命中点运动（镜面信号，可选）
+		.AddUnifromTexture(17)		// 命中点运动（镜面信号，可选）
+		// 以下四项为可选的物体 ID 绑定：不给时绑定 1×1 占位贴图，shader 靠 entityIdValid/hitEntityIdValid 决定读不读
+		.AddUnifromTexture(18)		// 当前帧表面 entityId
+		.AddUnifromTexture(19)		// 上一帧表面 entityId
+		.AddUnifromTexture(20)		// 本帧命中物体 entityId（镜面信号）
+		.AddUnifromTexture(21);	// 上一帧命中物体 entityId（镜面信号）
 
 	if (config.Validate())
 		_pipeline.Create(config);
@@ -82,7 +87,11 @@ void TemporalAccumulate::Execute(
 	std::shared_ptr<UniformBlock>& curCameraUBO,
 	std::shared_ptr<UniformBlock>& prevCameraUBO,
 	const std::shared_ptr<Texture2D>& metallicRoughnessMap,
-	const std::shared_ptr<Texture2D>& hitMotionMap
+	const std::shared_ptr<Texture2D>& hitMotionMap,
+	const std::shared_ptr<Texture2D>& currentEntityIdMap,
+	const std::shared_ptr<Texture2D>& prevEntityIdMap,
+	const std::shared_ptr<Texture2D>& hitEntityIdMap,
+	const std::shared_ptr<Texture2D>& prevHitEntityIdMap
 )
 {
 	auto size = outputColorImage->GetSize();
@@ -107,6 +116,15 @@ void TemporalAccumulate::Execute(
 	const bool hasHitMotion = hitMotionMap && !hitMotionMap->IsEmpty() && params.signalType == static_cast<uint32_t>(SignalType::Specular);
 	shaderParams.hitMotionValid = hasHitMotion ? 1u : 0u;
 
+	// 物体 ID：通用模块不强制要求，只有当前/历史（或命中/历史命中）两张都给了才算有效
+	const bool hasEntityId = currentEntityIdMap && !currentEntityIdMap->IsEmpty() && prevEntityIdMap && !prevEntityIdMap->IsEmpty();
+	shaderParams.entityIdValid = hasEntityId ? 1u : 0u;
+	// 注意：不依赖 hasHitMotion——软件光追没有命中点运动（hitMotionMap 为空）但一样有命中物体 ID，
+	// 虚像重投影本身只要求是镜面信号，不要求有运动数据（hitMotionValid 只影响虚像位置里"命中点自身在动"那一项修正）
+	const bool hasHitEntityId = params.signalType == static_cast<uint32_t>(SignalType::Specular)
+		&& hitEntityIdMap && !hitEntityIdMap->IsEmpty() && prevHitEntityIdMap && !prevHitEntityIdMap->IsEmpty();
+	shaderParams.hitEntityIdValid = hasHitEntityId ? 1u : 0u;
+
 	auto paramsUBO = std::make_shared<UniformBlock>(sizeof(shaderParams));
 	paramsUBO->WriteDataAsync(cmd, &shaderParams, sizeof(shaderParams));
 
@@ -123,7 +141,7 @@ void TemporalAccumulate::Execute(
 	cmd->clearColorImage(outputColorImage->GetImage(), vk::ImageLayout::eGeneral, clearColor, range);
 	cmd->clearColorImage(outputMomentImage->GetImage(), vk::ImageLayout::eGeneral, clearMoments, range);
 
-	// 调试输出：开调试时写 _debugTexture，否则绑 1×1 占位（shader 在 debugMode 为 0 时不写）
+	// 调试输出：开调试时写 _debugTexture，否则绑 1×1 占位（shader 在 debugMode 为 0 时不写它）
 	std::shared_ptr<Texture2D> debugTarget;
 	if (params.debugMode != 0)
 	{
@@ -139,6 +157,17 @@ void TemporalAccumulate::Execute(
 	}
 	_debugWritten = params.debugMode != 0;
 	debugTarget->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+
+	// 物体 ID 占位：没给对应纹理时绑它（R32_UINT，和 gEntityId 同格式，shader 不会读到它，因为 valid 标志为 0）
+	if (!hasEntityId || !hasHitEntityId)
+	{
+		if (!_dummyEntityIdTexture)
+			_dummyEntityIdTexture = std::make_shared<Texture2D>(1, 1, vk::Format::eR32Uint);
+	}
+	const auto& entityIdCur = hasEntityId ? currentEntityIdMap : _dummyEntityIdTexture;
+	const auto& entityIdPrev = hasEntityId ? prevEntityIdMap : _dummyEntityIdTexture;
+	const auto& hitEntityIdCur = hasHitEntityId ? hitEntityIdMap : _dummyEntityIdTexture;
+	const auto& hitEntityIdPrev = hasHitEntityId ? prevHitEntityIdMap : _dummyEntityIdTexture;
 
 	ComputeBindingRecord binding;
 	binding.SetCameraUnifromData(curCameraUBO, prevCameraUBO);
@@ -162,6 +191,10 @@ void TemporalAccumulate::Execute(
 	binding.SetStorageImage(fastWrite, vk::ImageAspectFlagBits::eColor, 16);
 	// 没有命中点运动时拿法线图占位（shader 在 hitMotionValid 为 0 时不读）
 	binding.SetUniformTexture(hasHitMotion ? hitMotionMap : normalMap, vk::ImageAspectFlagBits::eColor, 17);
+	binding.SetUniformTexture(entityIdCur, vk::ImageAspectFlagBits::eColor, 18);
+	binding.SetUniformTexture(entityIdPrev, vk::ImageAspectFlagBits::eColor, 19);
+	binding.SetUniformTexture(hitEntityIdCur, vk::ImageAspectFlagBits::eColor, 20);
+	binding.SetUniformTexture(hitEntityIdPrev, vk::ImageAspectFlagBits::eColor, 21);
 
 	_pipeline.Bind(cmd, binding);
 	cmd->dispatch((size.x + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (size.y + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);

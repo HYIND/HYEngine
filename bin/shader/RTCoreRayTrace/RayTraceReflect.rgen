@@ -57,6 +57,8 @@ layout (binding = 22) uniform sampler2D ddgiDepthTex;
 layout (binding = 23) uniform sampler2D ddgiProbeDataTex;
 // 第一次反弹命中点的世界空间运动（上一帧位置 - 本帧位置），xyz = 运动，w = 1 有效 / 0 没打中物体。时域累积按它重投影虚像
 layout(binding = 24, rgba16f) uniform image2D outputHitMotionImage;
+// 第一次反弹命中物体 ID（本帧，供 TemporalAccumulate 做虚像历史判定，可选，不读不影响任何现有行为）
+layout(binding = 26, r32ui) uniform uimage2D outputHitEntityIdImage;
 #include "shader/DDGI/DDGISample.comp"
 
 const float RussianRouletteFactor = 0.8f;
@@ -75,6 +77,11 @@ vec3 reflectHitDiffuseIndirect(vec3 pos, vec3 normal, vec3 toViewer, PBRProperti
     return result * prop.ambientOcclusion;
 }
 
+bool PropShouldTracing(PBRProperties prop)
+{
+    return prop.metallic >= 0.1 && prop.roughness <= 0.8;
+}
+
 vec3 traceRay(
     vec3 viewPos, 
     vec3 fragPos, vec3 fragNormal,
@@ -84,7 +91,8 @@ vec3 traceRay(
     float coneSpread,           // Ray Cone 扩散角（像素对应的角度，严格版：各次反弹不变）
     float coneWidth0,           // Ray Cone 在起点（G-buffer 表面）处的宽度
     inout float firstHitT,      // 第一次反弹的命中距离；没打中几何（取环境 / 没取到）时不改（调用方给 tMax）
-    inout vec3 firstHitMotion   // 第一次反弹命中点的世界空间运动（上一帧 - 本帧）；没打中时不改
+    inout vec3 firstHitMotion,  // 第一次反弹命中点的世界空间运动（上一帧 - 本帧）；没打中时不改
+    inout uint firstHitEntityId // 第一次反弹命中物体的 entityId；没打中几何时不改
 ) 
 {
 
@@ -147,6 +155,7 @@ vec3 traceRay(
         {
             firstHitT = distance(hit.position, ray.origin);
             firstHitMotion = hit.prevPosition - hit.position;
+            firstHitEntityId = hit.entityId;
         }
 
         if (!captureCube)
@@ -165,7 +174,7 @@ vec3 traceRay(
 
             // 路径在这个命中点停下（材质不再追踪 / 达到最大次数）时，补上命中点自身的 IBL 镜面；
             // 俄罗斯轮盘终止的不补（已由 throughput 补偿）
-            if (IBLEnable && (prop.metallic < 0.15 || prop.roughness > 0.8 || depth + 1u >= maxBounce))
+            if (IBLEnable && (!PropShouldTracing(prop) || depth + 1u >= maxBounce))
             {
                 vec3 unusedDiffuse, hitSpecular;
                 CalculateIBLLightingSplit(ray.direction, normal, prop, IBLDiffuse, IBLPrefilter, IBLBrdfLUT, unusedDiffuse, hitSpecular);
@@ -185,7 +194,7 @@ vec3 traceRay(
         contributeFacts[hitCount] = contributeFacts[hitCount] / throughput;
         hitCount++;
 
-        if (captureCube || prop.metallic < 0.15 || prop.roughness > 0.8 || (pcg_float(seed * 72789645u + 29157653u) >= RussianRouletteFactor))
+        if (captureCube || !PropShouldTracing(prop) || (pcg_float(seed * 72789645u + 29157653u) >= RussianRouletteFactor))
             break;
         throughput *= RussianRouletteFactor;
     }
@@ -213,24 +222,61 @@ vec3 tracePath(
     float coneSpread,
     float coneWidth0,
     out float hitDistance,
-    out vec4 hitMotion
+    out vec4 hitMotion,
+    out uint hitEntityId     // 取最近一次有命中的样本的物体 ID（近似）
     ) 
 {
     vec3 totalIndirect = vec3(0.0);
     float hitSum = 0.0;
     float hitSamples = 0.0;
     vec3 motionSum = vec3(0.0);
+    hitEntityId = 0u;
+
+    // 命中物体 ID 的多数投票：不用「最后一个命中样本覆盖写」（逐帧随机顺序，边缘处每帧结果不同、造成闪烁），
+    // 改成统计这一像素所有命中样本各自落在哪个物体上，取票数最多的那个——同一像素多数情况下结果逐帧稳定
+    const int kEntityVoteCapacity = 8;
+    uint voteIds[kEntityVoteCapacity];
+    uint voteCounts[kEntityVoteCapacity];
+    int voteSlotCount = 0;
 
     for (uint i = 0; i < sampleCount; i++) 
     {
         float firstHitT = tMax;
         vec3 firstHitMotion = vec3(0.0);
-        totalIndirect += traceRay(viewPos, fragPos, fragNormal, prop, maxBounce, i, coneSpread, coneWidth0, firstHitT, firstHitMotion);
+        uint firstHitEntityId = 0u;
+        totalIndirect += traceRay(viewPos, fragPos, fragNormal, prop, maxBounce, i, coneSpread, coneWidth0, firstHitT, firstHitMotion, firstHitEntityId);
         if (firstHitT < tMax)
         {
             hitSum += firstHitT;
             hitSamples += 1.0;
             motionSum += firstHitMotion;
+            bool voteFound = false;
+            for (int vi = 0; vi < voteSlotCount; ++vi)
+            {
+                if (voteIds[vi] == firstHitEntityId)
+                {
+                    voteCounts[vi] += 1u;
+                    voteFound = true;
+                    break;
+                }
+            }
+            if (!voteFound && voteSlotCount < kEntityVoteCapacity)
+            {
+                voteIds[voteSlotCount] = firstHitEntityId;
+                voteCounts[voteSlotCount] = 1u;
+                voteSlotCount++;
+            }
+        }
+    }
+
+    // 取票数最多的物体 ID；票数并列时取先遇到的那个（严格大于保证稳定取第一个）
+    uint bestVoteCount = 0u;
+    for (int vi = 0; vi < voteSlotCount; ++vi)
+    {
+        if (voteCounts[vi] > bestVoteCount)
+        {
+            bestVoteCount = voteCounts[vi];
+            hitEntityId = voteIds[vi];
         }
     }
 
@@ -275,26 +321,27 @@ void main()
     prop.roughness = values.g;
     prop.ambientOcclusion = clamp(texture(SSAOMap, uv).r, 0.f, 1.f);
 
-    if (prop.metallic < 0.15 || prop.roughness > 0.8)
-    {
-        if (IBLEnable)
-        {
-            vec3 fragPos = texture(gPosition, uv).rgb;
-            vec3 fragNormal = normalize(texture(gNormal, uv).rgb);
+    // if (!PropShouldTracing(prop))
+    // {
+    //     if (IBLEnable)
+    //     {
+    //         vec3 fragPos = texture(gPosition, uv).rgb;
+    //         vec3 fragNormal = normalize(texture(gNormal, uv).rgb);
 
-            vec3 viewDir = normalize(fragPos - camera.position);
-            // 镜面合成只收镜面：不追踪的像素只回退 IBL 镜面，漫反射由漫反射合成 / LightingPass 负责
-            vec3 unusedDiffuse, color;
-            CalculateIBLLightingSplit(viewDir, fragNormal, prop, IBLDiffuse, IBLPrefilter, IBLBrdfLUT, unusedDiffuse, color);
-            // 去调制（与追踪路径同一个除数），全分辨率上采样时乘回
-            color /= IndirectDemodulationSpecular(prop.albedo, prop.metallic, prop.roughness, clamp(dot(fragNormal, -viewDir), 0.0, 1.0));
-            color = clamp(color, vec3(0.f), vec3(1000.f));
-            // 只有环境反射：虚像在无穷远（命中距离 = tMax）
-            imageStore(outputImage, pixelCoord, vec4(color, max(tMax, 1e-3)));
-            imageStore(outputHitMotionImage, pixelCoord, vec4(0.0));
-        }
-        return;
-    }
+    //         vec3 viewDir = normalize(fragPos - camera.position);
+    //         // 镜面合成只收镜面：不追踪的像素只回退 IBL 镜面，漫反射由漫反射合成 / LightingPass 负责
+    //         vec3 unusedDiffuse, color;
+    //         CalculateIBLLightingSplit(viewDir, fragNormal, prop, IBLDiffuse, IBLPrefilter, IBLBrdfLUT, unusedDiffuse, color);
+    //         // 去调制（与追踪路径同一个除数），全分辨率上采样时乘回
+    //         color /= IndirectDemodulationSpecular(prop.albedo, prop.metallic, prop.roughness, clamp(dot(fragNormal, -viewDir), 0.0, 1.0));
+    //         color = clamp(color, vec3(0.f), vec3(1000.f));
+    //         // 只有环境反射：虚像在无穷远（命中距离 = tMax）
+    //         imageStore(outputImage, pixelCoord, vec4(color, max(tMax, 1e-3)));
+    //         imageStore(outputHitMotionImage, pixelCoord, vec4(0.0));
+    //         imageStore(outputHitEntityIdImage, pixelCoord, uvec4(0u));
+    //     }
+    //     return;
+    // }
 
     HitInfo firstHit;
     calculateFirstHitInfo(firstHit, uv);
@@ -305,7 +352,8 @@ void main()
 
     float hitDistance = 0.0;
     vec4 hitMotion = vec4(0.0);
-    vec3 color = tracePath(camera.position, firstHit.position, firstHit.normal, prop, clamp(maxBounce, uint(1) , uint(Max_Bounce_limit)), max(uint(1), sampleRayCount), coneSpread, coneWidth0, hitDistance, hitMotion);
+    uint hitEntityId = 0u;
+    vec3 color = tracePath(camera.position, firstHit.position, firstHit.normal, prop, clamp(maxBounce, uint(1) , uint(Max_Bounce_limit)), max(uint(1), sampleRayCount), coneSpread, coneWidth0, hitDistance, hitMotion, hitEntityId);
     // 去调制：除以接收面的镜面反射率，降噪只处理入射光照；全分辨率上采样时乘回（IndirectUpsample.comp）
     vec3 viewToFrag = normalize(camera.position - texture(gPosition, uv).rgb);
     color /= IndirectDemodulationSpecular(prop.albedo, prop.metallic, prop.roughness, clamp(dot(firstHit.normal, viewToFrag), 0.0, 1.0));
@@ -313,4 +361,5 @@ void main()
     // alpha：第一次反弹的命中距离（TemporalAccumulate 的镜面信号）
     imageStore(outputImage, pixelCoord, vec4(color, hitDistance));
     imageStore(outputHitMotionImage, pixelCoord, hitMotion);
+    imageStore(outputHitEntityIdImage, pixelCoord, uvec4(hitEntityId, 0u, 0u, 0u));
 }

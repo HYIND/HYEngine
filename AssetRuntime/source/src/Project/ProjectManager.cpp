@@ -1,6 +1,7 @@
 #include "Project/AssetAnalysisHelper.h"
 #include "Project/ProjectManager.h"
 #include "UI/UiDocumentParser.h"
+#include "SceneCodec/ParticleEmitterParamsCodec.h"
 #include "Helper/Tools.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -29,7 +30,8 @@ static const std::map<AssetType, std::string> metaPerfix = {
 	{ AssetType::Skeleton,"Skeleton" },
 	{ AssetType::AnimationClip,"AnimationClip" },
 	{ AssetType::Sprite,"Sprite" },
-	{ AssetType::AnimatedImage,"AnimImage" }
+	{ AssetType::AnimatedImage,"AnimImage" },
+	{ AssetType::ParticleEmitter,"ParticleEmitter" }
 };
 
 class ProjectAssetPathProvider :public IAssetFullPathProvider
@@ -757,6 +759,28 @@ bool ProjectManager::ImportMaterialAsset(const std::string& destPathStr, const M
 		return false;
 
 	// 添加到数据库
+	m_database->AddAssetMeta(meta);
+
+	if (out) out->push_back(meta);
+
+	if (autoSave) SaveProject();
+	return true;
+}
+
+bool ProjectManager::ImportParticleEmitterAsset(const std::string& destPathStr, const EmitterParams& params, std::vector<AssetMeta>* out, bool autoSave)
+{
+	if (!m_isOpen) return false;
+	if (!Tool::IsSubDirectory(destPathStr, m_projectPath)) return false;
+
+	fs::path assetPath = fs::relative(fs::path(destPathStr), fs::path(m_projectPath));
+
+	AssetMeta meta = CreateAssetMeta(AssetType::ParticleEmitter, assetPath.string());
+
+	ParticleEmitterAssetDescription desc;
+	desc.SetJsonData(NParticleEmitterParamsCodec::Encode(params));
+	if (!desc.SaveToFile(GetProjectAssetFullPath(meta.path)))
+		return false;
+
 	m_database->AddAssetMeta(meta);
 
 	if (out) out->push_back(meta);

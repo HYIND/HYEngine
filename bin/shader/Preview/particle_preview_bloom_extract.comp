@@ -1,0 +1,35 @@
+#version 450 core
+
+// 粒子预览的 Bloom 提取：从单张已经做完 GPU 混合（Additive/OIT）的 HDR 缓冲里按亮度阈值抠出亮部。
+// 公式和 shader/postprocess/combin.comp 的亮部提取部分一致（同一套权重/判定），但不做它那套
+// "多层 alpha 合成"——预览只有一张缓冲，不需要合成，直接阈值化。
+
+#ifndef work_size_x
+#define work_size_x 16
+#endif
+#ifndef work_size_y
+#define work_size_y 16
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
+
+layout (binding = 0, rgba16f) uniform image2D outBright;
+layout (binding = 1) uniform sampler2D colorBuffer;
+
+layout (push_constant) uniform Param {
+    float bloomThreshold;
+};
+
+void main()
+{
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outBright);
+    if (coord.x >= size.x || coord.y >= size.y)
+        return;
+
+    vec2 texCoords = (vec2(coord) + vec2(0.5)) / vec2(size);
+    vec3 color = texture(colorBuffer, texCoords).rgb;
+
+    float brightness = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    imageStore(outBright, coord, brightness > bloomThreshold ? vec4(color, 1.0) : vec4(0.0));
+}

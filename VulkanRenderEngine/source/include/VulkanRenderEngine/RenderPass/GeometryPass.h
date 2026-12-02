@@ -81,7 +81,8 @@ private:
 // G-Buffer 历史的收尾拷贝：把本帧的 gPosition / gNormal / gDepthStencil 拷进三张历史纹理（Persistent），给下一帧的时域累积用。
 // 读历史的 Pass（RTR / RTGI / SSR / SSGI / VolumeLut）直接把历史纹理声明成 Persistent，在本 Pass 之前读到的就是上一帧的内容。
 // 渲染图不按 Persistent 推导依赖，执行顺序由 VKRenderer3D 里的节点声明手动指定。
-//   Input 0 ~ 1：gPosition / gNormal；FrameLocal 0：gDepthStencil；Persistent 0 ~ 2：对应的三张历史
+//   Input 0 ~ 1：gPosition / gNormal；FrameLocal 0：gDepthStencil；Persistent 0 ~ 2：对应的三张历史；
+//   Input 2 / Persistent 3：gEntityId / gEntityIdHistory（可选，节点没声明时 ctx.GetInput/GetPersitent 返回空，不拷贝）
 class GBufferHistoryCopyPass :public RenderPassBase
 {
 public:

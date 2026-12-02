@@ -4,32 +4,30 @@
 #include "VulkanRenderEngine/General/RenderState.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 
-// 间接光分工：按「漫反射 / 镜面」两个维度组织，另有一路给同时覆盖两个维度的路径追踪方案。
+// 间接光分工：按「漫反射 / 镜面」两个维度组织。曾经 SSGI/RTGI 是同时覆盖两个维度的路径追踪方案，
+// 现在两者都已改为纯漫反射GI（镜面反射完全交给 SSR/RTR），不再有"路径追踪"这一类技术，分工退化为两个维度直接相加。
 //
 //   Pass           输出到                 内容
-//   DDGI           漫反射合成             纯漫反射（体积没覆盖到的权重回退到 IBL 漫反射）
+//   DDGI / RTGI / SSGI   漫反射合成       纯漫反射（体积/光追没覆盖到的权重回退到 IBL 漫反射）
 //   SSR / RTR      镜面合成               纯镜面（不追踪的像素回退到 IBL 镜面）
-//   SSGI / RTGI    路径追踪合成           路径追踪（漫反射 + 镜面两个波瓣都有）
 //   LightingPass   场景颜色               直接光 + 自发光 + 没有 Pass 负责的那一项 IBL
 //
 // LightingPass 补 IBL 的规则：
 //   SSR / RTR 开启   → 不补镜面
-//   DDGI 开启        → 不补漫反射
-//   SSGI / RTGI 开启 → 两项都不补（路径追踪已经包含漫反射和镜面）
+//   DDGI / RTGI / SSGI 开启 → 不补漫反射
 //
 // 渲染图（见 VKRenderer3D::InitSceneRenderGraph）：
-//   indirectDiffuseCombinNode     = DDGI          → indirectDiffuse_Output
-//   indirectSpecularCombinNode    = RTR + SSR     → indirectSpecular_Output
-//   indirectPathTracingCombinNode = RTGI + SSGI   → indirectPathTracing_Output
-//   combinIndirectLightingNode    = 场景颜色 + 漫反射 + 镜面 + 路径追踪
+//   indirectDiffuseCombinNode  = DDGI + RTGI + SSGI   → indirectDiffuse_Output
+//   indirectSpecularCombinNode = RTR + SSR            → indirectSpecular_Output
+//   combinIndirectLightingNode = 场景颜色 + 漫反射 + 镜面
 // 漫反射 / 镜面两路只收纯漫反射 / 纯镜面的方案。同一路里多个 Pass 同时开启时不做互斥，直接相加。
 // indirect*_Output 是相机视角下的最终合成结果，只给 combinIndirectLightingNode 用，不被前面的 Pass 回读。
 // 反射（SSR / RTR）路径命中点的漫反射间接光按命中点的世界位置 / 法线直接采样 DDGI（没开或没覆盖到时用 IBL）。
 struct IndirectLightingPolicy
 {
 	bool reflectOn = false;				// SSR / RTR：镜面
-	bool ddgiOn = false;				// DDGI：漫反射
-	bool pathTraceOn = false;			// SSGI / RTGI：路径追踪，漫反射 + 镜面
+	bool ddgiOn = false;				// 真正的 DDGI（体积探针）是否开启；只给 RTR/SSR 判断要不要采样 DDGI 用，不代表"漫反射是否已被覆盖"
+	bool diffuseIndirectOn = false;		// 纯漫反射间接光是否已被覆盖（DDGI / RTGI / SSGI 任一开启）；给 LightingPass 判断要不要补 IBL 漫反射用
 
 	bool lightingIBLDiffuse = false;	// LightingPass 需要补 IBL 漫反射
 	bool lightingIBLSpecular = false;	// LightingPass 需要补 IBL 镜面
@@ -42,10 +40,10 @@ inline IndirectLightingPolicy GetIndirectLightingPolicy(const RenderState& state
 	IndirectLightingPolicy policy;
 	policy.reflectOn = flags.ssrOn || flags.rayTraceReflectOn;
 	policy.ddgiOn = flags.ddgiOn;
-	policy.pathTraceOn = flags.ssgiOn || flags.rayTraceGIOn;
+	policy.diffuseIndirectOn = flags.ddgiOn || flags.rayTraceGIOn || flags.ssgiOn;
 
-	policy.lightingIBLDiffuse = !policy.ddgiOn && !policy.pathTraceOn;
-	policy.lightingIBLSpecular = !policy.reflectOn && !policy.pathTraceOn;
+	policy.lightingIBLDiffuse = !policy.diffuseIndirectOn;
+	policy.lightingIBLSpecular = !policy.reflectOn;
 	return policy;
 }
 

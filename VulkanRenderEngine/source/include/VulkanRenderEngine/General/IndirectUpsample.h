@@ -14,6 +14,7 @@ public:
 		Specular = 2,		// 乘 镜面反射率（RTR / SSR）
 		DiffuseSpecular = 3,	// 拆成两路的路径追踪：lowResImage × 漫反射率 + lowResSpecularImage × 镜面反射率（RTGI / SSGI）
 		DiffuseSpecularAdd = 4,	// 同上但不调制，两路直接相加（未去调制的软件光追 RTGI）
+		Diffuse = 5,		// 乘 漫反射率（纯漫反射光追 GI，不含镜面分量）
 	};
 
 public:

@@ -6,6 +6,7 @@
 #include "CommonData/LightData.h"
 #include "SceneCodec/SceneCodec.h"
 #include "EngineRuntime.h"
+#include "Render/Components/ParticleEmitter.h"
 #include "ViewportCamera.h"
 
 #include <functional>
@@ -34,6 +35,13 @@ public:
 	void InitDefaultWorld();
 	bool LoadSceneAsset(const std::string& sceneAsset);
 	bool LoadFromSceneCodec(const std::shared_ptr<SceneCodec>& scene);
+
+	// 热重载 GamePlayModule.dll：仅允许编辑态下调用。流程是
+	// 关闭当前场景 -> EngineRuntime::ReloadModules（卸载旧 DLL、加载 Modules 目录下新编译的 DLL）
+	// -> 用 sceneGuidToReopen 重新打开场景（为空则退回默认世界）。
+	// 模块内部的全局/静态状态（如 UiRouter 的导航状态）不在本函数的保存范围内，
+	// 由调用方/模块自己承担丢失的后果。
+	bool ReloadGameplayModules(const std::string& sceneGuidToReopen, std::string* error = nullptr);
 
 	void RunWorld();
 	void PauseWorld();
@@ -70,6 +78,11 @@ public:
 
 	void ReloadScriptAssets(const std::vector<std::shared_ptr<ScriptSourceData>>& changed);
 	void ReloadUIAssets();
+
+	// 粒子发射器资产在编辑器里被改了（PropertiesHelper::DrawComponent<ParticleEmitter> 的"从资产克隆套用"
+	// 不会触发这个——那是单个实体主动套用。这个是反过来：资产编辑器保存后，把新参数推给当前场景里
+	// 所有 emitterAsset == guid 的实体，和 ReloadScriptAssets 把新 script.data 推给所有同 guid 实体是同一个思路。
+	void ReloadParticleEmitterAsset(const AssetGUID& guid, const EmitterParams& params);
 
 	bool HasPendingSceneChange() { return m_runtime.HasPendingSceneChange(); }
 	bool PumpSceneChanges() {

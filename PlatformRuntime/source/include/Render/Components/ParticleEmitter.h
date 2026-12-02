@@ -670,7 +670,7 @@ struct EmitterParams
 		renderer = other.renderer;
 	}
 
-	bool IsVaild() { return scaleGenerator && colorGenerator && lifeTimeGenerator && opacityGenerator && posGenerator && dirGenerator && speedGenerator && rotGenerator; }
+	bool IsVaild() const { return scaleGenerator && colorGenerator && lifeTimeGenerator && opacityGenerator && posGenerator && dirGenerator && speedGenerator && rotGenerator; }
 };
 
 inline void FillDefaultParticleEmitterParams(EmitterParams& params)
@@ -702,13 +702,19 @@ struct ParticleEmitter :public IComponent
 {
 	bool enable = true;
 	bool visible = true;		// 运行时开关（不保存）：false 时这个发射器的粒子照常模拟但不渲染（Lua set_visible(e, "particle", v)）
+	// 粒子发射器资产的引用（可空）：拖拽资产到这个组件时，会把资产当时的 EmitterParams
+	// "克隆"一份覆盖到下面的 emitterParams 里（类似实例化一次 prefab）。
+	// 之后编辑 emitterParams 不会反过来改资产；资产改了也不会自动同步到这里，
+	// 需要重新拖拽/点刷新按钮套用——和模型/材质槛位现在的覆盖语义一致。
+	// 为空表示这个发射器完全自定义，不挂任何资产（兼容旧场景）。
+	AssetGUID emitterAsset;
 	EmitterParams emitterParams;
 	EmitterState emitterState;
 
 	ParticleEmitter() {};
 
 	ParticleEmitter(const ParticleEmitter& other)
-		: enable(other.enable), visible(other.visible), emitterParams(other.emitterParams), emitterState(other.emitterState) {}
+		: enable(other.enable), visible(other.visible), emitterAsset(other.emitterAsset), emitterParams(other.emitterParams), emitterState(other.emitterState) {}
 
 	ParticleEmitter& operator=(const ParticleEmitter& other)
 	{
@@ -716,6 +722,7 @@ struct ParticleEmitter :public IComponent
 		{
 			enable = other.enable;
 			visible = other.visible;
+			emitterAsset = other.emitterAsset;
 			emitterParams = other.emitterParams;
 			emitterState = other.emitterState;
 		}
@@ -723,6 +730,7 @@ struct ParticleEmitter :public IComponent
 	}
 
 	virtual void OnRemove(const Entity& e) {
+		emitterAsset.clear();
 		emitterParams = EmitterParams();
 		emitterState = EmitterState();
 	}

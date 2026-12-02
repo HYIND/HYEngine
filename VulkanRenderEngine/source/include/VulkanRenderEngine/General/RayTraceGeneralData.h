@@ -56,10 +56,9 @@ struct alignas(16) comp_MeshData
 	int bvhNodeCount;   //bvhnode数量
 	alignas(16) glm::mat4 prevModel;
 
-	//int bvhIndicesFirst;   //meshBVHIndicesBuffer.indices中的首个indices位置
-	//int bvhIndicesCount;   //indices数量
+	uint32_t entityId = UINT32_MAX;	// 所属实体，追加在末尾不挪动旧字段偏移；见 RenderItem::Item::entityId
 };
-static_assert(sizeof(comp_MeshData) == 256, "MeshData layout must match RayTraceGeneral.comp");
+static_assert(sizeof(comp_MeshData) == 272, "MeshData layout must match RayTraceGeneral.comp (both RayTrace/ and RTCoreRayTrace/ variants don't share this struct, only RayTrace/RayTraceGeneral.comp does)");
 
 struct alignas(16) comp_MeshMatData
 {

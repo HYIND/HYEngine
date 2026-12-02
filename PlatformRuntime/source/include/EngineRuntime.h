@@ -137,6 +137,10 @@ public:
 
 	bool LoadModules(const std::string& directory, std::string* error = nullptr);
 
+	// 热重载：仅允许在场景已关闭（编辑态下调用方先 CloseScene）时调用。
+	// 内部等价于 UnloadModules() 再 LoadModules(directory)；不会自己管理场景生命周期。
+	bool ReloadModules(const std::string& directory, std::string* error = nullptr);
+
 	bool OpenProject(const std::string& projectFilePath, std::string* error = nullptr);
 	void CloseProject();
 	bool IsProjectOpen() const;

@@ -147,6 +147,7 @@
     <ClInclude Include="source\include\UI\UiDocumentParser.h" />
     <ClInclude Include="source\include\SceneCodec\BuiltInCodecs.h" />
     <ClInclude Include="source\include\SceneCodec\ComponentCodec.h" />
+    <ClInclude Include="source\include\SceneCodec\ParticleEmitterParamsCodec.h" />
     <ClInclude Include="source\include\SceneCodec\ModuleHostServices.h" />
     <ClInclude Include="source\include\SceneCodec\SceneCodec.h" />
   </ItemGroup>
@@ -162,6 +163,7 @@
     <ClCompile Include="source\src\UI\UiDocumentParser.cpp" />
     <ClCompile Include="source\src\SceneCodec\BuiltInCodecs.cpp" />
     <ClCompile Include="source\src\SceneCodec\ComponentCodec.cpp" />
+    <ClCompile Include="source\src\SceneCodec\ParticleEmitterParamsCodec.cpp" />
     <ClCompile Include="source\src\SceneCodec\SceneCodec.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

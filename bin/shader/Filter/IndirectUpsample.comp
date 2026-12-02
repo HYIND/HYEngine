@@ -119,7 +119,7 @@ void main()
     vec3 color = weightSum > 1e-4 ? sum / weightSum : fallback;
     vec3 specular = weightSum > 1e-4 ? specularSum / weightSum : specularFallback;
 
-    if (mode == 1u || mode == 2u || mode == 3u)
+    if (mode == 1u || mode == 2u || mode == 3u || mode == 5u)
     {
         vec3 albedo = texelFetch(gAlbedoOpacity, coord, 0).rgb;
         vec2 mr = texelFetch(gMetallicRoughness, coord, 0).rg;
@@ -129,6 +129,8 @@ void main()
             color *= IndirectDemodulationPathTracing(albedo, mr.x, mr.y, NdotV);
         else if (mode == 2u)
             color *= IndirectDemodulationSpecular(albedo, mr.x, mr.y, NdotV);
+        else if (mode == 5u)
+            color *= IndirectDemodulationDiffuse(albedo, mr.x);
         else
             color = color * IndirectDemodulationDiffuse(albedo, mr.x)
                   + specular * IndirectDemodulationSpecular(albedo, mr.x, mr.y, NdotV);

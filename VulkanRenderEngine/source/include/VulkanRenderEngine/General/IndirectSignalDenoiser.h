@@ -19,6 +19,8 @@ public:
 		std::shared_ptr<Texture2D> prevNormal;
 		std::shared_ptr<Texture2D> prevDepth;
 		std::shared_ptr<Texture2D> metallicRoughness;	// 镜面信号的虚像重投影读粗糙度
+		std::shared_ptr<Texture2D> entityId;		// 可选：当前帧表面物体 ID（R32_UINT，全分辨率 gEntityId）；不给就不做该项判定
+		std::shared_ptr<Texture2D> prevEntityId;	// 可选：上一帧表面物体 ID（与 entityId 同时给才生效）
 	};
 
 	struct Textures
@@ -31,6 +33,8 @@ public:
 		std::shared_ptr<Texture2D> historyColor;		// 历史颜色（Persistent）
 		std::shared_ptr<Texture2D> historyMoment;		// 历史矩（Persistent）
 		std::shared_ptr<Texture2D> hitMotion;			// 可选：镜面信号第一次反弹命中点的运动（硬件光追，Temp）
+		std::shared_ptr<Texture2D> hitEntityId;		// 可选：镜面信号本帧命中物体 ID（R32_UINT，输出分辨率，Temp）
+		std::shared_ptr<Texture2D> hitEntityIdHistory;	// 可选：上一帧命中物体 ID（与 hitEntityId 同时给才生效，Persistent）
 
 		bool Valid() const
 		{
@@ -88,9 +92,19 @@ public:
 			curCameraUBO,
 			prevCameraUBO,
 			gbuffer.metallicRoughness,
-			textures.hitMotion
+			textures.hitMotion,
+			gbuffer.entityId,
+			gbuffer.prevEntityId,
+			textures.hitEntityId,
+			textures.hitEntityIdHistory
 		);
 		cmd->SubmitToQueue();
+
+		// 命中物体 ID 的「历史」就是上一次这里的值：和 historyColor/historyMoment 一样，累积用完就把这一帧的拷过去
+		const bool hasHitEntityId = textures.hitEntityId && !textures.hitEntityId->IsEmpty()
+			&& textures.hitEntityIdHistory && !textures.hitEntityIdHistory->IsEmpty();
+		if (hasHitEntityId)
+			Texture2D::CopyTextureAsync(cmd, textures.hitEntityId, textures.hitEntityIdHistory);
 
 		Texture2D::CopyTextureAsync(cmd, textures.temporalColor, textures.historyColor);
 		Texture2D::CopyTextureAsync(cmd, textures.temporalMoment, textures.historyMoment);

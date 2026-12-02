@@ -205,6 +205,9 @@ bool ImguiLayout::SaveCurrentScene(ProjectManager* projectManager)
 			}
 		};
 
+	// 先判断当前 guid 指向的场景资产是否还能找到：资产可能在别处被删除/移动，
+	// 这种情况下不能带着一个失效的 guid 往下走（原逻辑在这里会直接 fall through、
+	// 没有 return，是未定义行为）。判定失效就清空 guid，退回"另存为新文件"的分支。
 	if (!m_currentSceneAssetGuid.empty())
 	{
 		auto database = projectManager->GetDatabase();
@@ -230,8 +233,11 @@ bool ImguiLayout::SaveCurrentScene(ProjectManager* projectManager)
 				}
 			}
 		}
+		// 到这里说明 guid 非空，但资产找不到/类型不对/加载失败：视为资产已丢失，
+		// 清空 guid 后继续往下走到"另存为"分支，而不是悄悄返回未定义的结果。
+		m_currentSceneAssetGuid.clear();
 	}
-	else
+
 	{
 		std::string filePath;
 		if (!FileIO::SaveOneFile(
@@ -373,6 +379,19 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 		}
 		else if (m_pendingAction == "exit") {
 			glfwSetWindowShouldClose(window, true);
+		}
+		else if (m_pendingAction == "reloadModule") {
+			// 用户在保存确认弹窗里已经自己选过"保存/不保存"：这里只管重载，不替用户做决定。
+			std::string reloadError;
+			if (editorApp && !editorApp->Scene().ReloadGameplayModules(m_currentSceneAssetGuid, &reloadError))
+			{
+				s_sceneSaveErrorMessage = reloadError.empty() ? "模块重新加载失败。" : reloadError;
+			}
+			else
+			{
+				// 重新打开场景后旧的选中实体句柄已经失效（World 整个重建过）。
+				selectedEntity = Entity();
+			}
 		}
 		else if (m_pendingAction == "wantOpenProject") {
 			std::string filePath(m_wantOpenProjectPathBuffer);
@@ -531,10 +550,36 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 			if (ImGui::MenuItem("保存场景", nullptr, false,
 				editorApp->Scene().GetEditorState() == EditorWorldState::Editing && projectManager && projectManager->IsProjectOpen()))
 				SaveCurrentScene(projectManager);
+			// 风险提示：guid 为空（从未保存过的临时场景）或 guid 非空但数据库里找不到对应资产
+			// （很可能是刚被删除/移动）时，提前用黄色文字提醒——不要等用户点了保存/重新加载模块才发现。
+			if (projectManager && projectManager->IsProjectOpen())
+			{
+				if (m_currentSceneAssetGuid.empty())
+				{
+					ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.0f, 1.0f), "当前场景尚未保存为资产文件，继续操作可能丢失全部内容。");
+				}
+				else
+				{
+					auto database = projectManager->GetDatabase();
+					auto meta = database ? database->GetAssetMetaByGuid(m_currentSceneAssetGuid) : nullptr;
+					if (!meta || meta->type != AssetType::Scene)
+						ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.0f, 1.0f), "当前场景资产已找不到（可能被删除或移动），保存将另存为新文件。");
+				}
+			}
 			const bool canSetDefaultScene = editorApp->Scene().GetEditorState() == EditorWorldState::Editing
 				&& projectManager && projectManager->IsProjectOpen() && !m_currentSceneAssetGuid.empty();
 			if (ImGui::MenuItem("设为默认场景", nullptr, false, canSetDefaultScene))
 				projectManager->SetDefaultSceneGUID(m_currentSceneAssetGuid);
+			ImGui::Separator();
+			// 重新加载 GamePlayModule.dll：只在编辑态、且已打开工程时可点。
+			// 点击先走“保存项目”确认弹窗（和新建/打开/关闭一样的三选一：保存/不保存/取消），
+			// 用户选完之后才真正卸载旧 DLL、加载新 DLL、重新打开当前场景。
+			const bool canReloadModule = editorApp->Scene().GetEditorState() == EditorWorldState::Editing
+				&& projectManager && projectManager->IsProjectOpen();
+			if (ImGui::MenuItem("重新加载模块（热更新 DLL）", nullptr, false, canReloadModule)) {
+				if (!RequestProjectFlow(projectManager, "reloadModule", true))
+					ExecutePendingAction(window);
+			}
 			ImGui::Separator();
 			RenderOptionPanels::DrawMenu();		// 「渲染参数」二级菜单：各组参数的独立浮动面板
 			ImGui::EndMenu();

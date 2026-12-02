@@ -26,7 +26,8 @@ enum class AssetType {
 	Unknown = 0, Texture, Audio, Material, StaticMesh, StaticModel, Scene, Script,
 	UiDocument, UiStyle,   // .ui / .uistyle：UI 文档与样式
 	SkinnedMesh, SkinnedModel, Skeleton, AnimationClip,
-	Sprite, AnimatedImage
+	Sprite, AnimatedImage,
+	ParticleEmitter			// 粒子发射器资产：纯虚拟资产，和 Material 一样没有物理源文件，只存一份 EmitterParams 的 JSON 描述
 };
 
 using AssetPath = std::string;

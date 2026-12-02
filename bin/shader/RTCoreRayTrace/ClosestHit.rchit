@@ -20,6 +20,7 @@ struct InstanceInfo {
     uint skinned;               // 1 = 蒙皮网格，顶点要去蒙皮顶点缓冲里取
     uint skinnedVertexOffset;   // 该网格在蒙皮顶点缓冲里的起始顶点
     mat4 prevModel;             // 上一帧的模型矩阵（第一次出现时等于 model）
+    uint entityId;              // 所属实体，追加在末尾与 C++ 端 InstanceInfo 一致
 };
 
 struct HitPayLoad {
@@ -33,6 +34,7 @@ struct HitPayLoad {
     bool isHit;
     vec3 prevPosition;      // 命中点上一帧的世界位置（物体运动；反射的时域累积用）。没有运动信息时等于 position
     float coneLodBase;      // Ray Cone：0.5·log2(UV 面积 / 世界面积) - log2|n_geo · d|，rgen 再加 log2(锥宽) 和贴图分辨率
+    uint entityId;           // 命中物体的 entityId
 };
 
 layout(location = 0) rayPayloadInEXT HitPayLoad payload;
@@ -137,4 +139,5 @@ void main()
     payload.isHit = true;
     payload.prevPosition = prevWorldPos;
     payload.coneLodBase = rayConeLodBase(instanceInfo.model, v0, v1, v2);
+    payload.entityId = instanceInfo.entityId;
 }
