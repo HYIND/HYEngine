@@ -182,7 +182,10 @@ void EditorSelectionMaskPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, 
 		CollectSkinned(skinned.opaqueTwoSideItems, indirect.skinnedMesh_TwoSideCommand, selection, skinnedCommands);
 		skinnedOpaqueCount = skinnedCommands.size();
 		if (withTransparent)
-			CollectSkinned(skinned.transparentItems, indirect.transparentMesh_Command, selection, skinnedCommands);
+		{
+			CollectSkinned(skinned.transparentOneSideItems, indirect.transparentMesh_SkinnedOneSideCommand, selection, skinnedCommands);
+			CollectSkinned(skinned.transparentTwoSideItems, indirect.transparentMesh_SkinnedTwoSideCommand, selection, skinnedCommands);
+		}
 	}
 	const size_t skinnedTransparentCount = skinnedCommands.size() - skinnedOpaqueCount;
 

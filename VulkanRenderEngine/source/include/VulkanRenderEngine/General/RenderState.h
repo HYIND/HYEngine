@@ -208,35 +208,32 @@ struct RenderState
 		std::vector<IndirectDrawCommand> staticMesh_TwoSideCommand;
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_TransformAndMaterialIndices;
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_WorldAABB;
-		// 全局索引、含prevTransform的逐物体渲染数据：覆盖全部不透明物体（不管可见性），下标与
-		// staticMesh_OneSideCommand/TwoSideCommand 的 firstInstance 对齐（oneSide 在前、twoSide 在后，
-		// 和 ssbo_StaticMesh_WorldAABB 现有的拼接方式一致）。GPU 压缩绘制的前提：压缩 shader 原样
-		// 拷贝全局 IndirectDrawCommand 时，firstInstance 不需要重映射，GeometryPass 也不必每帧重建 renderdata。
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_GeometryRenderData;
-
-		// 不透明 GPU 压缩绘制：全局源命令的 GPU 镜像（PreCalculatePass 里和 CPU vector 一起上传），
-		// 下标是各自 side 内部的局部下标（0 起始），和 ssbo_StaticMesh_WorldAABB 的全局下标不是一回事——
-		// WorldAABB 用 globalOffset 换算（oneSide 从 0 开始，twoSide 从 oneSideCount 开始），
-		// 这两个 source 命令 buffer 各自独立、不需要 offset
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_OneSideSourceCommand;
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_TwoSideSourceCommand;
-
-		// HZBPass::GetOpaqueOcclusionCulling 的压缩输出：可见物体的 IndirectDrawCommand（原样拷贝，
-		// firstInstance 不变），大小按本帧 oneSide/twoSideSourceCommand 的全量上限分配（worst case 全可见）。
-		// GeometryPass 用 drawIndexedIndirectCount 直接消费，不读 CPU 端的可见数量
 		std::shared_ptr<IndirectBufferBlock> ssbo_StaticMesh_OneSideCompactedCommand;
 		std::shared_ptr<IndirectBufferBlock> ssbo_StaticMesh_TwoSideCompactedCommand;
-
-		// 压缩输出对应的可见计数（单个 uint，compute shader 里 atomicAdd 累加），
-		// 即 drawIndexedIndirectCount 的 countBuffer 来源，全程不经过 CPU 回读。
-		// 必须是 IndirectBufferBlock（而不是普通 StorageBlock）：countBuffer 要求
-		// VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT，普通 StorageBlock 的 usage 位里没有这个
 		std::shared_ptr<IndirectBufferBlock> ssbo_StaticMesh_OneSideDrawCount;
 		std::shared_ptr<IndirectBufferBlock> ssbo_StaticMesh_TwoSideDrawCount;
 
+		// 半透明 OIT 的 GPU 压缩绘制：和不透明的 ssbo_StaticMesh_* 同一套机制（全局源命令、
+		// 全局 AABB/GeometryRenderData、压缩输出、原子计数），只是数据源是 transparentItems。
+		// Sorted 模式完全不用这一组（Sorted 走 CPU 回读 + 全局排序逐物体绘制，见 sorted_transparentItems_cullRenderIndex）
+		std::vector<IndirectDrawCommand> transparentMesh_OneSideCommand;
+		std::vector<IndirectDrawCommand> transparentMesh_TwoSideCommand;
+		std::shared_ptr<StorageBlock> ssbo_TransparentMesh_WorldAABB;
+		std::shared_ptr<StorageBlock> ssbo_TransparentMesh_GeometryRenderData;
+		std::shared_ptr<StorageBlock> ssbo_TransparentMesh_OneSideSourceCommand;
+		std::shared_ptr<StorageBlock> ssbo_TransparentMesh_TwoSideSourceCommand;
+		std::shared_ptr<IndirectBufferBlock> ssbo_TransparentMesh_OneSideCompactedCommand;
+		std::shared_ptr<IndirectBufferBlock> ssbo_TransparentMesh_TwoSideCompactedCommand;
+		std::shared_ptr<IndirectBufferBlock> ssbo_TransparentMesh_OneSideDrawCount;
+		std::shared_ptr<IndirectBufferBlock> ssbo_TransparentMesh_TwoSideDrawCount;
+
 		std::vector<IndirectDrawCommand> skinnedMesh_OneSideCommand;
 		std::vector<IndirectDrawCommand> skinnedMesh_TwoSideCommand;
-		std::vector<IndirectDrawCommand> transparentMesh_Command;
+		std::vector<IndirectDrawCommand> transparentMesh_SkinnedOneSideCommand;
+		std::vector<IndirectDrawCommand> transparentMesh_SkinnedTwoSideCommand;
 		std::shared_ptr<StorageBlock> skinnedMesh_PaletteBuffer;
 		std::shared_ptr<StorageBlock> ssbo_SkinnedMesh_TransformAndMaterialIndices;
 		std::shared_ptr<StorageBlock> ssbo_SkinnedMesh_GeometryRenderData;

@@ -23,4 +23,8 @@ private:
 	// 下标与 staticMesh_OneSideCommand/TwoSideCommand 的 firstInstance 对齐
 	void AnlysisIndirectCommands(RenderState& state, std::vector<TransAndMaterialIndex>& staticMesh_TransformAndMaterialIndices,
 		std::vector<AABB>& worldAABBs, std::vector<GeometryRenderData>& geometryRenderData);
+
+	// 半透明 OIT 专用：和 AnlysisIndirectCommands 同样的分组/全局索引逻辑，数据源是 transparentItems，
+	// 按材质 GetTwoSided() 分组（transparentItems_renderIndex，首次调用时懒建），只在 OIT 模式下调用
+	void AnlysisTransparentIndirectCommands(RenderState& state, std::vector<AABB>& worldAABBs, std::vector<GeometryRenderData>& geometryRenderData);
 };

@@ -5,6 +5,7 @@
 #include "VulkanRenderEngine/General/RenderState.h"
 #include "RenderPassBase.h"
 
+#include "VulkanRenderEngine/General/RenderItem.h"
 
 class TransparentPass : public RenderPassBase
 {
@@ -25,7 +26,17 @@ public:
 	virtual void FrameEnd(RenderGraph::FrameDataRegistry& registry, RenderState& state) override;
 
 private:
-	void PrepareStaticItems(RenderState& state, bool sorted);
+	// Sorted 模式：static + skinned 半透明物体合并统一按全局深度排序，逐物体绘制时按来源
+	// （static/skinned）和正反面（GetTwoSided）分别切换绑定和 cull mode。
+	// 合并排序是必须的：如果 static 和 skinned 分开绘制（先画完一批再画另一批），
+	// 交错在不同深度的物体（例如 one-two-one 这种顺序）混合结果会不对
+	struct SortedEntry
+	{
+		bool isSkinned = false;
+		bool isTwoSided = false;
+		IndirectDrawCommand command;	// 已经带正确 firstInstance（static: 紧凑下标；skinned: SkinnedPass 产出的全局下标）
+	};
+	void PrepareSortedItems(RenderState& state);
 	void ExecuteSorted(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state);
 	void ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state);
 
@@ -38,7 +49,6 @@ private:
 	std::shared_ptr<GraphicsPipeline> _oitCompositeShader;	// OIT：全屏合成
 
 	std::shared_ptr<StorageBlock> _renderDataBlock;			// static 网格的 curTransform/prevTransform/materialIndex
-	std::vector<IndirectDrawCommand> _commands;				// 已按由远到近排好序的静态命令
-	std::vector<GeometryRenderData> _renderData;			// 与 _commands 一一对应
-	std::vector<size_t> _sortedItemIndex;					// 排好序的 transparentItems 下标
+	std::vector<GeometryRenderData> _renderData;			// 紧凑重编号后的 static GeometryRenderData（上传给 _renderDataBlock）
+	std::vector<SortedEntry> _sortedEntries;				// static+skinned 合并后，按全局深度由远到近排好序的绘制条目
 };

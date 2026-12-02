@@ -181,7 +181,11 @@ namespace Render
 			item.poseHistory = data->poseHistory;
 			bool isTransprant = (mode == AlphaMode::Blend);
 			if (isTransprant) {
-				renderData.transparentItems.push_back(item);
+				auto& material = item.meshinfo.material;
+				if (material->GetTwoSided())
+					renderData.transparentTwoSideItems.push_back(item);
+				else
+					renderData.transparentOneSideItems.push_back(item);
 			}
 			else
 			{

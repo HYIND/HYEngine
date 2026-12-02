@@ -34,6 +34,21 @@ private:
 	void GetTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state);
 
 private:
+	void GetSortedTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state);
+	void GetOitTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state);
+
+	void DispatchCompactOcclusionCulling(
+		const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
+		std::shared_ptr<Texture2D>& HZBMap,
+		RenderState& state,
+		size_t count,
+		uint32_t globalOffset,
+		const std::shared_ptr<StorageBlock>& worldAABB,
+		const std::shared_ptr<StorageBlock>& sourceCommand,
+		std::shared_ptr<IndirectBufferBlock>& compactedCommand,
+		std::shared_ptr<IndirectBufferBlock>& drawCount);
+
+private:
 	std::shared_ptr<GraphicsPipeline> _depthShader;
 	std::shared_ptr<ComputePipeline> _HZBShader;
 	std::shared_ptr<ComputePipeline> _occlusionCullShader;

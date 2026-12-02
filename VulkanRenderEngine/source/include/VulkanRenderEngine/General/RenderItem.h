@@ -33,7 +33,9 @@ namespace VKRenderObjectData
 		RenderIndex opaqueItems_renderIndex;
 		RenderIndex opaqueItems_cullRenderIndex;
 
-		std::vector<size_t> transparentItems_cullRenderIndex;
+		RenderIndex transparentItems_renderIndex;
+		std::vector<size_t> sorted_transparentItems_cullRenderIndex;
+		RenderIndex oit_transparentItems_cullRenderIndex;
 
 		std::vector<std::shared_ptr<BaseEffectProperties>> effectItems;
 		std::vector<std::shared_ptr<const ParticleFrameData>> particleFrames;
@@ -50,6 +52,9 @@ namespace VKRenderObjectData
 
 		std::vector<SkinnedMeshItem> opaqueOneSideItems;
 		std::vector<SkinnedMeshItem> opaqueTwoSideItems;
-		std::vector<SkinnedMeshItem> transparentItems;
+		// 半透明按正反面分组，和 opaqueOneSideItems/opaqueTwoSideItems 对称；
+		// 替代原来单一的 transparentItems（不分组、固定 cull mode 的旧字段已移除）
+		std::vector<SkinnedMeshItem> transparentOneSideItems;
+		std::vector<SkinnedMeshItem> transparentTwoSideItems;
 	};
 }

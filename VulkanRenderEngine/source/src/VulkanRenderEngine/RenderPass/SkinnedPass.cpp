@@ -53,11 +53,13 @@ void SkinnedPass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer> cmd,
 	if (!cmd) return;
 
 	auto& skinnedRenderData = state.objects.sceneSkinnedRenderData;
-	if (!_skinningShader.IsValid() || (skinnedRenderData.opaqueOneSideItems.empty() && skinnedRenderData.opaqueTwoSideItems.empty() && skinnedRenderData.transparentItems.empty()))
+	if (!_skinningShader.IsValid() || (skinnedRenderData.opaqueOneSideItems.empty() && skinnedRenderData.opaqueTwoSideItems.empty()
+		&& skinnedRenderData.transparentOneSideItems.empty() && skinnedRenderData.transparentTwoSideItems.empty()))
 	{
 		state.indirectCommands.skinnedMesh_OneSideCommand.clear();
 		state.indirectCommands.skinnedMesh_TwoSideCommand.clear();
-		state.indirectCommands.transparentMesh_Command.clear();
+		state.indirectCommands.transparentMesh_SkinnedOneSideCommand.clear();
+		state.indirectCommands.transparentMesh_SkinnedTwoSideCommand.clear();
 		if (state.curFrameSkinnedData)state.curFrameSkinnedData->poses.clear();
 		state.indirectCommands.skinnedMesh_PaletteBuffer.reset();
 		state.indirectCommands.ssbo_SkinnedMesh_TransformAndMaterialIndices.reset();
@@ -68,13 +70,15 @@ void SkinnedPass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer> cmd,
 
 	std::vector<IndirectDrawCommand> skinnedMesh_OneSideCommand;
 	std::vector<IndirectDrawCommand> skinnedMesh_TwoSideCommand;
-	std::vector<IndirectDrawCommand> transparentMesh_Command;
+	std::vector<IndirectDrawCommand> transparentMesh_SkinnedOneSideCommand;
+	std::vector<IndirectDrawCommand> transparentMesh_SkinnedTwoSideCommand;
 
 	using DataType = std::tuple<std::vector<SceneSkinnedRenderData::SkinnedMeshItem>&, std::vector<IndirectDrawCommand>&>;
 	std::vector<DataType> data = {
 		DataType{skinnedRenderData.opaqueOneSideItems, skinnedMesh_OneSideCommand } ,
 		DataType{skinnedRenderData.opaqueTwoSideItems,skinnedMesh_TwoSideCommand} ,
-		DataType{skinnedRenderData.transparentItems,transparentMesh_Command }
+		DataType{skinnedRenderData.transparentOneSideItems,transparentMesh_SkinnedOneSideCommand} ,
+		DataType{skinnedRenderData.transparentTwoSideItems,transparentMesh_SkinnedTwoSideCommand}
 	};
 
 	std::vector<VKRenderContext::BoneMatrices> paletteMatrices;
@@ -165,7 +169,8 @@ void SkinnedPass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer> cmd,
 
 	state.indirectCommands.skinnedMesh_OneSideCommand = std::move(skinnedMesh_OneSideCommand);
 	state.indirectCommands.skinnedMesh_TwoSideCommand = std::move(skinnedMesh_TwoSideCommand);
-	state.indirectCommands.transparentMesh_Command = std::move(transparentMesh_Command);
+	state.indirectCommands.transparentMesh_SkinnedOneSideCommand = std::move(transparentMesh_SkinnedOneSideCommand);
+	state.indirectCommands.transparentMesh_SkinnedTwoSideCommand = std::move(transparentMesh_SkinnedTwoSideCommand);
 }
 
 std::vector<IndirectDrawCommand> SkinnedPass::AnlysisSkinnedIndirectCommands(

@@ -56,6 +56,10 @@ private:
 	// 编辑器：透明物体写实体 ID（见 TransparentPickOpacity）。tempDepth：和 gDepthStencil 同格式的临时深度
 	void RenderTransparentEntityIds(RenderGraph::FrameDataRegistry& registry, const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state,
 		const std::shared_ptr<Texture2D>& gEntityId, const std::shared_ptr<Texture2D>& gDepthStencil, const std::shared_ptr<Texture2D>& tempDepth);
+	void RenderTransparentEntityIdsSorted(RenderGraph::FrameDataRegistry& registry, const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state,
+		const std::shared_ptr<Texture2D>& gEntityId, const std::shared_ptr<Texture2D>& tempDepth);
+	void RenderTransparentEntityIdsOit(RenderGraph::FrameDataRegistry& registry, const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state,
+		const std::shared_ptr<Texture2D>& gEntityId, const std::shared_ptr<Texture2D>& tempDepth);
 
 private:
 	std::shared_ptr<GraphicsPipeline> _staticShader;

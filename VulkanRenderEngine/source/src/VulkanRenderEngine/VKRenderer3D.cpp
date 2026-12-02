@@ -1626,13 +1626,15 @@ void VKRenderer3D::ResolveFrameHistory(RenderState& state, Frame3DData& data)
 	resolve(staticRenderData.transparentItems);
 	resolve(skinnedRenderData.opaqueOneSideItems);
 	resolve(skinnedRenderData.opaqueTwoSideItems);
-	resolve(skinnedRenderData.transparentItems);
+	resolve(skinnedRenderData.transparentOneSideItems);
+	resolve(skinnedRenderData.transparentTwoSideItems);
 
 	commit(staticRenderData.opaqueItems);
 	commit(staticRenderData.transparentItems);
 	commit(skinnedRenderData.opaqueOneSideItems);
 	commit(skinnedRenderData.opaqueTwoSideItems);
-	commit(skinnedRenderData.transparentItems);
+	commit(skinnedRenderData.transparentOneSideItems);
+	commit(skinnedRenderData.transparentTwoSideItems);
 }
 
 void VKRenderer3D::SetupRenderState(RenderState& state, const Frame3DData& data)
@@ -1686,7 +1688,8 @@ void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
 		updateMesh(state->objects.sceneStaticRenderData.transparentItems);
 		updateMesh(state->objects.sceneSkinnedRenderData.opaqueOneSideItems);
 		updateMesh(state->objects.sceneSkinnedRenderData.opaqueTwoSideItems);
-		updateMesh(state->objects.sceneSkinnedRenderData.transparentItems);
+		updateMesh(state->objects.sceneSkinnedRenderData.transparentOneSideItems);
+		updateMesh(state->objects.sceneSkinnedRenderData.transparentTwoSideItems);
 
 		// 粒子用到的材质 / 自定义模型：按批次登记（一个批次内渲染参数相同，不用逐粒子看）
 		auto updateParticleRenderInfo = [&](const ParticleRenderInfo& renderInfo)

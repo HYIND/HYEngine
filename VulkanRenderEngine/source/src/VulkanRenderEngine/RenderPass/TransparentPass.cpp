@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <execution>
 #include <fstream>
+#include <numeric>
 
 using namespace VKRenderObjectData;
 
@@ -97,7 +98,9 @@ TransparentPass::TransparentPass(
 
 		config.SetDepthStencilAttachmentFormat(vk::Format::eD24UnormS8Uint);
 		config.SetDepthTest(true, false);
-		config.SetCullMode(vk::CullModeFlagBits::eBack);
+		// 双面材质支持：cull mode 改成动态声明，绘制前按物体的 GetTwoSided() 逐个设置
+		// （和 _sortedShader 一样），不再固定烘成 eBack
+		config.AddDynamicState(vk::DynamicState::eCullMode);
 
 		config
 			.AddStorageBuffer(2)
@@ -142,97 +145,158 @@ bool TransparentPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, Re
 bool TransparentPass::HasDrawableItems(RenderState& state) const
 {
 	return !state.objects.sceneStaticRenderData.transparentItems.empty()
-		|| !state.indirectCommands.transparentMesh_Command.empty();
+		|| !state.objects.sceneSkinnedRenderData.transparentOneSideItems.empty()
+		|| !state.objects.sceneSkinnedRenderData.transparentTwoSideItems.empty();
 }
 
-void TransparentPass::PrepareStaticItems(RenderState& state, bool sorted)
+void TransparentPass::PrepareSortedItems(RenderState& state)
 {
 	auto& items = state.objects.sceneStaticRenderData.transparentItems;
-	auto& cullIndex = state.objects.sceneStaticRenderData.transparentItems_cullRenderIndex;
+	auto& cullIndex = state.objects.sceneStaticRenderData.sorted_transparentItems_cullRenderIndex;
 
-	_sortedItemIndex.clear();
-	_commands.clear();
+	_sortedEntries.clear();
 	_renderData.clear();
 
-	if (items.empty() || cullIndex.empty())
+	// 蒙皮半透明物体不参与遮挡剔除，全量都是候选（和 static 的 cullIndex 性质不同：
+	// static 已经过视锥+遮挡剔除，skinned 还没有，这里直接拿 SceneSkinnedRenderData 的全量列表）
+	auto& skinnedOneSideItems = state.objects.sceneSkinnedRenderData.transparentOneSideItems;
+	auto& skinnedTwoSideItems = state.objects.sceneSkinnedRenderData.transparentTwoSideItems;
+	auto& skinnedOneSideCommands = state.indirectCommands.transparentMesh_SkinnedOneSideCommand;
+	auto& skinnedTwoSideCommands = state.indirectCommands.transparentMesh_SkinnedTwoSideCommand;
+
+	const bool hasStatic = !items.empty() && !cullIndex.empty();
+	const bool hasSkinned = !skinnedOneSideItems.empty() || !skinnedTwoSideItems.empty();
+	if (!hasStatic && !hasSkinned)
 		return;
 
-	if (sorted)
+	const glm::mat4& view = state.camera.view;
+
+	// 视空间 z 就是深度：view * center 之后取 -z，越大越远
+	auto ViewDepthOfPoint = [&](const glm::vec3& worldPos) -> float
+		{
+			glm::vec3 viewCenter = glm::vec3(view * glm::vec4(worldPos, 1.0f));
+			return -viewCenter.z;
+		};
+	// static：用 AABB 中心（StaticMesh 有 GetAABB()，精度更高）
+	auto ViewDepthOfStatic = [&](const VKRenderObjectData::Item& item, const std::shared_ptr<StaticMesh>& mesh) -> float
+		{
+			if (!mesh) return 0.f;
+			AABB aabb = mesh->GetAABB();
+			aabb.MakeTransform(item.transform);
+			glm::vec3 center = (aabb.min + aabb.max) * 0.5f;
+			return ViewDepthOfPoint(center);
+		};
+	// skinned：SkinnedMesh 没有 GetAABB()，用 transform 的平移分量估算（排序键不要求精确边界）
+	auto ViewDepthOfSkinned = [&](const VKRenderObjectData::Item& item) -> float
+		{
+			return ViewDepthOfPoint(glm::vec3(item.transform[3]));
+		};
+
+	// 统一的候选条目：static 用紧凑重编号（本函数结尾重新生成 firstInstance），skinned 直接
+	// 复用 SkinnedPass 已经产出的 command（firstInstance 已经是全局 GeometryRenderData 下标，
+	// 不需要也不能重新编号——见 gl_BaseInstance 查表机制）
+	struct Candidate { float depth; SortedEntry entry; };
+	std::vector<Candidate> candidates;
+
+	// ── static 候选：和原来一样先收集按 cullIndex 筛过的物体，但这里先不建紧凑命令，
+	// 等合并排序完成后再统一重新编号（static 的 firstInstance 依赖它在 _renderData 里的最终位置）──
+	std::vector<size_t> staticMeshIndices;	// 并行于 candidates 里 isSkinned==false 的部分，暂存 items 下标
+	if (hasStatic)
 	{
-		const glm::mat4& view = state.camera.view;
+		candidates.reserve(candidates.size() + cullIndex.size());
+		for (size_t meshIndex : cullIndex)
+		{
+			if (meshIndex >= items.size())
+				continue;
+			auto& item = items[meshIndex];
+			SortedEntry entry;
+			entry.isSkinned = false;
+			entry.isTwoSided = item.meshinfo.material && item.meshinfo.material->GetTwoSided();
+			candidates.push_back(Candidate{ ViewDepthOfStatic(item, item.meshinfo.mesh), entry });
+			staticMeshIndices.push_back(meshIndex);
+		}
+	}
 
-		// 视空间 z 就是深度：view * center 之后取 -z，越大越远
-		auto ViewDepth = [&](size_t meshIndex) -> float
+	// ── skinned 候选：直接用 SkinnedPass 产出的 command（含正确 firstInstance），
+	// 跳过 instanceCount==0 的（mesh/material 缺失，SkinnedPass 已经判过） ──
+	auto collectSkinned = [&](std::vector<VKRenderObjectData::SceneSkinnedRenderData::SkinnedMeshItem>& skinnedItems,
+		std::vector<IndirectDrawCommand>& skinnedCommands, bool isTwoSided)
+		{
+			const size_t count = std::min(skinnedItems.size(), skinnedCommands.size());
+			for (size_t i = 0; i < count; i++)
 			{
-				AABB aabb = items[meshIndex].meshinfo.mesh->GetAABB();
-				aabb.MakeTransform(items[meshIndex].transform);
-				glm::vec3 center = (aabb.min + aabb.max) * 0.5f;
-				glm::vec3 viewCenter = glm::vec3(view * glm::vec4(center, 1.0f));
-				return -viewCenter.z;
-			};
-
-		using SortData = std::pair<float, size_t>;
-		std::vector<SortData> sortedList;
-		sortedList.resize(cullIndex.size(), SortData(0.f, std::numeric_limits<uint32_t>::max()));
-
-		std::for_each(std::execution::par,
-			std::views::enumerate(cullIndex).begin(),
-			std::views::enumerate(cullIndex).end(),
-			[&](const auto& pair)
-			{
-				const auto& [idx, meshIndex] = pair;
-				sortedList[idx] = std::pair<float, size_t>(ViewDepth(meshIndex), meshIndex);
+				if (skinnedCommands[i].instanceCount == 0)
+					continue;
+				SortedEntry entry;
+				entry.isSkinned = true;
+				entry.isTwoSided = isTwoSided;
+				entry.command = skinnedCommands[i];
+				candidates.push_back(Candidate{ ViewDepthOfSkinned(skinnedItems[i]), entry });
 			}
-		);
-
-		std::sort(sortedList.begin(), sortedList.end(),
-			[](const auto& lhs, const auto& rhs) { return lhs.first > rhs.first; });
-
-		_sortedItemIndex.reserve(sortedList.size());
-		for (auto& entry : sortedList)
-			_sortedItemIndex.push_back(entry.second);
-	}
-	else
+		};
+	if (hasSkinned)
 	{
-		_sortedItemIndex.assign(cullIndex.begin(), cullIndex.end());
+		collectSkinned(skinnedOneSideItems, skinnedOneSideCommands, false);
+		collectSkinned(skinnedTwoSideItems, skinnedTwoSideCommands, true);
 	}
 
-	_commands.resize(_sortedItemIndex.size());
-	_renderData.resize(_sortedItemIndex.size());
+	// ── 按全局深度整体排序（由远到近），static 和 skinned 混在一起比较，保证跨来源交错正确 ──
+	std::vector<size_t> order(candidates.size());
+	std::iota(order.begin(), order.end(), 0);
+	std::sort(order.begin(), order.end(),
+		[&](size_t lhs, size_t rhs) { return candidates[lhs].depth > candidates[rhs].depth; });
 
+	// ── 排序结果里，static 部分现在重新按最终顺序紧凑编号（firstInstance = 在 _renderData 里的位置），
+	// skinned 部分的 command 原样保留（firstInstance 已经是正确的全局下标，不能动） ──
+	_sortedEntries.reserve(candidates.size());
 	auto indirectManager = IndirectDrawManager::Instance();
-
+	size_t staticCandidateCursor = 0;	// candidates 里 static 部分的游标，用来定位 staticMeshIndices
 	indirectManager->WithSharedLock(
 		{ IndirectDrawManager::SharedLockType::Mesh, IndirectDrawManager::SharedLockType::Material },
 		[&]()
 		{
-			for (size_t i = 0; i < _sortedItemIndex.size(); i++)
+			for (size_t candidateIdx : order)
 			{
-				auto& item = items[_sortedItemIndex[i]];
-				IndirectDrawCommand& command = _commands[i];
-				GeometryRenderData& data = _renderData[i];
+				SortedEntry entry = candidates[candidateIdx].entry;
+				if (entry.isSkinned)
+				{
+					_sortedEntries.push_back(entry);
+					continue;
+				}
 
+				// static：candidates 里按 cullIndex 顺序push的，和 staticMeshIndices 下标一一对应，
+				// 但 candidateIdx 是 candidates 里的绝对下标——static 部分正好是 candidates 最前面
+				// cullIndex.size() 个（因为我们先 push static 再 push skinned），所以 candidateIdx
+				// 直接就是 staticMeshIndices 的下标（当 candidateIdx < staticMeshIndices.size()）
+				const size_t meshIndex = staticMeshIndices[candidateIdx];
+				auto& item = items[meshIndex];
+
+				GeometryRenderData data;
 				data.curTransform = item.transform;
 				data.prevTransform = item.prevTransform;
 
 				uint64_t materialIndex = 0;
-				if (indirectManager->GetMaterialIndex_LockFree(*item.meshinfo.material, materialIndex))
+				if (item.meshinfo.material && indirectManager->GetMaterialIndex_LockFree(*item.meshinfo.material, materialIndex))
 					data.materialIndex = static_cast<uint32_t>(materialIndex);
 
+				IndirectDrawCommand command{};
 				IndirectDrawMeta meta;
-				if (!indirectManager->GetIndirectDrawMeta_LockFree(*item.meshinfo.mesh, meta))
+				if (!item.meshinfo.mesh || !indirectManager->GetIndirectDrawMeta_LockFree(*item.meshinfo.mesh, meta))
 				{
-					// 没有 meta 的物体：instanceCount = 0，间接命令里直接跳过
 					command.instanceCount = 0;
-					command.firstInstance = static_cast<uint32_t>(i);
-					continue;
+				}
+				else
+				{
+					command.indexCount = meta.indexCount;
+					command.firstIndex = meta.firstIndex;
+					command.vertexOffset = meta.vertexOffset;
+					command.instanceCount = 1;
+					command.firstInstance = static_cast<uint32_t>(_renderData.size());
 				}
 
-				command.indexCount = meta.indexCount;
-				command.firstIndex = meta.firstIndex;
-				command.vertexOffset = meta.vertexOffset;
-				command.instanceCount = 1;
-				command.firstInstance = static_cast<uint32_t>(i);
+				entry.command = command;
+				_renderData.push_back(data);
+				_sortedEntries.push_back(entry);
 			}
 		});
 }
@@ -251,20 +315,24 @@ void TransparentPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, Rende
 
 void TransparentPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)
 {
-	PrepareStaticItems(state, state.option.transparentParams.mode != Scene3DRenderOption::TransparentMode::OIT);
-
-	if (_commands.empty() && state.indirectCommands.transparentMesh_Command.empty())
-		return;
-
 	switch (state.option.transparentParams.mode)
 	{
 	case Scene3DRenderOption::TransparentMode::OIT:
 	{
+		// OIT 不走 PrepareSortedItems（那套 CPU 排序+紧凑数组只服务 Sorted），
+		// 直接看全局（未剔除）命令数作为“这个场景有没有半透明物体”的判断，和不透明路径一致
+		auto& indirect = state.indirectCommands;
+		if (indirect.transparentMesh_OneSideCommand.empty() && indirect.transparentMesh_TwoSideCommand.empty()
+			&& indirect.transparentMesh_SkinnedOneSideCommand.empty() && indirect.transparentMesh_SkinnedTwoSideCommand.empty())
+			return;
 		ExecuteOit(cmdCtx, registry, ctx, state);
 		break;
 	}
 	case Scene3DRenderOption::TransparentMode::Sorted:
 	{
+		PrepareSortedItems(state);
+		if (_sortedEntries.empty())
+			return;
 		ExecuteSorted(cmdCtx, registry, ctx, state);
 		break;
 	}
@@ -290,33 +358,19 @@ void TransparentPass::ExecuteSorted(RenderGraph::PassFrameCmdContext& cmdCtx, Re
 	const auto colorView = targetColorBuffer->GetImageView(vk::ImageAspectFlagBits::eColor);
 	const auto depthView = targetDepthBuffer->GetImageView(vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil);
 
-	std::shared_ptr<IndirectBufferBlock> transparentStaticCommandBuffer;
-	std::shared_ptr<IndirectBufferBlock> transparentSkinnedCommandBuffer;
-	if (!_commands.empty())
-	{
+	const bool hasAnyStatic = std::any_of(_sortedEntries.begin(), _sortedEntries.end(), [](const SortedEntry& e) { return !e.isSkinned; });
+	if (hasAnyStatic)
 		UploadStaticData(cmd);
-		auto& commandBuffer = transparentStaticCommandBuffer;
-		uint32_t size = _commands.size() * sizeof(IndirectDrawCommand);
-		commandBuffer = std::make_shared<IndirectBufferBlock>(size);
-		commandBuffer->WriteDataAsync(cmd, _commands.data(), size);
-		commandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
-	}
 
-	auto& skinnedCommands = state.indirectCommands.transparentMesh_Command;
-	bool hasSkinned = !skinnedCommands.empty()
+	const bool hasSkinnedEntries = std::any_of(_sortedEntries.begin(), _sortedEntries.end(), [](const SortedEntry& e) { return e.isSkinned; });
+	bool hasSkinned = hasSkinnedEntries
 		&& state.curFrameSkinnedData
 		&& state.curFrameSkinnedData->skinnedMesh_VertexBuffer
 		&& state.curFrameSkinnedData->skinnedMesh_VertexBuffer->buffer
 		&& state.indirectCommands.ssbo_SkinnedMesh_GeometryRenderData;
 
-	if (hasSkinned)
-	{
-		auto& commandBuffer = transparentSkinnedCommandBuffer;
-		uint32_t size = skinnedCommands.size() * sizeof(IndirectDrawCommand);
-		commandBuffer = std::make_shared<IndirectBufferBlock>(size);
-		commandBuffer->WriteDataAsync(cmd, skinnedCommands.data(), size);
-		commandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
-	}
+	if (_sortedEntries.empty() || (!hasAnyStatic && !hasSkinned))
+		return;
 
 	DynamicViewport viewport(state.framebuffer.width, state.framebuffer.height);
 	DynamicRenderInfo renderInfo;
@@ -328,53 +382,56 @@ void TransparentPass::ExecuteSorted(RenderGraph::PassFrameCmdContext& cmdCtx, Re
 	cmd->beginRendering(renderInfo);
 	cmd->setDynamicViewport(viewport);
 
-
-	if (!_commands.empty())
+	// static+skinned 合并后按全局深度严格排序逐物体绘制：遇到来源切换（static↔skinned）就
+	// 重新 Bind（切换 binding 2 的 GeometryRenderData）+ 重新绑定 vertex buffer，每个物体按自己
+	// 材质的 GetTwoSided() 单独设置 cull mode。放弃 indirect 批量绘制，但这是保证跨正反面/
+	// 跨来源物体之间混合顺序完全正确的唯一办法（和 UE 等主流引擎的做法一致：半透明排序
+	// 本来就是逐物体级别的，参见 one-two-one 交错顺序问题的分析）
 	{
-		GraphicsBindingRecord binding;
-		binding.SetStorageBlock(_renderDataBlock, 2);
-		binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);
-		binding.SetBindlessMaterialTexture(indirectManager->GetMaterialSSBO(), BindlessTextureManager::Instance());
-		binding.SetUniformTexture(atlasShadowMap, vk::ImageAspectFlagBits::eDepth, 8);
-		binding.SetLightStorageData(
-			state.lights.ssbo_dirLightMeta,
-			state.lights.ssbo_dirLightCascade,
-			state.lights.ssbo_pointLightMeta,
-			state.lights.ssbo_spotLightMeta,
-			state.lights.ssbo_dirLightCascadeDistances
-		);
+		std::shared_ptr<VertexBufferBlock> skinnedVertices;
+		if (hasSkinned)
+			skinnedVertices = state.curFrameSkinnedData->skinnedMesh_VertexBuffer->buffer;
 
-		_sortedShader->Bind(cmd, binding);
+		auto makeSharedBinding = [&](bool isSkinned) -> GraphicsBindingRecord
+			{
+				GraphicsBindingRecord binding;
+				binding.SetStorageBlock(isSkinned ? state.indirectCommands.ssbo_SkinnedMesh_GeometryRenderData : _renderDataBlock, 2);
+				binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);
+				binding.SetBindlessMaterialTexture(indirectManager->GetMaterialSSBO(), BindlessTextureManager::Instance());
+				binding.SetUniformTexture(atlasShadowMap, vk::ImageAspectFlagBits::eDepth, 8);
+				binding.SetLightStorageData(
+					state.lights.ssbo_dirLightMeta,
+					state.lights.ssbo_dirLightCascade,
+					state.lights.ssbo_pointLightMeta,
+					state.lights.ssbo_spotLightMeta,
+					state.lights.ssbo_dirLightCascadeDistances
+				);
+				return binding;
+			};
 
-		cmd->setCullMode(vk::CullModeFlagBits::eBack);
-		cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
-		cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
-		cmd->drawIndexedIndirect(transparentStaticCommandBuffer, _commands.size());
-	}
+		// 当前已绑定的来源（-1 = 还没绑定过），避免每个物体都重新 Bind/重新绑 vertex buffer
+		int boundSource = -1;	// 0 = static, 1 = skinned
+		for (const SortedEntry& entry : _sortedEntries)
+		{
+			if (entry.command.instanceCount == 0)
+				continue;
+			if (entry.isSkinned && !hasSkinned)
+				continue;	// 蒙皮数据没准备好（本帧没有有效的 skinnedVertices 等），跳过
 
-	if (hasSkinned)
-	{
-		auto skinnedVertices = state.curFrameSkinnedData->skinnedMesh_VertexBuffer->buffer;
+			const int source = entry.isSkinned ? 1 : 0;
+			if (source != boundSource)
+			{
+				GraphicsBindingRecord binding = makeSharedBinding(entry.isSkinned);
+				_sortedShader->Bind(cmd, binding);
+				cmd->bindVertexBuffers(entry.isSkinned ? skinnedVertices : indirectManager->GetVertexBlock());
+				cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
+				boundSource = source;
+			}
 
-		GraphicsBindingRecord binding;
-		binding.SetStorageBlock(state.indirectCommands.ssbo_SkinnedMesh_GeometryRenderData, 2);
-		binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);
-		binding.SetBindlessMaterialTexture(indirectManager->GetMaterialSSBO(), BindlessTextureManager::Instance());
-		binding.SetUniformTexture(atlasShadowMap, vk::ImageAspectFlagBits::eDepth, 8);
-		binding.SetLightStorageData(
-			state.lights.ssbo_dirLightMeta,
-			state.lights.ssbo_dirLightCascade,
-			state.lights.ssbo_pointLightMeta,
-			state.lights.ssbo_spotLightMeta,
-			state.lights.ssbo_dirLightCascadeDistances
-		);
-
-		_sortedShader->Bind(cmd, binding);
-
-		cmd->setCullMode(vk::CullModeFlagBits::eBack);
-		cmd->bindVertexBuffers(skinnedVertices);
-		cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
-		cmd->drawIndexedIndirect(transparentSkinnedCommandBuffer, skinnedCommands.size());
+			cmd->setCullMode(entry.isTwoSided ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack);
+			const IndirectDrawCommand& command = entry.command;
+			cmd->drawIndexed(command.indexCount, command.instanceCount, command.firstIndex, command.vertexOffset, command.firstInstance);
+		}
 	}
 
 	cmd->endRendering();
@@ -408,32 +465,43 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 	// ---------------- 累积：所有半透明不分先后地加进 accum/reveal ----------------
 	{
 
-		std::shared_ptr<IndirectBufferBlock> transparentStaticCommandBuffer;
-		std::shared_ptr<IndirectBufferBlock> transparentSkinnedCommandBuffer;
-		if (!_commands.empty())
-		{
-			UploadStaticData(cmd);
-			auto& commandBuffer = transparentStaticCommandBuffer;
-			uint32_t size = _commands.size() * sizeof(IndirectDrawCommand);
-			commandBuffer = std::make_shared<IndirectBufferBlock>(size);
-			commandBuffer->WriteDataAsync(cmd, _commands.data(), size);
-			commandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
-		}
+		// 静态网格：和不透明路径一样消费 GPU 压缩绘制的结果（PreCalculatePass 产出全局
+		// GeometryRenderData，HZBPass::GetOitTransparentOcclusionCulling 当帧产出压缩命令/计数），
+		// 全程无 CPU 回读、不需要 PrepareStaticItems/UploadStaticData 那套排序逻辑
+		// （PrepareStaticItems 现已改名 PrepareSortedItems，只服务 Sorted 模式）
+		auto& indirect = state.indirectCommands;
+		const size_t oneSideCount = indirect.transparentMesh_OneSideCommand.size();
+		const size_t twoSideCount = indirect.transparentMesh_TwoSideCommand.size();
+		const bool hasStatic = (oneSideCount > 0 || twoSideCount > 0) && indirect.ssbo_TransparentMesh_GeometryRenderData;
 
-		auto& skinnedCommands = state.indirectCommands.transparentMesh_Command;
-		bool hasSkinned = !skinnedCommands.empty()
+		// 蒙皮网格：按正反面分两组（和不透明蒙皮一样），OIT 的混合顺序无关，各自一次
+		// indirect 批量绘制即可，不需要像 Sorted 那样和 static 合并排序
+		auto& skinnedOneSideCommands = state.indirectCommands.transparentMesh_SkinnedOneSideCommand;
+		auto& skinnedTwoSideCommands = state.indirectCommands.transparentMesh_SkinnedTwoSideCommand;
+		bool hasSkinned = (!skinnedOneSideCommands.empty() || !skinnedTwoSideCommands.empty())
 			&& state.curFrameSkinnedData
 			&& state.curFrameSkinnedData->skinnedMesh_VertexBuffer
 			&& state.curFrameSkinnedData->skinnedMesh_VertexBuffer->buffer
 			&& state.indirectCommands.ssbo_SkinnedMesh_GeometryRenderData;
 
+		std::shared_ptr<IndirectBufferBlock> skinnedOneSideCommandBuffer;
+		std::shared_ptr<IndirectBufferBlock> skinnedTwoSideCommandBuffer;
 		if (hasSkinned)
 		{
-			auto& commandBuffer = transparentSkinnedCommandBuffer;
-			uint32_t size = skinnedCommands.size() * sizeof(IndirectDrawCommand);
-			commandBuffer = std::make_shared<IndirectBufferBlock>(size);
-			commandBuffer->WriteDataAsync(cmd, skinnedCommands.data(), size);
-			commandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
+			if (!skinnedOneSideCommands.empty())
+			{
+				uint32_t size = uint32_t(skinnedOneSideCommands.size()) * sizeof(IndirectDrawCommand);
+				skinnedOneSideCommandBuffer = std::make_shared<IndirectBufferBlock>(size);
+				skinnedOneSideCommandBuffer->WriteDataAsync(cmd, skinnedOneSideCommands.data(), size);
+				skinnedOneSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
+			}
+			if (!skinnedTwoSideCommands.empty())
+			{
+				uint32_t size = uint32_t(skinnedTwoSideCommands.size()) * sizeof(IndirectDrawCommand);
+				skinnedTwoSideCommandBuffer = std::make_shared<IndirectBufferBlock>(size);
+				skinnedTwoSideCommandBuffer->WriteDataAsync(cmd, skinnedTwoSideCommands.data(), size);
+				skinnedTwoSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
+			}
 		}
 
 		DynamicRenderInfo oitInfo;
@@ -459,15 +527,25 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 		);
 
 		// 静态网格
-		if (!_commands.empty())
+		if (hasStatic)
 		{
 			GraphicsBindingRecord binding = sharedBinding;
-			binding.SetStorageBlock(_renderDataBlock, 2);
+			binding.SetStorageBlock(indirect.ssbo_TransparentMesh_GeometryRenderData, 2);
 			_oitShader->Bind(cmd, binding);
 
 			cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
 			cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
-			cmd->drawIndexedIndirect(transparentStaticCommandBuffer, _commands.size());
+
+			if (oneSideCount > 0 && indirect.ssbo_TransparentMesh_OneSideCompactedCommand && indirect.ssbo_TransparentMesh_OneSideDrawCount)
+			{
+				cmd->setCullMode(vk::CullModeFlagBits::eBack);
+				cmd->drawIndexedIndirectCount(indirect.ssbo_TransparentMesh_OneSideCompactedCommand, indirect.ssbo_TransparentMesh_OneSideDrawCount, uint32_t(oneSideCount));
+			}
+			if (twoSideCount > 0 && indirect.ssbo_TransparentMesh_TwoSideCompactedCommand && indirect.ssbo_TransparentMesh_TwoSideDrawCount)
+			{
+				cmd->setCullMode(vk::CullModeFlagBits::eNone);
+				cmd->drawIndexedIndirectCount(indirect.ssbo_TransparentMesh_TwoSideCompactedCommand, indirect.ssbo_TransparentMesh_TwoSideDrawCount, uint32_t(twoSideCount));
+			}
 		}
 
 		// 蒙皮网格
@@ -479,7 +557,16 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 
 			cmd->bindVertexBuffers(state.curFrameSkinnedData->skinnedMesh_VertexBuffer->buffer);
 			cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
-			cmd->drawIndexedIndirect(transparentSkinnedCommandBuffer, skinnedCommands.size());
+			if (!skinnedOneSideCommands.empty())
+			{
+				cmd->setCullMode(vk::CullModeFlagBits::eBack);
+				cmd->drawIndexedIndirect(skinnedOneSideCommandBuffer, skinnedOneSideCommands.size());
+			}
+			if (!skinnedTwoSideCommands.empty())
+			{
+				cmd->setCullMode(vk::CullModeFlagBits::eNone);
+				cmd->drawIndexedIndirect(skinnedTwoSideCommandBuffer, skinnedTwoSideCommands.size());
+			}
 		}
 
 		cmd->endRendering();
@@ -514,7 +601,6 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 
 void TransparentPass::FrameEnd(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	_commands.clear();
-	_sortedItemIndex.clear();
+	_sortedEntries.clear();
 	_renderData.clear();
 }

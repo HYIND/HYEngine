@@ -417,17 +417,18 @@ void HZBPass::DrawHZB(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, Re
 	//	DrawTexture(HZBMap, std::format("temp/HZBMap{}.png", level), level);
 }
 
-void HZBPass::GetOpaqueOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
+void HZBPass::DispatchCompactOcclusionCulling(
+	const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
+	std::shared_ptr<Texture2D>& HZBMap,
+	RenderState& state,
+	size_t count,
+	uint32_t globalOffset,
+	const std::shared_ptr<StorageBlock>& worldAABB,
+	const std::shared_ptr<StorageBlock>& sourceCommand,
+	std::shared_ptr<IndirectBufferBlock>& compactedCommand,
+	std::shared_ptr<IndirectBufferBlock>& drawCount)
 {
-	// GPU 压缩绘制剔除：视锥 + 遮挡一次在 compute shader 里做完，可见物体的 IndirectDrawCommand
-	// 原子压缩进输出 buffer，可见计数原子累加，全程无 CPU 回读、无 CPU-GPU 同步点。
-	// oneSide/twoSide 各发一次独立 dispatch（方案二），都直接读 PreCalculatePass 已经上传好的
-	// 全局 WorldAABB / 各自的全量源命令，不依赖本函数之前基于 flat 顺序的视锥剔除结果。
-	auto& indirect = state.indirectCommands;
-	const size_t oneSideCount = indirect.staticMesh_OneSideCommand.size();
-	const size_t twoSideCount = indirect.staticMesh_TwoSideCommand.size();
-
-	if (oneSideCount == 0 && twoSideCount == 0)
+	if (count == 0)
 		return;
 
 	struct alignas(16) OccData {
@@ -452,65 +453,112 @@ void HZBPass::GetOpaqueOcclusionCulling(const std::shared_ptr<VKWrapper::VKComma
 	const uint32_t occlusionEnabled = state.option.flags.calculateOcclusionCulling ? 1u : 0u;
 	const glm::mat4 viewProj = state.camera.projection * state.camera.view;
 
-	auto dispatchSide = [&](size_t count, uint32_t globalOffset,
-		std::shared_ptr<StorageBlock>& sourceCommand,
-		std::shared_ptr<IndirectBufferBlock>& compactedCommand,
-		std::shared_ptr<IndirectBufferBlock>& drawCount)
-		{
-			if (count == 0)
-				return;
+	if (!compactedCommand)
+		compactedCommand = std::make_shared<IndirectBufferBlock>();
+	compactedCommand->SetSizeAsync(cmd, count * sizeof(IndirectDrawCommand));
 
-			if (!compactedCommand)
-				compactedCommand = std::make_shared<IndirectBufferBlock>();
-			compactedCommand->SetSizeAsync(cmd, count * sizeof(IndirectDrawCommand));
+	if (!drawCount)
+		drawCount = std::make_shared<IndirectBufferBlock>();
+	uint32_t zero = 0;
+	drawCount->WriteDataAsync(cmd, &zero, sizeof(uint32_t));
+	drawCount->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::StorageWrite);
 
-			if (!drawCount)
-				drawCount = std::make_shared<IndirectBufferBlock>();
-			uint32_t zero = 0;
-			drawCount->WriteDataAsync(cmd, &zero, sizeof(uint32_t));
-			drawCount->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::StorageWrite);
+	OccData data{
+		.viewProj = viewProj,
+		.depthMapSize = HZBMap->GetSize(),
+		.count = int(count),
+		.maxLevel = int(HZBMap->GetMaxLevel()),
+		.globalOffset = globalOffset,
+		.occlusionEnabled = occlusionEnabled
+	};
+	std::copy(std::begin(frustumPlanes), std::end(frustumPlanes), data.frustumPlanes);
 
-			OccData data{
-				.viewProj = viewProj,
-				.depthMapSize = HZBMap->GetSize(),
-				.count = int(count),
-				.maxLevel = int(HZBMap->GetMaxLevel()),
-				.globalOffset = globalOffset,
-				.occlusionEnabled = occlusionEnabled
-			};
-			std::copy(std::begin(frustumPlanes), std::end(frustumPlanes), data.frustumPlanes);
+	ComputeBindingRecord binding;
+	binding.SetStorageBlock(worldAABB, 2);
+	binding.SetStorageBlock(sourceCommand, 3);
+	auto occDataBlock = binding.GetUniformBlock(4);
+	binding.SetUniformTexture(HZBMap, vk::ImageAspectFlagBits::eDepth, 5);
+	binding.SetStorageBlock(compactedCommand, 6);
+	binding.SetStorageBlock(drawCount, 7);
 
-			ComputeBindingRecord binding;
-			binding.SetStorageBlock(indirect.ssbo_StaticMesh_WorldAABB, 2);
-			binding.SetStorageBlock(sourceCommand, 3);
-			auto occDataBlock = binding.GetUniformBlock(4);
-			binding.SetUniformTexture(HZBMap, vk::ImageAspectFlagBits::eDepth, 5);
-			binding.SetStorageBlock(compactedCommand, 6);
-			binding.SetStorageBlock(drawCount, 7);
+	occDataBlock->WriteDataAsync(cmd, &data, sizeof(data));
+	occDataBlock->Barrier(cmd, BufferUsage::TransferWrite);
 
-			occDataBlock->WriteDataAsync(cmd, &data, sizeof(data));
-			occDataBlock->Barrier(cmd, BufferUsage::TransferWrite);
+	_occlusionCullCompactShader->Bind(cmd, binding);
+	cmd->dispatch((uint32_t(count) + GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y - 1) / (GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y), 1, 1);
 
-			_occlusionCullCompactShader->Bind(cmd, binding);
-			cmd->dispatch((uint32_t(count) + GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y - 1) / (GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y), 1, 1);
+	compactedCommand->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::IndirectRead);
+	drawCount->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::IndirectRead);
+}
 
-			compactedCommand->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::IndirectRead);
-			drawCount->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::IndirectRead);
-		};
+void HZBPass::GetOpaqueOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
+{
+	// GPU 压缩绘制剔除：视锥 + 遮挡一次在 compute shader 里做完，可见物体的 IndirectDrawCommand
+	// 原子压缩进输出 buffer，可见计数原子累加，全程无 CPU 回读、无 CPU-GPU 同步点。
+	// oneSide/twoSide 各发一次独立 dispatch（方案二），都直接读 PreCalculatePass 已经上传好的
+	// 全局 WorldAABB / 各自的全量源命令，不依赖本函数之前基于 flat 顺序的视锥剔除结果。
+	auto& indirect = state.indirectCommands;
+	const size_t oneSideCount = indirect.staticMesh_OneSideCommand.size();
+	const size_t twoSideCount = indirect.staticMesh_TwoSideCommand.size();
 
-	dispatchSide(oneSideCount, 0u,
-		indirect.ssbo_StaticMesh_OneSideSourceCommand, indirect.ssbo_StaticMesh_OneSideCompactedCommand, indirect.ssbo_StaticMesh_OneSideDrawCount);
-	dispatchSide(twoSideCount, uint32_t(oneSideCount),
-		indirect.ssbo_StaticMesh_TwoSideSourceCommand, indirect.ssbo_StaticMesh_TwoSideCompactedCommand, indirect.ssbo_StaticMesh_TwoSideDrawCount);
+	if (oneSideCount == 0 && twoSideCount == 0)
+		return;
+
+	DispatchCompactOcclusionCulling(cmd, HZBMap, state, oneSideCount, 0u,
+		indirect.ssbo_StaticMesh_WorldAABB, indirect.ssbo_StaticMesh_OneSideSourceCommand,
+		indirect.ssbo_StaticMesh_OneSideCompactedCommand, indirect.ssbo_StaticMesh_OneSideDrawCount);
+	DispatchCompactOcclusionCulling(cmd, HZBMap, state, twoSideCount, uint32_t(oneSideCount),
+		indirect.ssbo_StaticMesh_WorldAABB, indirect.ssbo_StaticMesh_TwoSideSourceCommand,
+		indirect.ssbo_StaticMesh_TwoSideCompactedCommand, indirect.ssbo_StaticMesh_TwoSideDrawCount);
+}
+
+void HZBPass::GetOitTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
+{
+	// 和 GetOpaqueOcclusionCulling 完全同样的机制，只是数据源是半透明物体（PreCalculatePass::
+	// AnlysisTransparentIndirectCommands 产出的全局 WorldAABB/源命令）。OIT 的 accum/reveal 混合
+	// 本身顺序无关，不需要像 Sorted 那样保留全局深度排序，可以直接用这套批量压缩绘制
+	auto& indirect = state.indirectCommands;
+	const size_t oneSideCount = indirect.transparentMesh_OneSideCommand.size();
+	const size_t twoSideCount = indirect.transparentMesh_TwoSideCommand.size();
+
+	auto& oitIndex = state.objects.sceneStaticRenderData.oit_transparentItems_cullRenderIndex;
+	// 这个 RenderIndex 不存具体下标内容（可见性和索引都在 GPU 压缩 buffer 里），只用来让
+	// TransparentPass/GeometryPass::RenderTransparentEntityIds 判断“这一组有没有候选物体”，
+	// 和不透明路径对 ssbo_StaticMesh_OneSideCompactedCommand 的用法一致
+	oitIndex.oneSideIndex.assign(oneSideCount, 0);
+	oitIndex.twoSideIndex.assign(twoSideCount, 0);
+
+	if (oneSideCount == 0 && twoSideCount == 0)
+		return;
+
+	DispatchCompactOcclusionCulling(cmd, HZBMap, state, oneSideCount, 0u,
+		indirect.ssbo_TransparentMesh_WorldAABB, indirect.ssbo_TransparentMesh_OneSideSourceCommand,
+		indirect.ssbo_TransparentMesh_OneSideCompactedCommand, indirect.ssbo_TransparentMesh_OneSideDrawCount);
+	DispatchCompactOcclusionCulling(cmd, HZBMap, state, twoSideCount, uint32_t(oneSideCount),
+		indirect.ssbo_TransparentMesh_WorldAABB, indirect.ssbo_TransparentMesh_TwoSideSourceCommand,
+		indirect.ssbo_TransparentMesh_TwoSideCompactedCommand, indirect.ssbo_TransparentMesh_TwoSideDrawCount);
 }
 
 void HZBPass::GetTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
 {
-	auto& transparentIndex = state.objects.sceneStaticRenderData.transparentItems_cullRenderIndex;
-	transparentIndex.clear();
-
 	if (!state.option.flags.drawTransparent)
+	{
+		state.objects.sceneStaticRenderData.sorted_transparentItems_cullRenderIndex.clear();
+		state.objects.sceneStaticRenderData.oit_transparentItems_cullRenderIndex.oneSideIndex.clear();
+		state.objects.sceneStaticRenderData.oit_transparentItems_cullRenderIndex.twoSideIndex.clear();
 		return;
+	}
+
+	if (state.option.transparentParams.mode == Scene3DRenderOption::TransparentMode::OIT)
+		GetOitTransparentOcclusionCulling(cmd, registry, HZBMap, state);
+	else
+		GetSortedTransparentOcclusionCulling(cmd, registry, HZBMap, state);
+}
+
+void HZBPass::GetSortedTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
+{
+	auto& transparentIndex = state.objects.sceneStaticRenderData.sorted_transparentItems_cullRenderIndex;
+	transparentIndex.clear();
 
 	auto& transparentFrustumIndex = registry.Get<std::vector<uint32_t>>("transparentFrustumObjectIndex");
 	if (!state.option.flags.calculateOcclusionCulling)
