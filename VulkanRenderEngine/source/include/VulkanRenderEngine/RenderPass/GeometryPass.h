@@ -52,14 +52,6 @@ private:
 		const std::shared_ptr<Texture2D>& gEntityId		// 可以为空（没开编辑器视口功能）
 	);
 
-	bool SetupStaticBufferData(
-		const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
-		GraphicsBindingRecord& binding,
-		std::vector<VKRenderObjectData::SceneStaticRenderData::MeshItem>& items,
-		VKRenderObjectData::RenderIndex& renderIndex,
-		std::vector<IndirectDrawCommand>& oneSideCommands,
-		std::vector<IndirectDrawCommand>& twoSideCommands
-	);
 	void RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry& registry, const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state, DynamicRenderInfo& renderInfo, DynamicViewport& viewPort);
 	// 编辑器：透明物体写实体 ID（见 TransparentPickOpacity）。tempDepth：和 gDepthStencil 同格式的临时深度
 	void RenderTransparentEntityIds(RenderGraph::FrameDataRegistry& registry, const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state,

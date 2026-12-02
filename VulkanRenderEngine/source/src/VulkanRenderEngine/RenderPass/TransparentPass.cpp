@@ -465,7 +465,6 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 			binding.SetStorageBlock(_renderDataBlock, 2);
 			_oitShader->Bind(cmd, binding);
 
-			cmd->setCullMode(vk::CullModeFlagBits::eBack);
 			cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
 			cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
 			cmd->drawIndexedIndirect(transparentStaticCommandBuffer, _commands.size());

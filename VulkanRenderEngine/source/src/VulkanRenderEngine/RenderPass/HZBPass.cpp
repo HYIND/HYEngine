@@ -55,7 +55,8 @@ HZBPass::HZBPass(
 	const std::string& depthVertexShaderPath,
 	const std::string& depthfragmentShaderPath,
 	const std::string& HZBComputerShaderPath,
-	const std::string& OcclusionCullingComputerShaderPath
+	const std::string& OcclusionCullingComputerShaderPath,
+	const std::string& OcclusionCullingCompactComputerShaderPath
 )
 {
 
@@ -115,6 +116,29 @@ HZBPass::HZBPass(
 			_occlusionCullShader->Create(config);
 	}
 
+	{
+		// 不透明 GPU 压缩绘制剔除：binding 2 WorldAABB（全局，PreCalculatePass 已上传）、
+		// binding 3 本侧源命令、binding 4 OccData UBO（viewProj+6平面+尺寸+偏移）、
+		// binding 5 HZB 深度图、binding 6 压缩输出命令、binding 7 原子计数
+		_occlusionCullCompactShader = std::make_shared<ComputePipeline>();
+
+		ComputePipelineConfig config;
+		config.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y);
+		config.AddDefineMacro("work_size_y", 1);
+		config.computePath = OcclusionCullingCompactComputerShaderPath;
+
+		config
+			.AddStorageBuffer(2)
+			.AddStorageBuffer(3)
+			.AddUnifromBuffer(4)
+			.AddUnifromTexture(5)
+			.AddStorageBuffer(6)
+			.AddStorageBuffer(7);
+
+		if (config.Validate())
+			_occlusionCullCompactShader->Create(config);
+	}
+
 }
 
 HZBPass::~HZBPass() {}
@@ -125,129 +149,110 @@ void HZBPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::Fra
 	auto HZBMap = ctx.GetOutput(0);
 	auto HZBMinMap = ctx.GetOutput(1);
 
-	auto& frustumObjectIndex = registry.Get<std::vector<uint32_t>>("frustumObjectIndex");
+	auto& opaqueFrustumObjectIndex = registry.Get<std::vector<uint32_t>>("opaqueFrustumObjectIndex");
 
 	auto cmd = cmdCtx.GetCmd();
 
 	DrawDepthMap(cmd, registry, depthMap, state);
 	DrawHZB(cmd, registry, depthMap, HZBMap, HZBMinMap, state);
 
-	if (state.option.flags.calculateOcclusionCulling)
-	{
-		GetOcclusionCulling(cmd, registry, HZBMap, state);
-	}
-	else
-	{
-		auto& items = state.objects.sceneStaticRenderData.opaqueItems;
-		auto& renderIndex = state.objects.sceneStaticRenderData.opaqueItems_cullRenderIndex;
-		auto& oneSideIndex = renderIndex.oneSideIndex;
-		auto& twoSideIndex = renderIndex.twoSideIndex;
+	GetOpaqueOcclusionCulling(cmd, registry, HZBMap, state);
+	GetTransparentOcclusionCulling(cmd, registry, HZBMap, state);
 
-		for (size_t i = 0; i < frustumObjectIndex.size(); i++)
-		{
-			auto meshIndex = frustumObjectIndex[i];
-			if (items[meshIndex].meshinfo.material->GetTwoSided())
-				twoSideIndex.push_back(meshIndex);
-			else
-				oneSideIndex.push_back(meshIndex);
-		}
-
-		if (state.option.flags.drawTransparent)
-		{
-			auto& transparentIndex = state.objects.sceneStaticRenderData.transparentItems_cullRenderIndex;
-			auto& transparentFrustumIndex = registry.Get<std::vector<uint32_t>>("transparentFrustumObjectIndex");
-			transparentIndex.assign(transparentFrustumIndex.begin(), transparentFrustumIndex.end());
-		}
-	}
+	if (cmd->IsRecording())
+		cmd->SubmitToQueue();
 }
 
 void HZBPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
 	Frustum& frustum = state.camera.frustum;
-	auto& opaqueMeshes = state.objects.sceneStaticRenderData.opaqueItems;
 
-	// 不用 vector<bool>：它按位压缩，相邻元素共用一个字，下面 par_unseq 并发写不同下标也会互相覆盖（数据竞争）。
-	// uint8_t 每个元素是独立的字节，并发写各自的下标没有问题
-	std::vector<uint8_t> frustumCullResult;
-	std::vector<uint32_t> frustumObjectIndex;
-	std::vector<AABB> frustumObjectMeshaabbs;
-	std::vector<glm::mat4> frustumObjectTransforms;
-	std::vector<int> frustumOcclusionCullResult;
-
-
-	if (!opaqueMeshes.empty())
 	{
-		frustumCullResult.resize(opaqueMeshes.size(), false);
-		frustumObjectMeshaabbs.resize(opaqueMeshes.size());
+		auto& opaqueMeshes = state.objects.sceneStaticRenderData.opaqueItems;
 
-		std::for_each(std::execution::par_unseq, opaqueMeshes.begin(), opaqueMeshes.end(),
-			[&](VKRenderObjectData::SceneStaticRenderData::MeshItem& item)
-			{
-				uint32_t meshIndex = &item - opaqueMeshes.data();
+		// 不用 vector<bool>：它按位压缩，相邻元素共用一个字，下面 par_unseq 并发写不同下标也会互相覆盖（数据竞争）。
+		// uint8_t 每个元素是独立的字节，并发写各自的下标没有问题
+		std::vector<uint8_t> opaqueFrustumCullResult;
+		std::vector<uint32_t> opaqueFrustumObjectIndex;
+		std::vector<AABB> opaqueFrustumObjectMeshaabbs;
+		std::vector<glm::mat4> opaqueFrustumObjectTransforms;
+		std::vector<int> opaqueFrustumOcclusionCullResult;
 
-				AABB aabbworld = item.meshinfo.mesh->GetAABB();
-				aabbworld.MakeTransform(item.transform);
 
-				frustumObjectMeshaabbs[meshIndex] = aabbworld;
-				frustumCullResult[meshIndex] = !frustum.IsAABBOnFrustum(aabbworld);
-			});
-	}
-
-	frustumObjectIndex.reserve(opaqueMeshes.size());
-	frustumObjectTransforms.reserve(opaqueMeshes.size());
-	size_t writePos = 0;
-	for (int i = 0; i < opaqueMeshes.size(); i++)
-	{
-		if (frustumCullResult[i]) continue;
-
-		if (writePos != i)
-			frustumObjectMeshaabbs[writePos] = frustumObjectMeshaabbs[i];
-
-		frustumObjectIndex.push_back(i);
-		frustumObjectTransforms.push_back(opaqueMeshes[i].transform);
-		writePos++;
-	}
-
-	frustumOcclusionCullResult.resize(writePos, 0);
-	frustumObjectMeshaabbs.resize(writePos);
-
-	auto& commands = registry.Get<std::vector<IndirectDrawCommand>>("commands");
-
-	auto indirectManager = IndirectDrawManager::Instance();
-	commands.resize(frustumObjectIndex.size());
-
-	indirectManager->WithSharedLock(
-		{ IndirectDrawManager::SharedLockType::Mesh },
-		[&]()
+		if (!opaqueMeshes.empty())
 		{
-			std::for_each(std::execution::par_unseq, frustumObjectIndex.begin(), frustumObjectIndex.end(),
-				[&](uint32_t& meshIndex)-> void
+			opaqueFrustumCullResult.resize(opaqueMeshes.size(), false);
+			opaqueFrustumObjectMeshaabbs.resize(opaqueMeshes.size());
+
+			std::for_each(std::execution::par_unseq, opaqueMeshes.begin(), opaqueMeshes.end(),
+				[&](VKRenderObjectData::SceneStaticRenderData::MeshItem& item)
 				{
-					size_t inedx = &meshIndex - frustumObjectIndex.data();
-					IndirectDrawCommand& command = commands[inedx];
+					uint32_t meshIndex = &item - opaqueMeshes.data();
 
-					auto& item = opaqueMeshes[meshIndex];
+					AABB aabbworld = item.meshinfo.mesh->GetAABB();
+					aabbworld.MakeTransform(item.transform);
 
-					IndirectDrawMeta meta;
-					if (!indirectManager->GetIndirectDrawMeta_LockFree(*(item.meshinfo.mesh), meta))
-					{
-						command.instanceCount = 0;
-						return;
-					}
-
-					command.indexCount = meta.indexCount;
-					command.firstIndex = meta.firstIndex;
-					command.vertexOffset = meta.vertexOffset;
-					command.instanceCount = 1;
-					command.firstInstance = inedx;
+					opaqueFrustumObjectMeshaabbs[meshIndex] = aabbworld;
+					opaqueFrustumCullResult[meshIndex] = !frustum.IsAABBOnFrustum(aabbworld);
 				});
-		});
+		}
 
-	registry.Store("frustumCullResult", std::move(frustumCullResult));
-	registry.Store("frustumObjectIndex", std::move(frustumObjectIndex));
-	registry.Store("frustumObjectMeshaabbs", std::move(frustumObjectMeshaabbs));
-	registry.Store("frustumObjectTransforms", std::move(frustumObjectTransforms));
-	registry.Store("frustumOcclusionCullResult", std::move(frustumOcclusionCullResult));
+		opaqueFrustumObjectIndex.reserve(opaqueMeshes.size());
+		opaqueFrustumObjectTransforms.reserve(opaqueMeshes.size());
+		size_t writePos = 0;
+		for (int i = 0; i < opaqueMeshes.size(); i++)
+		{
+			if (opaqueFrustumCullResult[i]) continue;
+
+			if (writePos != i)
+				opaqueFrustumObjectMeshaabbs[writePos] = opaqueFrustumObjectMeshaabbs[i];
+
+			opaqueFrustumObjectIndex.push_back(i);
+			opaqueFrustumObjectTransforms.push_back(opaqueMeshes[i].transform);
+			writePos++;
+		}
+
+		opaqueFrustumOcclusionCullResult.resize(writePos, 0);
+		opaqueFrustumObjectMeshaabbs.resize(writePos);
+
+		auto& commands = registry.Get<std::vector<IndirectDrawCommand>>("commands");
+
+		auto indirectManager = IndirectDrawManager::Instance();
+		commands.resize(opaqueFrustumObjectIndex.size());
+
+		indirectManager->WithSharedLock(
+			{ IndirectDrawManager::SharedLockType::Mesh },
+			[&]()
+			{
+				std::for_each(std::execution::par_unseq, opaqueFrustumObjectIndex.begin(), opaqueFrustumObjectIndex.end(),
+					[&](uint32_t& meshIndex)-> void
+					{
+						size_t inedx = &meshIndex - opaqueFrustumObjectIndex.data();
+						IndirectDrawCommand& command = commands[inedx];
+
+						auto& item = opaqueMeshes[meshIndex];
+
+						IndirectDrawMeta meta;
+						if (!indirectManager->GetIndirectDrawMeta_LockFree(*(item.meshinfo.mesh), meta))
+						{
+							command.instanceCount = 0;
+							return;
+						}
+
+						command.indexCount = meta.indexCount;
+						command.firstIndex = meta.firstIndex;
+						command.vertexOffset = meta.vertexOffset;
+						command.instanceCount = 1;
+						command.firstInstance = inedx;
+					});
+			});
+
+		registry.Store("opaqueFrustumCullResult", std::move(opaqueFrustumCullResult));
+		registry.Store("opaqueFrustumObjectIndex", std::move(opaqueFrustumObjectIndex));
+		registry.Store("opaqueFrustumObjectMeshaabbs", std::move(opaqueFrustumObjectMeshaabbs));
+		registry.Store("opaqueFrustumObjectTransforms", std::move(opaqueFrustumObjectTransforms));
+		registry.Store("opaqueFrustumOcclusionCullResult", std::move(opaqueFrustumOcclusionCullResult));
+	}
 
 	if (state.option.flags.drawTransparent)
 	{
@@ -304,15 +309,15 @@ uint32_t HZBPass::GetMaxLevel() const
 
 void HZBPass::DrawDepthMap(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& depthMap, RenderState& state)
 {
-	auto& frustumObjectTransforms = registry.Get<std::vector<glm::mat4>>("frustumObjectTransforms");
-	auto& frustumObjectIndex = registry.Get<std::vector<uint32_t>>("frustumObjectIndex");
+	auto& opaqueFrustumObjectTransforms = registry.Get<std::vector<glm::mat4>>("opaqueFrustumObjectTransforms");
+	auto& opaqueFrustumObjectIndex = registry.Get<std::vector<uint32_t>>("opaqueFrustumObjectIndex");
 
 	GraphicsBindingRecord depthShaderBinding;
 
 	auto& commands = registry.Get<std::vector<IndirectDrawCommand>>("commands");
 
 	auto transform_ssbo = depthShaderBinding.GetStorageBlock(2);
-	transform_ssbo->WriteDataAsync(cmd, frustumObjectTransforms.data(), frustumObjectTransforms.size() * sizeof(glm::mat4));
+	transform_ssbo->WriteDataAsync(cmd, opaqueFrustumObjectTransforms.data(), opaqueFrustumObjectTransforms.size() * sizeof(glm::mat4));
 
 	auto indirectCommandBuffer = registry.GetIndirectBlock("indirectCommandBuffer");
 	indirectCommandBuffer->WriteDataAsync(cmd, commands.data(), commands.size() * sizeof(IndirectDrawCommand));
@@ -412,28 +417,115 @@ void HZBPass::DrawHZB(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, Re
 	//	DrawTexture(HZBMap, std::format("temp/HZBMap{}.png", level), level);
 }
 
-void HZBPass::GetOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
+void HZBPass::GetOpaqueOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
 {
+	// GPU 压缩绘制剔除：视锥 + 遮挡一次在 compute shader 里做完，可见物体的 IndirectDrawCommand
+	// 原子压缩进输出 buffer，可见计数原子累加，全程无 CPU 回读、无 CPU-GPU 同步点。
+	// oneSide/twoSide 各发一次独立 dispatch（方案二），都直接读 PreCalculatePass 已经上传好的
+	// 全局 WorldAABB / 各自的全量源命令，不依赖本函数之前基于 flat 顺序的视锥剔除结果。
+	auto& indirect = state.indirectCommands;
+	const size_t oneSideCount = indirect.staticMesh_OneSideCommand.size();
+	const size_t twoSideCount = indirect.staticMesh_TwoSideCommand.size();
 
-	auto& frustumObjectIndex = registry.Get<std::vector<uint32_t>>("frustumObjectIndex");
-	auto& frustumObjectMeshaabbs = registry.Get<std::vector<AABB>>("frustumObjectMeshaabbs");
-	auto& frustumOcclusionCullResult = registry.Get<std::vector<int>>("frustumOcclusionCullResult");
+	if (oneSideCount == 0 && twoSideCount == 0)
+		return;
+
+	struct alignas(16) OccData {
+		glm::mat4 viewProj;
+		glm::vec4 frustumPlanes[6];
+		glm::ivec2 depthMapSize;
+		int count;
+		int maxLevel;
+		uint32_t globalOffset;
+		uint32_t occlusionEnabled;
+	};
+
+	Frustum& frustum = state.camera.frustum;
+	const glm::vec4 frustumPlanes[6] = {
+		glm::vec4(frustum.nearFace.normal, frustum.nearFace.distance),
+		glm::vec4(frustum.farFace.normal, frustum.farFace.distance),
+		glm::vec4(frustum.leftFace.normal, frustum.leftFace.distance),
+		glm::vec4(frustum.rightFace.normal, frustum.rightFace.distance),
+		glm::vec4(frustum.topFace.normal, frustum.topFace.distance),
+		glm::vec4(frustum.bottomFace.normal, frustum.bottomFace.distance)
+	};
+	const uint32_t occlusionEnabled = state.option.flags.calculateOcclusionCulling ? 1u : 0u;
+	const glm::mat4 viewProj = state.camera.projection * state.camera.view;
+
+	auto dispatchSide = [&](size_t count, uint32_t globalOffset,
+		std::shared_ptr<StorageBlock>& sourceCommand,
+		std::shared_ptr<IndirectBufferBlock>& compactedCommand,
+		std::shared_ptr<IndirectBufferBlock>& drawCount)
+		{
+			if (count == 0)
+				return;
+
+			if (!compactedCommand)
+				compactedCommand = std::make_shared<IndirectBufferBlock>();
+			compactedCommand->SetSizeAsync(cmd, count * sizeof(IndirectDrawCommand));
+
+			if (!drawCount)
+				drawCount = std::make_shared<IndirectBufferBlock>();
+			uint32_t zero = 0;
+			drawCount->WriteDataAsync(cmd, &zero, sizeof(uint32_t));
+			drawCount->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::StorageWrite);
+
+			OccData data{
+				.viewProj = viewProj,
+				.depthMapSize = HZBMap->GetSize(),
+				.count = int(count),
+				.maxLevel = int(HZBMap->GetMaxLevel()),
+				.globalOffset = globalOffset,
+				.occlusionEnabled = occlusionEnabled
+			};
+			std::copy(std::begin(frustumPlanes), std::end(frustumPlanes), data.frustumPlanes);
+
+			ComputeBindingRecord binding;
+			binding.SetStorageBlock(indirect.ssbo_StaticMesh_WorldAABB, 2);
+			binding.SetStorageBlock(sourceCommand, 3);
+			auto occDataBlock = binding.GetUniformBlock(4);
+			binding.SetUniformTexture(HZBMap, vk::ImageAspectFlagBits::eDepth, 5);
+			binding.SetStorageBlock(compactedCommand, 6);
+			binding.SetStorageBlock(drawCount, 7);
+
+			occDataBlock->WriteDataAsync(cmd, &data, sizeof(data));
+			occDataBlock->Barrier(cmd, BufferUsage::TransferWrite);
+
+			_occlusionCullCompactShader->Bind(cmd, binding);
+			cmd->dispatch((uint32_t(count) + GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y - 1) / (GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y), 1, 1);
+
+			compactedCommand->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::IndirectRead);
+			drawCount->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::IndirectRead);
+		};
+
+	dispatchSide(oneSideCount, 0u,
+		indirect.ssbo_StaticMesh_OneSideSourceCommand, indirect.ssbo_StaticMesh_OneSideCompactedCommand, indirect.ssbo_StaticMesh_OneSideDrawCount);
+	dispatchSide(twoSideCount, uint32_t(oneSideCount),
+		indirect.ssbo_StaticMesh_TwoSideSourceCommand, indirect.ssbo_StaticMesh_TwoSideCompactedCommand, indirect.ssbo_StaticMesh_TwoSideDrawCount);
+}
+
+void HZBPass::GetTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
+{
+	auto& transparentIndex = state.objects.sceneStaticRenderData.transparentItems_cullRenderIndex;
+	transparentIndex.clear();
+
+	if (!state.option.flags.drawTransparent)
+		return;
+
 	auto& transparentFrustumIndex = registry.Get<std::vector<uint32_t>>("transparentFrustumObjectIndex");
-	auto& transparentObjectMeshaabbs = registry.Get<std::vector<AABB>>("transparentObjectMeshaabbs");
+	if (!state.option.flags.calculateOcclusionCulling)
+	{
+		transparentIndex.assign(transparentFrustumIndex.begin(), transparentFrustumIndex.end());
+		return;
+	}
 
-	const size_t opaqueCount = frustumObjectMeshaabbs.size();
+	auto& transparentObjectMeshaabbs = registry.Get<std::vector<AABB>>("transparentObjectMeshaabbs");
 	const size_t transparentCount = transparentObjectMeshaabbs.size();
 
-	std::vector<AABB> allAabbs;
-	allAabbs.reserve(opaqueCount + transparentCount);
-	allAabbs.insert(allAabbs.end(), frustumObjectMeshaabbs.begin(), frustumObjectMeshaabbs.end());
-	allAabbs.insert(allAabbs.end(), transparentObjectMeshaabbs.begin(), transparentObjectMeshaabbs.end());
-
-	std::vector<int> cullResult(allAabbs.size(), 0);
-	frustumOcclusionCullResult.assign(allAabbs.size(), 0);
-
-	if (allAabbs.empty())
+	if (transparentCount == 0)
 		return;
+
+	std::vector<int> transparentCullResult(transparentCount, 0);
 
 	struct alignas(16) OccData {
 		glm::mat4 viewProj;
@@ -444,7 +536,7 @@ void HZBPass::GetOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuff
 	OccData data{
 		.viewProj = state.camera.projection * state.camera.view,
 		.depthMapSize = HZBMap->GetSize(),
-		.count = int(allAabbs.size()),
+		.count = int(transparentCount),
 		.maxLevel = int(HZBMap->GetMaxLevel())
 	};
 
@@ -455,8 +547,8 @@ void HZBPass::GetOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuff
 	auto result_ssbo = occlusionCullShaderBinding.GetStorageBlock(3);
 	auto occDataBlock = occlusionCullShaderBinding.GetUniformBlock(4);
 
-	aabb_ssbo->WriteDataAsync(cmd, allAabbs.data(), allAabbs.size() * sizeof(AABB));
-	result_ssbo->SetSizeAsync(cmd, cullResult.size() * sizeof(int));
+	aabb_ssbo->WriteDataAsync(cmd, transparentObjectMeshaabbs.data(), transparentObjectMeshaabbs.size() * sizeof(AABB));
+	result_ssbo->SetSizeAsync(cmd, transparentCullResult.size() * sizeof(int));
 	occDataBlock->WriteDataAsync(cmd, &data, sizeof(data));
 
 	aabb_ssbo->Barrier(cmd, BufferUsage::TransferWrite);
@@ -465,42 +557,18 @@ void HZBPass::GetOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuff
 	occlusionCullShaderBinding.SetUniformTexture(HZBMap, vk::ImageAspectFlagBits::eDepth, 5);
 
 	_occlusionCullShader->Bind(cmd, occlusionCullShaderBinding);
-	cmd->dispatch((allAabbs.size() + GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y - 1) / (GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y), 1, 1);
+	cmd->dispatch((transparentCount + GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y - 1) / (GlobalConfig::Global_WorkSize_X * GlobalConfig::Global_WorkSize_Y), 1, 1);
 
 	// 剔除结果由 compute 写入，回读拷贝（transfer）之前要等写完并可见
 	result_ssbo->Barrier(cmd, BufferUsage::StorageWrite, BufferUsage::TransferRead);
 
 	// 内含隐式Submit
-	result_ssbo->GetBuffer()->Readback(cmd, cullResult.data(), cullResult.size() * sizeof(int));
-	std::copy(cullResult.begin(), cullResult.end(), frustumOcclusionCullResult.begin());
+	result_ssbo->GetBuffer()->Readback(cmd, transparentCullResult.data(), transparentCullResult.size() * sizeof(int));
 
-	auto& items = state.objects.sceneStaticRenderData.opaqueItems;
-	auto& renderIndex = state.objects.sceneStaticRenderData.opaqueItems_cullRenderIndex;
-	auto& oneSideIndex = renderIndex.oneSideIndex;
-	auto& twoSideIndex = renderIndex.twoSideIndex;
-
-	for (size_t i = 0; i < opaqueCount; i++)
+	transparentIndex.reserve(transparentCount);
+	for (size_t i = 0; i < transparentCount; i++)
 	{
-		if (cullResult[i] > 0) continue;
-
-		auto meshIndex = frustumObjectIndex[i];
-		if (items[meshIndex].meshinfo.material->GetTwoSided())
-			twoSideIndex.push_back(meshIndex);
-		else
-			oneSideIndex.push_back(meshIndex);
+		if (transparentCullResult[i] > 0) continue;
+		transparentIndex.push_back(transparentFrustumIndex[i]);
 	}
-
-	if (state.option.flags.drawTransparent && transparentCount > 0)
-	{
-		auto& transparentIndex = state.objects.sceneStaticRenderData.transparentItems_cullRenderIndex;
-		transparentIndex.clear();
-		transparentIndex.reserve(transparentCount);
-
-		for (size_t i = 0; i < transparentCount; i++)
-		{
-			if (cullResult[opaqueCount + i] > 0) continue;
-			transparentIndex.push_back(transparentFrustumIndex[i]);
-		}
-	}
-	//std::cout << std::format("frustumObjectSize = {}, renderObjectSize = {}\n", frustumObjectIndex.size(), oneSideIndex.size() + twoSideIndex.size());
 }

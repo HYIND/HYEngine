@@ -19,5 +19,8 @@ public:
 	void Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer> cmd, RenderState& state);
 
 private:
-	void AnlysisIndirectCommands(RenderState& state, std::vector<TransAndMaterialIndex>& staticMesh_TransformAndMaterialIndices, std::vector<AABB>& worldAABBs);
+	// geometryRenderData：全局索引、含prevTransform，覆盖全部不透明物体（不管可见性），
+	// 下标与 staticMesh_OneSideCommand/TwoSideCommand 的 firstInstance 对齐
+	void AnlysisIndirectCommands(RenderState& state, std::vector<TransAndMaterialIndex>& staticMesh_TransformAndMaterialIndices,
+		std::vector<AABB>& worldAABBs, std::vector<GeometryRenderData>& geometryRenderData);
 };

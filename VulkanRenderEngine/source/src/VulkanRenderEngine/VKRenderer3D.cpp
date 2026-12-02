@@ -370,13 +370,13 @@ void VKRenderer3D::InitSceneRenderGraph()
 				config.AddDefineMacro("SkipBrightOutput", "");
 				config.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
 				config.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
-				config.computePath = "shader/postprocess/combin.comp";
+				config.computePath = path;
 
 				config
 					.AddStorageImage(0)
 					.AddStorageImage(1)
 					.AddUnifromVariableTextureArray(2, 20)
-					.AddPushConstant(sizeof(uint32_t));
+					.AddPushConstant(sizeof(uint32_t) + sizeof(float));
 
 				if (config.Validate())
 					shader->Create(config);
@@ -468,7 +468,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 				.AddStorageImage(0)
 				.AddStorageImage(1)
 				.AddUnifromVariableTextureArray(2, 20)
-				.AddPushConstant(sizeof(uint32_t));
+				.AddPushConstant(sizeof(uint32_t) + sizeof(float));
 
 			if (config.Validate())
 				shader->Create(config);
@@ -586,7 +586,8 @@ void VKRenderer3D::InitSceneRenderGraph()
 				"shader/HZB/depth.vs",
 				"shader/HZB/depth.fs",
 				"shader/HZB/HZBGenerate.comp",
-				"shader/HZB/occlusionCulling.comp");
+				"shader/HZB/occlusionCulling.comp",
+				"shader/HZB/occlusionCullingCompact.comp");
 			});
 
 		auto atmospherePreCalculateTask = pool.Submit([] {
@@ -672,7 +673,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 
 		auto gBufferHistoryCopyTask = pool.Submit([] { return std::make_unique<GBufferHistoryCopyPass>(); });
 
-		// 间接光合成：漫反射 / 镜面 / 路径追踪三路分别合成，最后加到场景颜色（分工见 IndirectLightingPolicy.h）
+		// 间接光合成：漫反射 / 镜面
 		auto indirectDiffuseCombinTask = pool.Submit([] { return MakeIndirectBranchCombinPass(); });
 		auto indirectSpecularCombinTask = pool.Submit([] { return MakeIndirectBranchCombinPass(); });
 		auto combinIndirectLightingTask = pool.Submit([] { return MakeConbinIndirectLightingPass(); });

@@ -1,0 +1,196 @@
+#version 450 core
+
+// 不透明物体的 GPU 压缩绘制剔除：视锥剔除 + 遮挡剔除（HZB）一次做完，
+// 可见物体原样拷贝 IndirectDrawCommand 到压缩输出 buffer，原子计数累加到 drawCount，
+// 全程无 CPU 回读。oneSide / twoSide 各发一次独立 dispatch（见 HZBPass::GetOpaqueOcclusionCulling）。
+
+#ifndef work_size_x
+#define work_size_x 64
+#endif
+
+#ifndef work_size_y
+#define work_size_y 1
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = work_size_y) in;
+
+struct AABB
+{
+    vec3 minPos;
+    vec3 maxPos;
+};
+
+// IndirectDrawCommand = vk::DrawIndexedIndirectCommand，字段顺序/大小必须和 C++ 端一致
+struct IndirectDrawCommand
+{
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+
+// 全局（oneSide+twoSide 拼接）AABB，和 PreCalculatePass 生成的 ssbo_StaticMesh_WorldAABB 下标一致，
+// 两次 dispatch 共用同一份，靠 globalOffset 区分读取哪一段
+layout(set = 0, binding = 2) buffer WorldAABB {
+    AABB aabbdata[];
+};
+
+// 本次 dispatch 对应那一侧（oneSide 或 twoSide）的全量源命令，下标是局部的（0 起始），
+// 每条命令自带的 firstInstance 已经是全局 GeometryRenderData 下标，原样拷贝即可，不用改
+layout(set = 0, binding = 3) buffer SourceCommands {
+    IndirectDrawCommand commands[];
+};
+
+layout(set = 0, binding = 4) uniform OccData {
+    mat4 viewProj;
+    vec4 frustumPlanes[6];     // xyz = 法线（已归一化），w = 距离
+    ivec2 depthMapSize;
+    int count;                 // 本次 dispatch 的候选数量（局部计数）
+    int maxLevel;
+    uint globalOffset;         // 本次 dispatch 在全局 AABB 数组里的起始偏移
+    uint occlusionEnabled;     // 0 = 只做视锥剔除（calculateOcclusionCulling 关闭时）
+};
+
+layout(set = 0, binding = 5) uniform sampler2D hzbDepthMap;
+
+// 压缩输出：可见物体按原子分配的槛位顺序写入，大小等于本侧候选数量（worst case 全部可见）
+layout(set = 0, binding = 6) buffer OutCommands {
+    IndirectDrawCommand outCommands[];
+};
+
+// 原子计数：最终的 drawCount，直接喂给 drawIndexedIndirectCount，不需要 CPU 维护
+layout(set = 0, binding = 7) buffer DrawCount {
+    uint drawCount;
+};
+
+bool IsAABBOnOrForwardPlane(vec3 center, vec3 extents, vec4 plane)
+{
+    float r = extents.x * abs(plane.x) + extents.y * abs(plane.y) + extents.z * abs(plane.z);
+    float dist = dot(plane.xyz, center) + plane.w;
+    // 中心到平面的有符号距离 s，若 s > -r 则不剔除（和 Frustum::IsAABBOnOrForwardPlane 完全一致）
+    return dist > -r;
+}
+
+bool IsAABBOnFrustum(AABB aabb)
+{
+    vec3 extents = (aabb.maxPos - aabb.minPos) * 0.5;
+    vec3 center = aabb.minPos + extents;
+    for (int i = 0; i < 6; i++)
+    {
+        if (!IsAABBOnOrForwardPlane(center, extents, frustumPlanes[i]))
+            return false;
+    }
+    return true;
+}
+
+void ProjectAABBToScreen(vec4 corners[8], out vec2 rectMin, out vec2 rectMax)
+{
+    rectMin = vec2(1e10);
+    rectMax = vec2(-1e10);
+
+    for (int i = 0; i < 8; i++) {
+        vec2 screenPos = (corners[i].xy * 0.5 + 0.5) * depthMapSize;
+        rectMin = min(rectMin, screenPos);
+        rectMax = max(rectMax, screenPos);
+    }
+}
+
+float GetAABBMinDepth(vec4 corners[8])
+{
+    float minDepth = 1.0;
+    for (int i = 0; i < 8; i++) {
+        float depth = corners[i].w > 0 ? corners[i].z : 0.f;
+        minDepth = min(minDepth, depth);
+    }
+    return minDepth;
+}
+
+void GetNDC(AABB aabb, inout vec4 corners[8])
+{
+    vec3 aabbcorners[8] = {
+        vec3(aabb.minPos.x, aabb.minPos.y, aabb.minPos.z),
+        vec3(aabb.maxPos.x, aabb.minPos.y, aabb.minPos.z),
+        vec3(aabb.minPos.x, aabb.maxPos.y, aabb.minPos.z),
+        vec3(aabb.maxPos.x, aabb.maxPos.y, aabb.minPos.z),
+        vec3(aabb.minPos.x, aabb.minPos.y, aabb.maxPos.z),
+        vec3(aabb.maxPos.x, aabb.minPos.y, aabb.maxPos.z),
+        vec3(aabb.minPos.x, aabb.maxPos.y, aabb.maxPos.z),
+        vec3(aabb.maxPos.x, aabb.maxPos.y, aabb.maxPos.z)
+    };
+
+    for (int i = 0; i < 8; i++) {
+        vec4 clipPos = viewProj * vec4(aabbcorners[i], 1.0);
+        corners[i] = vec4(clipPos.xyz / clipPos.w, clipPos.w);
+    }
+}
+
+// 和 occlusionCulling.comp 的 IsOccluded 完全一致的屏幕空间 HZB 测试，true = 被遮挡
+bool IsOccludedByHZB(AABB aabb)
+{
+    vec4 corners[8];
+    GetNDC(aabb, corners);
+
+    vec2 rectMin, rectMax;
+    ProjectAABBToScreen(corners, rectMin, rectMax);
+
+    vec2 validMin = max(rectMin, vec2(0.0));
+    vec2 validMax = min(rectMax, depthMapSize);
+    if (validMin.x >= validMax.x || validMin.y >= validMax.y) {
+        return false;
+    }
+
+    vec2 validSize = validMax - validMin;
+    float size = max(validSize.x, validSize.y);
+    if (size < 1.0) size = 1.0;
+
+    int mipLevel = int(floor(log2(size)));
+    mipLevel = clamp(mipLevel, 0, maxLevel - 1);
+
+    float zNear = GetAABBMinDepth(corners);
+    if (zNear <= 0.f) return false;
+
+    uint level_Width = max(1u, depthMapSize.x >> mipLevel);
+    uint level_Height = max(1u, depthMapSize.y >> mipLevel);
+
+    vec2 samplerUVMin = validMin / vec2(depthMapSize);
+    vec2 samplerUVMax = validMax / vec2(depthMapSize);
+
+    ivec2 pixelStart = ivec2(floor(samplerUVMin * vec2(level_Width, level_Height)));
+    ivec2 pixelEnd = ivec2(ceil(samplerUVMax * vec2(level_Width, level_Height)));
+    pixelStart = max(pixelStart, ivec2(0));
+    pixelEnd = min(pixelEnd, ivec2(level_Width - 1, level_Height - 1));
+
+    float farthestOccluder = 0.0f;
+    for (int x = pixelStart.x; x <= pixelEnd.x; x++) {
+        for (int y = pixelStart.y; y <= pixelEnd.y; y++) {
+            float depth = texelFetch(hzbDepthMap, ivec2(x, y), mipLevel).r;
+            farthestOccluder = max(farthestOccluder, depth);
+        }
+    }
+
+    return zNear - farthestOccluder > 1e-5;
+}
+
+void main()
+{
+    uint localIndex =
+            gl_GlobalInvocationID.z * gl_NumWorkGroups.x * gl_WorkGroupSize.x * gl_NumWorkGroups.y * gl_WorkGroupSize.y
+            + gl_GlobalInvocationID.y * gl_NumWorkGroups.x * gl_WorkGroupSize.x
+            + gl_GlobalInvocationID.x;
+
+    if (localIndex >= uint(count))
+        return;
+
+    uint globalIndex = globalOffset + localIndex;
+    AABB aabb = aabbdata[globalIndex];
+
+    if (!IsAABBOnFrustum(aabb))
+        return;
+
+    if (occlusionEnabled != 0u && IsOccludedByHZB(aabb))
+        return;
+
+    uint slot = atomicAdd(drawCount, 1u);
+    outCommands[slot] = commands[localIndex];
+}

@@ -207,6 +207,16 @@ void VKWrapper::VKCommandBuffer::drawIndexedIndirect(const IndirectBufferBlock& 
 	_handle.drawIndexedIndirect(block.GetBuffer()->GetHandle(), offset, drawCount, stride);
 }
 
+void VKWrapper::VKCommandBuffer::drawIndexedIndirectCount(vk::Buffer buffer, vk::DeviceSize offset, vk::Buffer countBuffer, vk::DeviceSize countBufferOffset, uint32_t maxDrawCount, uint32_t stride) {
+	Need();
+	_handle.drawIndexedIndirectCount(buffer, offset, countBuffer, countBufferOffset, maxDrawCount, stride);
+}
+
+void VKWrapper::VKCommandBuffer::drawIndexedIndirectCount(const std::shared_ptr<IndirectBufferBlock>& commandBlock, const std::shared_ptr<StorageBlock>& countBlock, uint32_t maxDrawCount, uint32_t stride, vk::DeviceSize offset, vk::DeviceSize countOffset) {
+	Need();
+	_handle.drawIndexedIndirectCount(commandBlock->GetBuffer()->GetHandle(), offset, countBlock->GetBuffer()->GetHandle(), countOffset, maxDrawCount, stride);
+}
+
 // 计算命令
 void VKWrapper::VKCommandBuffer::dispatch(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) {
 	Need();

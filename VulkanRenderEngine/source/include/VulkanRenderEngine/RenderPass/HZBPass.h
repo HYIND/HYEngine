@@ -15,7 +15,8 @@ public:
 		const std::string& depthVertexShaderPath,
 		const std::string& depthfragmentShaderPath,
 		const std::string& HZBComputerShaderPath,
-		const std::string& occlusionCullingComputerShaderPath
+		const std::string& occlusionCullingComputerShaderPath,
+		const std::string& occlusionCullingCompactComputerShaderPath
 	);
 
 	~HZBPass();
@@ -29,11 +30,14 @@ public:
 private:
 	void DrawDepthMap(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& depthMap, RenderState& state);
 	void DrawHZB(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& depthMap, std::shared_ptr<Texture2D>& HZBMap, std::shared_ptr<Texture2D>& HZBMinMap, RenderState& state);
-	void GetOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state);
+	void GetOpaqueOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state);
+	void GetTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state);
 
 private:
 	std::shared_ptr<GraphicsPipeline> _depthShader;
 	std::shared_ptr<ComputePipeline> _HZBShader;
 	std::shared_ptr<ComputePipeline> _occlusionCullShader;
+	// 不透明物体的 GPU 压缩绘制剔除：视锥+遮挡一次做完，原子压缩输出可见命令，见 GetOpaqueOcclusionCulling
+	std::shared_ptr<ComputePipeline> _occlusionCullCompactShader;
 	uint32_t _maxLevel = 7;
 };

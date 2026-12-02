@@ -425,104 +425,15 @@ void GBufferHistoryCopyPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, R
 		cmd->SubmitToQueue();
 }
 
-bool GeometryPass::SetupStaticBufferData(
-	const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
-	GraphicsBindingRecord& binding,
-	std::vector<VKRenderObjectData::SceneStaticRenderData::MeshItem>& items,
-	VKRenderObjectData::RenderIndex& renderIndex,
-	std::vector<IndirectDrawCommand>& oneSideCommands,
-	std::vector<IndirectDrawCommand>& twoSideCommands
-)
-{
-	if (!cmd)
-		return false;
-
-	auto indirectManager = IndirectDrawManager::Instance();
-	auto binlessManager = BindlessTextureManager::Instance();
-
-	auto materialssbo = indirectManager->GetMaterialSSBO();
-	if (!materialssbo)
-		return false;
-
-	binding.SetBindlessMaterialTexture(indirectManager->GetMaterialSSBO(), binlessManager);
-
-	auto renderdata_ssbo = binding.GetStorageBlock(2);
-	if (!renderdata_ssbo)
-		return false;
-
-	std::vector<GeometryRenderData> renderData;
-	renderData.resize(renderIndex.oneSideIndex.size() + renderIndex.twoSideIndex.size());
-
-	size_t startInedx = 0;
-
-	for (auto& indices : { renderIndex.oneSideIndex, renderIndex.twoSideIndex })
-	{
-		auto& commands = indices == renderIndex.oneSideIndex ?
-			oneSideCommands
-			: twoSideCommands;
-
-
-		if (indices.empty())
-			continue;
-
-		commands.resize(indices.size());
-
-		using SharedLockType = IndirectDrawManager::SharedLockType;
-
-		indirectManager->WithSharedLock(
-			{ SharedLockType::Mesh, SharedLockType::Material },
-			[&]()
-			{
-				std::for_each(std::execution::par_unseq, indices.begin(), indices.end(),
-					[&](const size_t& meshIndex)-> void
-					{
-						size_t inedx = &meshIndex - indices.data();
-
-						auto& item = items[meshIndex];
-						auto& material = item.meshinfo.material;
-						auto& mesh = item.meshinfo.mesh;
-
-						IndirectDrawCommand& command = commands[inedx];
-						GeometryRenderData& data = renderData[startInedx + inedx];
-
-						data.curTransform = item.transform;
-						data.prevTransform = item.prevTransform;
-						data.entityId = item.entityId;
-
-						uint64_t materialIndex;
-						if (indirectManager->GetMaterialIndex_LockFree(*material, materialIndex))
-							data.materialIndex = materialIndex;
-
-						IndirectDrawMeta meta;
-						if (!indirectManager->GetIndirectDrawMeta_LockFree(*mesh, meta))
-							command.instanceCount = 0;
-						else
-						{
-							command.indexCount = meta.indexCount;
-							command.firstIndex = meta.firstIndex;
-							command.vertexOffset = meta.vertexOffset;
-							command.instanceCount = 1;
-							command.firstInstance = startInedx + inedx;
-						}
-					});
-			});
-
-		startInedx += indices.size();
-	}
-
-	renderdata_ssbo->WriteDataAsync(cmd, renderData.data(), renderData.size() * sizeof(GeometryRenderData));
-	renderdata_ssbo->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::StorageRead);
-
-	return true;
-}
-
 void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry& registry, const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state, DynamicRenderInfo& renderInfo, DynamicViewport& viewPort)
 {
-
-	auto& opaqueMeshes = state.objects.sceneStaticRenderData.opaqueItems;
-	auto& renderIndex = state.objects.sceneStaticRenderData.opaqueItems_cullRenderIndex;
 	auto& indirectCommands = state.indirectCommands;
-	bool hasStaticMeshes = !opaqueMeshes.empty() || !renderIndex.oneSideIndex.empty() || !renderIndex.twoSideIndex.empty();
+	// 不透明 GPU 压缩绘制：hasStaticMeshes 现在看的是全局（未剔除）的命令总数，具体哪些可见
+	// 由 HZBPass::GetOpaqueOcclusionCulling 的 compute shader 当帧决定，这里不再关心
+	const size_t oneSideCommandCount = indirectCommands.staticMesh_OneSideCommand.size();
+	const size_t twoSideCommandCount = indirectCommands.staticMesh_TwoSideCommand.size();
+	bool hasStaticMeshes = (oneSideCommandCount > 0 || twoSideCommandCount > 0)
+		&& indirectCommands.ssbo_StaticMesh_GeometryRenderData;
 	bool hasSkinnedMeshes = !indirectCommands.skinnedMesh_OneSideCommand.empty() || !indirectCommands.skinnedMesh_TwoSideCommand.empty();
 
 	// 没有可绘制的网格时也要走一遍 beginRendering：GBuffer / 深度只靠 loadOp = eClear 清空，
@@ -544,28 +455,15 @@ void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry&
 
 	auto& shader = _staticShader;
 	GraphicsBindingRecord binding;
-	std::vector<IndirectDrawCommand> oneSideCommands;
-	std::vector<IndirectDrawCommand> twoSideCommands;
+	// 不透明 GPU 压缩绘制：直接绑全局 renderdata（PreCalculatePass 已上传，下标和压缩命令的
+	// firstInstance 天然对齐），不再需要每帧 CPU 重建一份紧凑数组
 	if (hasStaticMeshes)
 	{
-		auto renderdata_ssbo = registry.GetStorageBlock("renderdata_ssbo");
-		binding.SetStorageBlock(renderdata_ssbo, 2);
-		if (!SetupStaticBufferData(cmd, binding, opaqueMeshes, renderIndex, oneSideCommands, twoSideCommands))
-		{
-			clearOnly();
-			return;
-		}
+		binding.SetStorageBlock(indirectCommands.ssbo_StaticMesh_GeometryRenderData, 2);
+		binding.SetBindlessMaterialTexture(IndirectDrawManager::Instance()->GetMaterialSSBO(), BindlessTextureManager::Instance());
 	}
 
 	binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);
-
-	auto oneSideCommandBuffer = registry.GetIndirectBlock("oneSideCommandBuffer");
-	auto twoSideCommandBuffer = registry.GetIndirectBlock("twoSideCommandBuffer");
-
-	if (!oneSideCommands.empty())
-		oneSideCommandBuffer->WriteDataAsync(cmd, oneSideCommands.data(), oneSideCommands.size() * sizeof(IndirectDrawCommand));
-	if (!twoSideCommands.empty())
-		twoSideCommandBuffer->WriteDataAsync(cmd, twoSideCommands.data(), twoSideCommands.size() * sizeof(IndirectDrawCommand));
 
 	auto skinnedOneSideCommandBuffer = registry.GetIndirectBlock("skinnedOneSideGeometryCommandBuffer");
 	auto skinnedTwoSideCommandBuffer = registry.GetIndirectBlock("skinnedTwoSideGeometryCommandBuffer");
@@ -582,25 +480,21 @@ void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry&
 
 	auto indirectManager = IndirectDrawManager::Instance();
 
-	if (!oneSideCommands.empty())
+	shader->Bind(cmd, binding);
+	if (oneSideCommandCount > 0 && indirectCommands.ssbo_StaticMesh_OneSideCompactedCommand && indirectCommands.ssbo_StaticMesh_OneSideDrawCount)
 	{
-		shader->Bind(cmd, binding);
-		oneSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
 		cmd->setCullMode(vk::CullModeFlagBits::eBack);
 		cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
 		cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
-		cmd->drawIndexedIndirect(oneSideCommandBuffer, oneSideCommands.size());
+		cmd->drawIndexedIndirectCount(indirectCommands.ssbo_StaticMesh_OneSideCompactedCommand, indirectCommands.ssbo_StaticMesh_OneSideDrawCount, uint32_t(oneSideCommandCount));
 	}
 
-	if (!twoSideCommands.empty())
+	if (twoSideCommandCount > 0 && indirectCommands.ssbo_StaticMesh_TwoSideCompactedCommand && indirectCommands.ssbo_StaticMesh_TwoSideDrawCount)
 	{
-		if (oneSideCommands.empty())
-			shader->Bind(cmd, binding);
-		twoSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
 		cmd->setCullMode(vk::CullModeFlagBits::eNone);
 		cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
 		cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
-		cmd->drawIndexedIndirect(twoSideCommandBuffer, twoSideCommands.size());
+		cmd->drawIndexedIndirectCount(indirectCommands.ssbo_StaticMesh_TwoSideCompactedCommand, indirectCommands.ssbo_StaticMesh_TwoSideDrawCount, uint32_t(twoSideCommandCount));
 	}
 
 	if (hasSkinnedMeshes)

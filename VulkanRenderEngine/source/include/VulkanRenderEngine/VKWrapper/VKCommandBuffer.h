@@ -19,6 +19,7 @@
 #endif
 
 class DynamicBlock;
+class StorageBlock;
 class VertexBufferBlock;
 class IndexBufferBlock;
 class IndirectBufferBlock;
@@ -127,6 +128,9 @@ namespace VKWrapper
 		void drawIndexedIndirect(vk::Buffer buffer, uint32_t drawCount, uint32_t stride = sizeof(IndirectDrawCommand), vk::DeviceSize offset = 0ULL);
 		void drawIndexedIndirect(const IndirectBufferBlock& block, uint32_t drawCount, uint32_t stride = sizeof(IndirectDrawCommand), vk::DeviceSize offset = 0ULL);
 		void drawIndexedIndirect(const std::shared_ptr<IndirectBufferBlock>& block, uint32_t drawCount, uint32_t stride = sizeof(IndirectDrawCommand), vk::DeviceSize offset = 0ULL);
+
+		void drawIndexedIndirectCount(vk::Buffer buffer, vk::DeviceSize offset, vk::Buffer countBuffer, vk::DeviceSize countBufferOffset, uint32_t maxDrawCount, uint32_t stride = sizeof(IndirectDrawCommand));
+		void drawIndexedIndirectCount(const std::shared_ptr<IndirectBufferBlock>& commandBlock, const std::shared_ptr<StorageBlock>& countBlock, uint32_t maxDrawCount, uint32_t stride = sizeof(IndirectDrawCommand), vk::DeviceSize offset = 0ULL, vk::DeviceSize countOffset = 0ULL);
 
 
 		// 计算命令
