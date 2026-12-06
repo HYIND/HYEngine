@@ -2,6 +2,7 @@
 #include "VulkanRenderEngine/Base/Light.h"
 #include "VulkanRenderEngine/Base/StaticMesh.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/Base/Texture2D.h"
 
 constexpr float PI = 3.14159265359;
 
@@ -407,8 +408,8 @@ SpotLight::SpotLight(const glm::vec3& position, const glm::vec3& direction, floa
 {
 }
 
-AreaLight::AreaLight(const glm::vec3& position, const glm::quat& rotation, float width, float height, const glm::vec3& color, float cdIntensity, bool twoSided)
-	: Light(color), _position(position), _cdIntensity(cdIntensity), _rotation(glm::normalize(rotation)), _width(std::max(width, 0.01f)), _height(std::max(height, 0.01f)), _twoSided(twoSided)
+AreaLight::AreaLight(const glm::vec3& position, const glm::quat& rotation, float width, float height, const glm::vec3& color, float cdIntensity, bool twoSided, const std::shared_ptr<Texture2D>& texture)
+	: Light(color), _position(position), _cdIntensity(cdIntensity), _rotation(glm::normalize(rotation)), _width(std::max(width, 0.01f)), _height(std::max(height, 0.01f)), _twoSided(twoSided), _texture(texture)
 {
 }
 
@@ -471,4 +472,115 @@ float AreaLight::GetHeight() const {
 
 bool AreaLight::GetTwoSided() const {
 	return _twoSided;
+}
+
+std::shared_ptr<Texture2D> AreaLight::GetTexture() const {
+	return _texture;
+}
+
+// 和 SpotLight::GetRadius 同一个公式(光照强度衰减到可忽略程度的距离),只是强度来源换成面光源自己的 _cdIntensity。
+// 这是物理衰减半径,不是光源本身的几何尺寸(那个是 _width/_height),两者是不同的概念,只是刚好同名"半径"
+float AreaLight::GetRadius() const
+{
+	return sqrt(_cdIntensity / (PI * radius_threshold));
+}
+
+// 把矩形面光源近似成一个从矩形中心往外看的虚拟锥形光源(和 SpotLight::GetLightSpaceMatrix 同一个套路):
+// 方向 = 矩形法线(right x up,和 lightingHelper.comp 里 CalcAreaLight 用的 areaNormal 定义一致)
+// up = 面光源自己的 _up 轴(不像 SpotLight 要处理"方向和 Y 轴平行"的退化情况,面光源的 up 轴本身就是明确给定的,没有欠定问题)
+//
+// 锥角:GetShadowConeAngle(),默认 150 度。这里要说清楚它不是"光照范围":
+//   光照走 LTC 解析积分,物理上覆盖整个法线半球(单面灯就是 180 度),和这张阴影图没关系;
+//   锥角只决定"阴影能采样到多宽",锥体外的接收点拿不到阴影,只能按受光处理。
+//   90 度是 PCSS 时代的上限(再宽边缘 texel 的 tan 级数拉伸会让半影算错);
+//   换成 EVSM 之后软硬由「整张子图模糊」决定、不再依赖逐 texel 深度精度,所以能把锥角开到 150 度(±75 度),
+//   把"照亮但无影"的带状区域压到几乎看不见。代价是边缘 texel 世界尺寸变大(2m 处约 29mm),
+//   表现为远处阴影细节略糊 —— 这是 EVSM 相对 PCSS 的固有取舍,和 HDRP 矩形光一致。
+//   单张透视投影到不了 180 度(边缘 texel 尺寸按 tan 发散),真要全覆盖只能 cube / 多视图。
+glm::mat4 AreaLight::GetLightSpaceMatrix() const
+{
+	const glm::vec3 normal = glm::normalize(glm::cross(GetRight(), GetUp()));
+	float near_plane, far_plane;
+	GetShadowNearFarPlane(near_plane, far_plane);
+
+	glm::mat4 lightProjection = vkPerspective(glm::radians(_shadowConeAngle), 1.0f, near_plane, far_plane);
+	glm::mat4 lightView = glm::lookAt(_position, _position + normal, GetUp());
+	return lightProjection * lightView;
+}
+
+float AreaLight::GetShadowConeAngle() const
+{
+	return _shadowConeAngle;
+}
+
+void AreaLight::SetShadowConeAngle(float degrees)
+{
+	// 低于 90 度会让覆盖比 PCSS 时代还窄,高于 170 度透视矩阵在边缘几乎退化,两头都夹住
+	_shadowConeAngle = glm::clamp(degrees, 90.0f, 170.0f);
+}
+
+float AreaLight::GetShadowEvsmExponent() const
+{
+	return _shadowEvsmExponent;
+}
+
+void AreaLight::SetShadowEvsmExponent(float exponent)
+{
+	// 下界 1:再小矩的区分度就没了,等于硬比较。
+	// 上界 5.5 是硬限制,不是拍脑袋:阴影图存 e^{2c·d} 到 RGBA16F,half 最大值 65504 => c ≤ ln(65504)/2 ≈ 5.5。
+	// 超了矩会一路饱和,切比雪夫上界失去区分度,远端阴影整片出错(不是变柔和,是变没有)
+	_shadowEvsmExponent = glm::clamp(exponent, 1.0f, 5.5f);
+}
+
+float AreaLight::GetShadowPenumbraScale() const
+{
+	return _shadowPenumbraScale;
+}
+
+void AreaLight::SetShadowPenumbraScale(float scale)
+{
+	// 0.25 倍以下基本看不出模糊,4 倍以上模糊半径会一直被 kAreaShadowBlurRadiusMax 夹住(等于失效)
+	_shadowPenumbraScale = glm::clamp(scale, 0.25f, 4.0f);
+}
+
+float AreaLight::GetShadowNearPlaneScale() const
+{
+	return _shadowNearPlaneScale;
+}
+
+float AreaLight::GetShadowDistance() const
+{
+	return _shadowDistance;
+}
+
+void AreaLight::SetShadowNearPlaneScale(float scale)
+{
+	// 太小会把矩形自己框进阴影图(自遮挡 acne),太大把 far/near 比拉爆掉深度精度
+	_shadowNearPlaneScale = glm::clamp(scale, 0.5f, 4.0f);
+}
+
+void AreaLight::SetShadowDistance(float meters)
+{
+	// 下限 2m:再小连灯自己周围的遮挡体都框不进来,阴影会成片消失。
+	// 上限 100m:再远 EVSM 的 exp 已经分不出深度了(等效于不裁剪,回到漏光状态),不如让人显式调大灯的光照范围
+	_shadowDistance = glm::clamp(meters, 2.0f, 100.0f);
+}
+
+void AreaLight::GetShadowNearFarPlane(float& nearPlane, float& farPlane) const
+{
+	const float halfDiagonal = 0.5f * glm::sqrt(_width * _width + _height * _height);
+
+	// near 决定"离光源多近的遮挡物还有深度可查"。以前取半对角线(4x2 的灯是 2.24m),理由是"近裁剪面正好框住矩形",
+	// 但矩形是发光体、本来就不该出现在阴影图里,框住它没有意义 —— 代价却是 2.24m 以内的遮挡物全被近平面裁掉,
+	// 贴墙 / 贴天花板的遮挡物不投影,表现为光源附近整片漏光。
+	// 所以按矩形尺寸给一个小比例:留够余量不裁到贴脸几何,又不至于把 far/near 比拉到深度精度不够。
+	// _shadowNearPlaneScale 是给美术的出口:灯贴着墙/地面时遮挡体掉进近平面会整片漏影,放大它能把遮挡体拉回视锥内。
+	nearPlane = glm::clamp(halfDiagonal * 0.02f * _shadowNearPlaneScale, 0.02f, 2.0f);
+
+	// far 必须按「阴影需要覆盖多远」紧裁,不能沿用光照衰减半径:
+	// 300cd 的灯 GetRadius() = sqrt(300/(π·0.005)) ≈ 138m,而这个距离上的深度早就没有任何阴影价值。
+	// EVSM 的分辨力 = exp(c·d),d = (z-near)/(far-near);far 从 138m 收到 15m 等于把指数放大 9 倍、
+	// 切比雪夫上界从 0.86 降到 0.06 —— 漏光就是被 far 稀释掉的。详见 GetShadowDistance() 的注释。
+	// 仍夹在 GetRadius() 以内:光很暗(半径 < shadowDistance)时不该画出比光照范围更远的阴影
+	farPlane = glm::clamp(nearPlane + _shadowDistance, nearPlane * 2.0f, glm::max(GetRadius(), nearPlane * 2.0f));
 }

@@ -1,6 +1,7 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
+#include "VulkanRenderEngine/General/AreaLightTextureManager.h"
 #include "VulkanRenderEngine/VKContext.h"
 #include <algorithm>
 #include <limits>
@@ -262,6 +263,7 @@ Texture2D::Texture2D(std::shared_ptr<SharedTexture> sharedTexture, const Texture
 Texture2D::~Texture2D()
 {
 	BindlessTextureManager::Instance()->UnregisterTexture(this);
+	AreaLightTextureManager::Instance()->UnregisterTexture(this);
 }
 
 Texture2D& Texture2D::SetFiltering(vk::Filter xFilter)
@@ -676,6 +678,8 @@ bool Texture2D::CreateImage()
 	_version++;
 	if (_bindlessRegistered.load(std::memory_order_seq_cst))
 		BindlessTextureManager::Instance()->MarkDirty(this);
+	if (_areaLightBindlessRegistered.load(std::memory_order_seq_cst))
+		AreaLightTextureManager::Instance()->MarkDirty(this);
 
 	return true;
 }
@@ -687,6 +691,8 @@ bool Texture2D::CreateImageView()
 	_version++;
 	if (_bindlessRegistered.load(std::memory_order_seq_cst))
 		BindlessTextureManager::Instance()->MarkDirty(this);
+	if (_areaLightBindlessRegistered.load(std::memory_order_seq_cst))
+		AreaLightTextureManager::Instance()->MarkDirty(this);
 	return true;
 }
 
@@ -723,6 +729,8 @@ bool Texture2D::CreateSampler()
 	_version++;
 	if (_bindlessRegistered.load(std::memory_order_seq_cst))
 		BindlessTextureManager::Instance()->MarkDirty(this);
+	if (_areaLightBindlessRegistered.load(std::memory_order_seq_cst))
+		AreaLightTextureManager::Instance()->MarkDirty(this);
 
 	return true;
 }
@@ -768,6 +776,8 @@ bool Texture2D::CreateFromDX11SharedHandle(std::shared_ptr<SharedTexture> shared
 	_version++;
 	if (_bindlessRegistered.load(std::memory_order_seq_cst))
 		BindlessTextureManager::Instance()->MarkDirty(this);
+	if (_areaLightBindlessRegistered.load(std::memory_order_seq_cst))
+		AreaLightTextureManager::Instance()->MarkDirty(this);
 
 	return true;
 }

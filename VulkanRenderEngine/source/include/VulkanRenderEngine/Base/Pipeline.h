@@ -111,6 +111,10 @@ namespace GeneralBindingPoint
 	static const BindingPoint Light_AreaLightMetaData = BindingPoint{ .binding = 5, .set = 3 };
 	static const BindingPoint Light_LTC1 = BindingPoint{ .binding = 6, .set = 3 };	// 面光源 LTC:逆变换矩阵
 	static const BindingPoint Light_LTC2 = BindingPoint{ .binding = 7, .set = 3 };	// 面光源 LTC:GGX 范数/菲涅尔/球形视锥裁剪
+	// 面光源阴影的 EVSM 矩图(RGBA16F,和 atlasShadow 同尺寸、同子图矩形)
+	static const BindingPoint Light_AreaShadowEvsm = BindingPoint{ .binding = 8, .set = 3 };
+	// 面光源纹理 bindless 数组。必须是本 set 里编号最大的 binding:可变长描述符数组只能放在最后
+	static const BindingPoint Light_AreaLightTextures = BindingPoint{ .binding = 9, .set = 3 };
 
 	static const BindingPoint Animation_MetaData = BindingPoint{ .binding = 0, .set = 4 };
 	static const BindingPoint Animation_MatData = BindingPoint{ .binding = 1, .set = 4 };
@@ -406,7 +410,12 @@ public:
 		const std::shared_ptr<StorageBlock>& _ssbo_dirLightCascadeDistances,
 		const std::shared_ptr<StorageBlock>& _ssbo_areaLightMeta = nullptr,
 		const std::shared_ptr<Texture2D>& _ltc1 = nullptr,
-		const std::shared_ptr<Texture2D>& _ltc2 = nullptr
+		const std::shared_ptr<Texture2D>& _ltc2 = nullptr,
+		// 面光源纹理 bindless 数组:默认传 nullptr 就跳过绑定(没有纹理面光源的场景不用管这个参数)
+		const std::shared_ptr<ITextureArrayProvider>& _areaLightTextures = nullptr,
+		// 面光源 EVSM 矩图:只要 shader 里 include 了 lightingssboDef.comp 就必须绑定(描述符布局里声明了 binding 8),
+		// 传 nullptr 会在绘制时报 "descriptor not written"
+		const std::shared_ptr<Texture2D>& _areaShadowEvsm = nullptr
 	);
 
 private:

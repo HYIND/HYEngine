@@ -1,6 +1,7 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/RenderPass/TransparentPass.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/General/AreaLightTextureManager.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
 #include "VulkanRenderEngine/Base/Material.h"
 
@@ -407,7 +408,9 @@ void TransparentPass::ExecuteSorted(RenderGraph::PassFrameCmdContext& cmdCtx, Re
 					state.lights.ssbo_dirLightCascadeDistances,
 					state.lights.ssbo_areaLightMeta,
 					RenderHelper::GetLTCMat(),
-					RenderHelper::GetLTCAmp()
+					RenderHelper::GetLTCAmp(),
+					AreaLightTextureManager::Instance(),
+					state.lights.areaShadowEvsmAtlas
 				);
 				return binding;
 			};
@@ -529,7 +532,8 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 			state.lights.ssbo_dirLightCascadeDistances,
 			state.lights.ssbo_areaLightMeta,
 			RenderHelper::GetLTCMat(),
-			RenderHelper::GetLTCAmp()
+			RenderHelper::GetLTCAmp(),
+			AreaLightTextureManager::Instance(), state.lights.areaShadowEvsmAtlas
 		);
 
 		// 静态网格

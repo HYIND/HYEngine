@@ -1,0 +1,87 @@
+// EVSM(指数方差阴影图)公共数学:写入端算「矩」,读取端做切比雪夫上界。
+//
+// 为什么是 EVSM 而不是 PCSS:面光源的锥形阴影图要么覆盖窄(90 度),要么把覆盖角开大之后
+// 边缘 texel 按 tan 级数膨胀,PCSS 靠"找遮挡物 + 按距离算核半径"必须精确比较深度,
+// texel 一粗半影就直接算错。EVSM 把深度编码成指数后做「整张图模糊」,软硬由模糊宽度决定,
+// 对 texel 精度不敏感 —— 所以锥角可以放心开到 150 度覆盖 ±75 度。
+//
+// 写入端和读取端必须用同一个近远平面、同一个指数 c,所以三件事都在这个头文件里:
+// 近远平面从 lightSpaceMatrix 反推(矩阵里本来就带着),指数 c 由 CPU 通过 SSBO 送进来。
+// 唯一被重复定义的常量是 kEvsmMomentClamp / kEvsmVarianceBias,它们只影响数值稳定性,不影响几何。
+
+// 矩的上限:RGBA16F 的最大值是 65504,e^{2c} 必须留出余量,超过就截断(表现为极远处阴影略硬)
+const float kEvsmMomentClamp = 6.0e4;
+// 方差下限(相对量,乘 mean²):fp16 存指数矩时 m2 - m1² 有相消误差,不设下限会出现噪点;
+// 设太大阴影会整体发虚(切比雪夫上界被抬高),这是 EVSM 唯一需要手调的数值参数
+const float kEvsmVarianceBias = 2.0e-3;
+
+// 从 lightSpaceMatrix 反推透视投影的 near / far。推导(glm::perspective + lookAt,见 Public.cpp 的 vkPerspective):
+//   clip.z = A·z_view + B,clip.w = -z_view  =>  ndc.z = -A + B/z
+//   M[2][2] = -A·f_z,M[2][3] = f_z,M[3][2] = A·dot(f,eye) + B,M[3][3] = -dot(f,eye)
+//   =>  A = -M[2][2] / M[2][3],B = M[3][2] + A·M[3][3],near = B/A,far = B/(A+1)
+// 这样 shader 不用从 SSBO 再读一份 near/far,改 GetLightSpaceMatrix 的近远平面也不用同步改 GLSL
+void EvsmPerspectiveNearFar(mat4 lightSpaceMatrix, out float nearPlane, out float farPlane)
+{
+	float fz = abs(lightSpaceMatrix[2][3]) < 1e-6 ? 1e-6 : lightSpaceMatrix[2][3];
+	float A = -lightSpaceMatrix[2][2] / fz;
+	float B = lightSpaceMatrix[3][2] + A * lightSpaceMatrix[3][3];
+	nearPlane = B / A;
+	farPlane = B / (A + 1.0);
+}
+
+// 到光源的线性距离 -> [0,1] 归一化深度。写入端和读取端都走这一个函数,保证两边算出来的 d 完全一致
+float EvsmNormalizedDepth(mat4 lightSpaceMatrix, float viewDepth)
+{
+	float nearPlane, farPlane;
+	EvsmPerspectiveNearFar(lightSpaceMatrix, nearPlane, farPlane);
+	return clamp((viewDepth - nearPlane) / max(farPlane - nearPlane, 1e-4), 0.0, 1.0);
+}
+
+// 透视投影的 Vulkan [0,1] 硬件深度 -> 沿光轴的线性距离(米)。
+// 阴影写入端的 fragment 只有 gl_FragCoord.z,要用这个换回米再归一化,否则写进去的矩和读取端对不上
+float EvsmDepthToViewDepth(float storedDepth, float nearPlane, float farPlane)
+{
+	return nearPlane * farPlane / max(farPlane - storedDepth * (farPlane - nearPlane), 1e-6);
+}
+
+// 写入端:四个通道存 E[e^cd]、E[e^2cd]、E[-e^-cd]、E[-e^-2cd]。
+// 正指数项用来压制近处漏光,负指数项用来压制远处漏光(单边 warp 在深度跳变处会明显偏亮),
+// 读取端两个边界取 min,这也是 EVSM4 相对 2 通道版本的唯一区别。
+vec4 EvsmMoments(float normalizedDepth, float exponent)
+{
+	float w1 = exp(exponent * normalizedDepth);
+	float w2 = w1 * w1;
+	float w3 = 1.0 / w1;
+	float w4 = w3 * w3;
+	return vec4(
+		min(w1, kEvsmMomentClamp),
+		min(w2, kEvsmMomentClamp),
+		max(-w3, -kEvsmMomentClamp),
+		max(-w4, -kEvsmMomentClamp));
+}
+
+// 切比雪夫上界:返回「接收点比平均遮挡深度更靠前」的概率,即受光比例
+float EvsmChebyshev(vec2 moments, vec2 threshold)
+{
+	if (threshold.x <= moments.x)
+		return 1.0;
+
+	float variance = moments.y - moments.x * moments.x;
+	variance = max(variance, kEvsmVarianceBias * moments.x * moments.x);
+	float d = threshold.x - moments.x;
+	return clamp(variance / (variance + d * d), 0.0, 1.0);
+}
+
+// 读取端:1 = 完全受光,0 = 全黑。moments 是模糊过(或没模糊)的矩
+float EvsmVisibility(vec4 moments, float normalizedDepth, float exponent)
+{
+	// 清屏值是 0(没有几何):e^{cd} 恒 >= 1,所以均值 <= 0 一定意味着这个 texel 从没被写过
+	if (moments.x <= 0.0)
+		return 1.0;
+
+	float w1 = exp(exponent * normalizedDepth);
+	float w3 = 1.0 / w1;
+	float vMax = EvsmChebyshev(moments.xy, vec2(w1, w1 * w1));
+	float vMin = EvsmChebyshev(moments.zw, vec2(-w3, -w3 * w3));
+	return min(vMax, vMin);
+}

@@ -21,6 +21,7 @@
 #include "RenderEngine/Renderer3D.h"
 #include "VulkanRenderEngine/General/EditorViewport.h"
 #include "PlatformRuntimeComponents.h"
+#include "Components/RenderLight.h"
 #include "SceneCodec/ComponentCodec.h"
 #include <filesystem>
 #include <fstream>
@@ -37,6 +38,7 @@
 #include "Coroutine.h"
 #include "EditorTags.h"
 #include "Input/EngineInputContext.h"
+#include "VulkanRenderEngine/General/RenderHelper.h"
 
 #include <Windows.h>
 #include <shellapi.h>
@@ -1031,9 +1033,36 @@ void ImguiLayout::HandleAssetDrop(const AssetMeta& meta, EditorApp* editorApp, P
 	}
 	case AssetType::Texture:
 	{
-		// 贴图拖进场景只管 3D（不转成精灵）；目前还没有给 3D 物体贴图的处理
 		if (auto texture = assetObject->AsTexture())
 		{
+			editorApp->GetWorld()->SubmitCommand([&](World& world)
+				{
+					Entity entity = dropEntity(world);
+					if (!entity)
+						return;
+
+					auto* light = entity.tryGetComponent<RenderLight>();
+					if (!light || light->type != LightType::Area)
+						return;
+					auto* data = light->GetData<AreaLightData>();
+					if (!data)
+						return;
+
+					data->textureGUID = meta.guid;
+
+					// 同步运行时组件:有就更新,没有就新增;生成512拷贝+mip很重(blit+生成mip链),编辑器里立即做一次,
+					// 不等下次 OpenScene,否则编辑器里看不到效果
+					auto dest = RenderHelper::BuildAreaLightTexture(texture);
+					if (!dest)
+						return;
+					if (auto* runtime = entity.tryGetComponent<AreaLightTextureRuntime>())
+					{
+						runtime->texture = dest;
+						runtime->sourceGUID = meta.guid;
+					}
+					else
+						entity.addComponent<AreaLightTextureRuntime>(dest, meta.guid);
+				}).get();
 		}
 		break;
 	}

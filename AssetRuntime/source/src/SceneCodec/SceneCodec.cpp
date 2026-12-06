@@ -5,6 +5,8 @@
 #include "Render/Components/SkeletonAnimatorGroup.h"
 #include "Render/Components/ParticleEmitter.h"
 #include "SceneCodec/ParticleEmitterParamsCodec.h"
+#include "Components/RenderLight.h"
+#include "Render/Components/AreaLightTextureRuntime.h"
 #include "VulkanRenderEngine/Base/Skeleton.h"
 #include "VulkanRenderEngine/Base/AnimationClip.h"
 #include "VulkanRenderEngine/Base/StaticModel.h"
@@ -149,7 +151,8 @@ bool SceneCodec::Deserialize(
 	const std::function<std::shared_ptr<SkinnedModel>(const AssetGUID&)>& resolveSkinnedModelAsset,
 	const std::function<std::shared_ptr<Skeleton>(const AssetGUID&)>& resolveSkeletonAsset,
 	const std::function<std::shared_ptr<AnimationClip>(const AssetGUID&)>& resolveAnimationClipAsset,
-	const std::function<std::shared_ptr<Material>(const AssetGUID&)>& resolveMaterialAsset) const
+	const std::function<std::shared_ptr<Material>(const AssetGUID&)>& resolveMaterialAsset,
+	const std::function<std::shared_ptr<Texture2D>(const AssetGUID&)>& resolveAreaLightTextureAsset) const
 {
 	const auto& codecs = GetComponentCodecs();
 	std::vector<Entity> entityHandles;
@@ -343,6 +346,25 @@ bool SceneCodec::Deserialize(
 			// 和粒子发射器资产的解析共用同一份逻辑（NParticleEmitterParamsCodec::ResolveRendererAssets），
 			// 不在两处分别维护同一段 GUID 换指针的代码。
 			NParticleEmitterParamsCodec::ResolveRendererAssets(emitter->emitterParams, resolveModelAsset, resolveMaterialAsset);
+		}
+
+		// 面光源纹理:只在打开场景这一刻一次性加载原图、生成 512 拷贝、生成 mip(resolveAreaLightTextureAsset 的实现里做)。
+		// 结果不存回 AreaLightData(Common 层不认识 Texture2D),存进同一个 entity 上新挂的 AreaLightTextureRuntime 运行时组件。
+		for (Entity entity : entityHandles)
+		{
+			auto* light = entity.tryGetComponent<RenderLight>();
+			if (!light || light->type != LightType::Area)
+				continue;
+
+			auto* data = light->GetData<AreaLightData>();
+			if (!data || data->textureGUID.empty() || !resolveAreaLightTextureAsset)
+				continue;
+
+			auto texture = resolveAreaLightTextureAsset(data->textureGUID);
+			if (!texture)
+				continue;
+
+			entity.addComponent<AreaLightTextureRuntime>(texture, data->textureGUID);
 		}
 	}
 	catch (const std::exception&)

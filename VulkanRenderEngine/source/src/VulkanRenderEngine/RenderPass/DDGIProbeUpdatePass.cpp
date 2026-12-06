@@ -1,5 +1,6 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/General/AreaLightTextureManager.h"
 #include "VulkanRenderEngine/RenderPass/DDGIProbeUpdatePass.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
 #include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
@@ -221,7 +222,10 @@ void DDGIProbeUpdatePass::TraceProbes(
 		state.lights.ssbo_dirLightCascadeDistances,
 		state.lights.ssbo_areaLightMeta,
 		RenderHelper::GetLTCMat(),
-		RenderHelper::GetLTCAmp());
+		RenderHelper::GetLTCAmp(),
+		AreaLightTextureManager::Instance(),
+		state.lights.areaShadowEvsmAtlas
+	);
 	binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);
 	binding.SetBindlessMaterialTexture(IndirectDrawManager::Instance()->GetMaterialSSBO(), BindlessTextureManager::Instance());
 	binding.SetUniformBlock(uniforms, 5);
@@ -330,7 +334,7 @@ void DDGIProbeUpdateRTCorePass::TraceProbes(
 		state.lights.ssbo_dirLightCascadeDistances,
 		state.lights.ssbo_areaLightMeta,
 		RenderHelper::GetLTCMat(),
-		RenderHelper::GetLTCAmp());
+		RenderHelper::GetLTCAmp(), AreaLightTextureManager::Instance(), state.lights.areaShadowEvsmAtlas);
 	binding.SetBindlessMaterialTexture(IndirectDrawManager::Instance()->GetMaterialSSBO(), BindlessTextureManager::Instance());
 	binding.SetUniformBlock(uniforms, 5);
 	binding.SetStorageBlock(frame.volumeTable, 6);

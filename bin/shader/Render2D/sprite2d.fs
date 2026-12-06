@@ -1,5 +1,9 @@
 #version 460 core
+
+#ifndef NONUNIFORM_DEFINE
+#define NONUNIFORM_DEFINE
 #extension GL_EXT_nonuniform_qualifier : require
+#endif
 
 // 本批次用到的贴图；纯色块用 1x1 白图
 layout(set = 0, binding = 1) uniform sampler2D Textures[];

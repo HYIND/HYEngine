@@ -1,4 +1,7 @@
+#ifndef NONUNIFORM_DEFINE
+#define NONUNIFORM_DEFINE
 #extension GL_EXT_nonuniform_qualifier : require
+#endif
 
 #include "shader/dataDef/ShadowMaterialDataDef.comp"
 

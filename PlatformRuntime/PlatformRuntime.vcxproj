@@ -175,6 +175,7 @@
     <ClInclude Include="source\include\Render\Components\RenderBase.h" />
     <ClInclude Include="source\include\Render\Components\RenderStaticModel.h" />
     <ClInclude Include="source\include\Render\Components\RenderSkinnedModel.h" />
+    <ClInclude Include="source\include\Render\Components\AreaLightTextureRuntime.h" />
     <ClInclude Include="source\include\Render\Components\SkeletonPose.h" />
     <ClInclude Include="source\include\Render\Components\SkeletonAnimatorGroup.h" />
     <ClInclude Include="source\include\Render\Components\SkyBox.h" />

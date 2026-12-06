@@ -3,10 +3,12 @@
 #include "SceneCodec/ComponentCodec.h"
 #include "Render/Components/ParticleEmitter.h"
 #include "PlatformRuntimeComponents.h"
+#include "VulkanRenderEngine/General/RenderHelper.h"
 #include "CommonComponent.h"
 #include "Sprite2DEditor.h"
 #include "AudioAssetEditor.h"
 #include "AssetThumbnails.h"
+#include "EditorApp.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 #include "PhysicsShapeFromModel.h"
 #include "PhysicsDebugView.h"
@@ -2411,6 +2413,7 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 		PanelRows::Row("Shadow Map Size",
 			directional ? "每级级联的阴影图边长（像素）：第一级用这个尺寸，后面逐级变小（不小于一半）。越大越清晰，越占显存"
 			: point ? "阴影图边长（像素）。点光要画 6 个面，占用是聚光的 6 倍"
+			: area ? "阴影图边长（像素）。面光源按这个尺寸向面光源专用图集申请子图：越大细节越多。\n软硬度由下面的 Penumbra 决定，不受这个影响"
 			: "阴影图边长（像素）。越大越清晰，越占显存",
 			noShadow);
 		{
@@ -2455,6 +2458,26 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 		PanelRows::Row("Slope Bias", "斜率深度偏移：画阴影图时按三角形斜率把深度推远。\n至少 PCF 半径 + 0.5（3×3 PCF 时 ≥ 1.5）才不会出痘；太大会漏光", noShadow);
 		changed |= ImGui::DragFloat("##SlopeBias", &base.shadowSlopeBias, 0.01f, 0.0f, 10.0f, "%.2f", kClamp);
 
+		// ---- 面光源专属(EVSM 虚拟锥形投影) ----
+		// 这几个参数只影响「阴影图怎么生成」,不影响 LTC 光照范围:光照永远是法线半球,阴影只在锥角内
+		if (area)
+		{
+			PanelRows::Row("Shadow Cone", "阴影锥角（全角，度）：只决定阴影能覆盖多宽，不影响光照范围。\n调宽：侧向的影更长，但锥体边缘 texel 被拉伸、远处细节变糊；\n调窄：边缘清晰，但锥角以外会露出「照亮却没影」的带状区域。90~170 度", noShadow);
+			changed |= ImGui::DragFloat("##AreaShadowCone", &area->shadowConeAngle, 0.5f, 90.0f, 170.0f, "%.1f°", kClamp);
+
+			PanelRows::Row("Penumbra", "半影柔和度（倍率）：整盏灯阴影的软硬。\n1.0 是按灯尺寸自动换算的默认值；调大更软，但会先被内部的模糊半径上限夹住", noShadow);
+			changed |= ImGui::SliderFloat("##AreaPenumbra", &area->shadowPenumbraScale, 0.25f, 4.0f, "%.2f×", kClamp);
+
+			PanelRows::Row("Contrast", "半影对比度（EVSM 指数）：\n调大：接触处更实、浮空遮挡的阴影收敛更快；\n调小：更柔，但开始漏光（薄物体后面可能整片被照亮）。\n上限 5.5 是 half float 的存储限制，超了阴影会整片出错，不是变柔和", noShadow);
+			changed |= ImGui::SliderFloat("##AreaEvsmExponent", &area->shadowEvsmExponent, 1.0f, 5.5f, "%.2f", kClamp);
+
+			PanelRows::Row("Near Plane", "近平面缩放：默认近平面 = 矩形半对角线的 2%。\n灯贴着墙 / 地面时，遮挡物会掉进近平面被裁掉，表现为灯附近整片漏影 —— 调大能拉回来，代价是深度精度。0.5~4", noShadow);
+			changed |= ImGui::SliderFloat("##AreaNearScale", &area->shadowNearPlaneScale, 0.5f, 4.0f, "%.2f×", kClamp);
+
+			PanelRows::Row("Shadow Distance", "阴影深度范围（米）：阴影图从近平面往后画多远。\n这是控制漏光的主要开关 —— EVSM 靠指数放大深度差来分辨遮挡，范围拉得越远，单位距离的指数差越小，漏光越严重。\n默认 15。调大能看到更远处的阴影，但近处漏光会回来；调小则接触阴影更实，但超出范围的遮挡物不再投影（远处没影）。2~100", noShadow);
+			changed |= ImGui::DragFloat("##AreaShadowDistance", &area->areaShadowDistance, 0.25f, 2.0f, 100.0f, "%.1f m", kClamp);
+		}
+
 		ImGui::EndDisabled();
 		ImGui::EndTable();
 	}
@@ -2473,6 +2496,94 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 		PanelRows::Row("Affected By Sky", "光穿过大气时按大气透过率衰减（日落时光柱变红变暗）。\n需要场景开了大气体积", noVolume);
 		changed |= ImGui::Checkbox("##AffectedBySky", &base.volumeLightEffectByAtmospher);
 		ImGui::EndDisabled();
+		ImGui::EndTable();
+	}
+
+	return changed;
+}
+
+// 带 ProjectManager 的面光源绘制:在单参数版本(纯数值 UI,没有资产依赖)基础上,
+// 额外加一个纹理槛位(只有 Area 类型才显示)。真正的 AreaLightTextureRuntime 同步(新增/更新/移除)
+// 不在这里做——交给 OnComponentChange<RenderLight>,那边才拿得到 Entity。
+template<>
+inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light, ProjectManager* assetManager)
+{
+	bool changed = DrawComponent(light);
+
+	auto* area = light.GetData<AreaLightData>();
+	if (!area)
+		return changed;
+
+	auto database = assetManager ? assetManager->GetDatabase() : nullptr;
+	const float frameHeight = ImGui::GetFrameHeight();
+	constexpr float kSlotSide = 32.0f;
+
+	ImGui::SeparatorText("Area Texture");
+	if (ImGui::BeginTable("##AreaLightTexture", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_PadOuterX))
+	{
+		ImGui::TableSetupColumn("slot", ImGuiTableColumnFlags_WidthFixed, kSlotSide);
+		ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+		ImGui::TableSetupColumn("clear", ImGuiTableColumnFlags_WidthFixed, frameHeight);
+		ImGui::TableNextRow(ImGuiTableRowFlags_None, kSlotSide);
+
+		ImGui::PushID("AreaLightTexture");
+
+		// 拖拽接收:只收 AssetType::Texture,直接填 GUID;真正加载/生成512拷贝+mip交给
+		// OnComponentChange 之后的那次 SubmitCommand(见下方特化)
+		const auto acceptTextureDrop = [&]()
+			{
+				if (!ImGui::BeginDragDropTarget())
+					return;
+				if (const auto* payload = ImGui::AcceptDragDropPayload("ASSET_GUID"))
+				{
+					const auto* guidData = static_cast<const char*>(payload->Data);
+					if (guidData && guidData[0] != '\0')
+					{
+						auto textureMeta = database ? database->GetAssetMetaByGuid(AssetGUID(guidData)) : nullptr;
+						if (textureMeta && textureMeta->type == AssetType::Texture && area->textureGUID != textureMeta->guid)
+						{
+							area->textureGUID = textureMeta->guid;
+							changed = true;
+						}
+					}
+				}
+				ImGui::EndDragDropTarget();
+			};
+
+		ImGui::TableSetColumnIndex(0);
+		AssetThumbnails::DrawThumbnailBox(assetManager, area->textureGUID, kSlotSide);
+		acceptTextureDrop();
+		if (area->textureGUID.empty() && ImGui::IsItemHovered())
+			ImGui::SetTooltip("把贴图拖到这里,给面光源加一张纹理(可选,留空就是纯色光源)");
+
+		ImGui::TableSetColumnIndex(1);
+		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (kSlotSide - frameHeight) * 0.5f);
+		if (area->textureGUID.empty())
+			ImGui::TextDisabled("未指定(纯色光源)");
+		else
+		{
+			auto textureMeta = database ? database->GetAssetMetaByGuid(area->textureGUID) : nullptr;
+			if (textureMeta)
+				ImGui::TextUnformatted(textureMeta->name.c_str());
+			else
+				ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "Missing asset (%s)", area->textureGUID.c_str());
+		}
+		acceptTextureDrop();
+
+		ImGui::TableSetColumnIndex(2);
+		if (!area->textureGUID.empty())
+		{
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (kSlotSide - frameHeight) * 0.5f);
+			if (ImGui::Button("×", ImVec2(frameHeight, frameHeight)))
+			{
+				area->textureGUID.clear();
+				changed = true;
+			}
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("清除贴图,回到纯色光源");
+		}
+
+		ImGui::PopID();
 		ImGui::EndTable();
 	}
 
@@ -4814,6 +4925,54 @@ template<>
 inline void PropertiesHelper::OnComponentChange(Entity entity, Physics& physics)
 {
 	physics.forceRecalculate = true;
+}
+
+// 面光源纹理状态同步:切换类型/清除贴图时移除 AreaLightTextureRuntime;贴图 GUID 变化(新拖入/换图)时
+// 重新生成 512 拷贝+mip 并写回运行时组件。这里才拿得到 Entity,属性面板里的 DrawComponent 只改 GUID。
+template<>
+inline void PropertiesHelper::OnComponentChange(Entity entity, RenderLight& light)
+{
+	auto* area = light.type == LightType::Area ? light.GetData<AreaLightData>() : nullptr;
+
+	// 不是 Area 类型,或者 Area 但贴图被清空了:运行时组件留着就是脏数据,移除
+	// (先查有没有再删:removeComponent 在这个组件类型从未在当前 World 创建过数组时会抛异常,tryGetComponent 不会)
+	if (!area || area->textureGUID.empty())
+	{
+		if (entity.tryGetComponent<AreaLightTextureRuntime>())
+			entity.removeComponent<AreaLightTextureRuntime>();
+		return;
+	}
+
+	// 贴图 GUID 没变:已经加载过是同一张,不用重新生成
+	auto* runtime = entity.tryGetComponent<AreaLightTextureRuntime>();
+	if (runtime && runtime->sourceGUID == area->textureGUID)
+		return;
+
+	auto* editorApp = EditorApp::Instance();
+	auto projectManager = editorApp ? editorApp->GetProjectManager() : nullptr;
+	auto database = projectManager ? projectManager->GetDatabase() : nullptr;
+	auto meta = database ? database->GetAssetMetaByGuid(area->textureGUID) : nullptr;
+	if (!meta || meta->type != AssetType::Texture)
+	{
+		// GUID 指向的资产没了(被删/改了类型):没法生成,干脆把运行时组件也去掉,回落成纯色光源
+		if (entity.tryGetComponent<AreaLightTextureRuntime>())
+			entity.removeComponent<AreaLightTextureRuntime>();
+		return;
+	}
+
+	auto assetObject = projectManager->LoadAsset(meta->guid);
+	auto sourceTexture = assetObject ? assetObject->AsTexture() : nullptr;
+	auto dest = RenderHelper::BuildAreaLightTexture(sourceTexture);
+	if (!dest)
+		return;
+
+	if (runtime)
+	{
+		runtime->texture = dest;
+		runtime->sourceGUID = area->textureGUID;
+	}
+	else
+		entity.addComponent<AreaLightTextureRuntime>(dest, area->textureGUID);
 }
 
 template<>

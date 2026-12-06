@@ -1,5 +1,6 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/General/AreaLightTextureManager.h"
 #include "VulkanRenderEngine/RenderPass/RayTraceGIPass.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
 #include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
@@ -104,7 +105,7 @@ void RayTraceGIPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGra
 		tex.output = ctx.GetTemp(tempBase + 4);
 		tex.historyColor = ctx.GetPersitent(persistentBase + 0);
 		tex.historyMoment = ctx.GetPersitent(persistentBase + 1);
-	};
+		};
 	bindSignal(data.diffuse, 0, 0);
 
 	data.outPutTexture = ctx.GetOutput(0);
@@ -210,7 +211,9 @@ bool RayTraceGIPass::DrawRayTraceGI(const std::shared_ptr<VKWrapper::VKCommandBu
 		state.lights.ssbo_dirLightCascadeDistances,
 		state.lights.ssbo_areaLightMeta,
 		RenderHelper::GetLTCMat(),
-		RenderHelper::GetLTCAmp()
+		RenderHelper::GetLTCAmp(),
+		AreaLightTextureManager::Instance(),
+		state.lights.areaShadowEvsmAtlas
 	);
 
 	binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);

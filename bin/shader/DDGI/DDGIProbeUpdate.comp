@@ -87,7 +87,7 @@ float ddgiDirectionalShadow(DirLight light, vec3 fragPos, vec3 geoNormal)
     DirLightCascade cascade = GetCascade(viewPos, light.cascadeFirst, light.cascadeCount);
     vec2 subSize = vec2(cascade.atlasWidth, cascade.atlasHeight);
     float texelWorld = ShadowTexelWorldSize(cascade.lightSpaceMatrix, fragPos, subSize.x);
-    vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -normalize(light.direction), texelWorld, light.shadowNormalBias);
+    vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -normalize(light.direction), texelWorld, light.shadowNormalBias, 0.0);
     vec4 lightSpacePos = cascade.lightSpaceMatrix * vec4(shiftedPos, 1.0);
     float shadow = DirLightShadowCalculation(lightSpacePos, atlasShadowMap, vec2(cascade.atlasX, cascade.atlasY), subSize);
     return clamp(shadow, 0.0, 1.0) * shadowFade;
@@ -102,7 +102,7 @@ float ddgiPointShadow(PointLight light, vec3 fragPos, vec3 geoNormal)
     vec3 axisDistance = abs(fragPos - light.position);
     float texelWorld = 2.0 * max(axisDistance.x, max(axisDistance.y, axisDistance.z))
         / max(light.atlasSize[0].x, 1.0);
-    vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, toLight, texelWorld, light.shadowNormalBias);
+    vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, toLight, texelWorld, light.shadowNormalBias, 0.0);
     return clamp(PointLightShadowCalculation(shiftedPos, light.position, atlasShadowMap,
         light.atlasStart, light.atlasSize, light.radius), 0.0, 1.0);
 }
@@ -114,7 +114,7 @@ float ddgiSpotShadow(SpotLight light, vec3 fragPos, vec3 geoNormal, vec3 lightDi
 
     vec2 subSize = vec2(light.atlasWidth, light.atlasHeight);
     float texelWorld = ShadowTexelWorldSize(light.lightSpaceMatrix, fragPos, subSize.x);
-    vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -lightDir, texelWorld, light.shadowNormalBias);
+    vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -lightDir, texelWorld, light.shadowNormalBias, 0.0);
     vec4 lightSpacePos = light.lightSpaceMatrix * vec4(shiftedPos, 1.0);
     float shadow = DirLightShadowCalculation(lightSpacePos, atlasShadowMap, vec2(light.atlasX, light.atlasY), subSize);
     return clamp(shadow, 0.0, 1.0);

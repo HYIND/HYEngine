@@ -816,7 +816,20 @@ bool EngineRuntime::OpenScene(const std::shared_ptr<SceneCodec>& scene, const Sc
 			return asset ? asset->AsMaterial() : nullptr;
 			};
 
-		if (!scene->Deserialize(world, resolveScriptAsset, resolveModelAsset, resolveSkinnedModelAsset, resolveSkeletonAsset, resolveAnimationClipAsset, resolveMaterialAsset))
+		// 面光源纹理:只在打开场景这一刻触发一次。加载原图 -> 拷贝一份独立的 512 尺寸纹理(不共享原图对象,
+		// 面光源各自一份,销毁时跟着 AreaLightTextureRuntime 这个运行时组件走,没有额外的缓存表要维护) ->
+		// 生成 mip(先用 Texture2D 自带的标准降采样,不是真正的高斯模糊预滤波,后续再换)。
+		auto resolveAreaLightTextureAsset = [project](const AssetGUID& guid) -> std::shared_ptr<Texture2D> {
+			auto database = project ? project->GetDatabase() : nullptr;
+			auto meta = database ? database->GetAssetMetaByGuid(guid) : nullptr;
+			if (!meta || meta->type != AssetType::Texture)
+				return nullptr;
+			auto asset = project->LoadAsset(guid);
+			auto source = asset ? asset->AsTexture() : nullptr;
+			return RenderHelper::BuildAreaLightTexture(source);
+			};
+
+		if (!scene->Deserialize(world, resolveScriptAsset, resolveModelAsset, resolveSkinnedModelAsset, resolveSkeletonAsset, resolveAnimationClipAsset, resolveMaterialAsset, resolveAreaLightTextureAsset))
 			return false;
 
 		ApplySceneRenderOption(*scene);

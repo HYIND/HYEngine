@@ -1934,7 +1934,13 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                     { "castShadow", d->castShadow },
                     { "shadowMapSize", d->shadowMapSize },
                     { "shadowNormalBias", d->shadowNormalBias },
-                    { "shadowSlopeBias", d->shadowSlopeBias }
+                    { "shadowSlopeBias", d->shadowSlopeBias },
+                    { "shadowConeAngle", d->shadowConeAngle },
+                    { "shadowEvsmExponent", d->shadowEvsmExponent },
+                    { "shadowPenumbraScale", d->shadowPenumbraScale },
+                    { "shadowNearPlaneScale", d->shadowNearPlaneScale },
+                    { "areaShadowDistance", d->areaShadowDistance },
+                    { "textureGUID", d->textureGUID }
                 };
                 break;
             }
@@ -2115,6 +2121,15 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 d.shadowMapSize = data.at("shadowMapSize").get<uint32_t>();
                 d.shadowNormalBias = data.value("shadowNormalBias", __LightDataDefault::__default_shadowNormalBias);
                 d.shadowSlopeBias = data.value("shadowSlopeBias", __LightDataDefault::__default_shadowSlopeBias);
+                // 面光源阴影(EVSM)参数:老场景没有这几个 key,必须回落到默认值。
+                // 不能用 at() —— 缺 key 会抛异常直接丢整盏灯;也不能用 0 —— 0 度的锥角会让阴影图退化成一个点
+                d.shadowConeAngle = data.value("shadowConeAngle", __LightDataDefault::__default_areaShadowConeAngle);
+                d.shadowEvsmExponent = data.value("shadowEvsmExponent", __LightDataDefault::__default_areaShadowEvsmExponent);
+                d.shadowPenumbraScale = data.value("shadowPenumbraScale", __LightDataDefault::__default_areaShadowPenumbraScale);
+                d.shadowNearPlaneScale = data.value("shadowNearPlaneScale", __LightDataDefault::__default_areaShadowNearPlaneScale);
+                // 老场景没有这个 key:必须回落到 15,不能落 0 —— 0 会让 far 被 clamp 成 near*2,阴影几乎全丢
+                d.areaShadowDistance = data.value("areaShadowDistance", __LightDataDefault::__default_areaShadowDistance);
+                d.textureGUID = data.value("textureGUID", AssetGUID{});
 
                 light = RenderLight(d);
                 break;

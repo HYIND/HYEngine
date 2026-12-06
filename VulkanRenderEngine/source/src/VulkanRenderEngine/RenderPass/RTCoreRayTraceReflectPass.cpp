@@ -2,6 +2,7 @@
 #include "VulkanRenderEngine/RenderPass/RTCoreRayTraceReflectPass.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/General/AreaLightTextureManager.h"
 #include "VulkanRenderEngine/General/DDGIDef.h"
 #include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
 #include "VulkanRenderEngine/RenderPass/VolumeCalculatePass.h"
@@ -291,7 +292,9 @@ bool RTCoreRayTraceReflectPass::DrawRayTraceReflect(const std::shared_ptr<VKWrap
 		state.lights.ssbo_dirLightCascadeDistances,
 		state.lights.ssbo_areaLightMeta,
 		RenderHelper::GetLTCMat(),
-		RenderHelper::GetLTCAmp()
+		RenderHelper::GetLTCAmp(),
+		AreaLightTextureManager::Instance(),
+		state.lights.areaShadowEvsmAtlas
 	);
 
 	binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);

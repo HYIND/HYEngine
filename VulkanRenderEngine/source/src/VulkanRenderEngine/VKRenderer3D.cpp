@@ -5,6 +5,7 @@
 
 #include "VulkanRenderEngine/RenderPass/GeometryPass.h"
 #include "VulkanRenderEngine/RenderPass/LightShadowDepthPass.h"
+#include "VulkanRenderEngine/General/AreaLightTextureManager.h"
 #include "VulkanRenderEngine/RenderPass/LightingPass.h"
 #include "VulkanRenderEngine/RenderPass/LightDrawPass.h"
 #include "VulkanRenderEngine/RenderPass/SSRPass.h"
@@ -578,7 +579,9 @@ void VKRenderer3D::InitSceneRenderGraph()
 				"shader/lighting/AMDViewport_Dirlightshadow_StaticMesh.vs",
 				"shader/lighting/AMDViewport_Dirlightshadow.fs",
 				"shader/lighting/AMDViewport_Pointlightshadow_StaticMesh.vs",
-				"shader/lighting/AMDViewport_Pointlightshadow.fs");
+				"shader/lighting/AMDViewport_Pointlightshadow.fs",
+				"shader/lighting/AMDViewport_AreaLightshadow.fs",
+				"shader/lighting/AreaShadowEvsmBlur.comp");
 			});
 
 		auto hzbTask = pool.Submit([] {
@@ -1662,6 +1665,15 @@ void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
 	auto indirectManager = IndirectDrawManager::Instance();
 
 	BindlessTextureManager::Instance()->RefreshChangedTextures();
+
+	AreaLightTextureManager::Instance()->RefreshChangedTextures();
+	for (auto& info : state->lights.areaLightInfos)
+	{
+		if (!info || !info->light)
+			continue;
+		if (auto texture = info->light->GetTexture())
+			AreaLightTextureManager::Instance()->RegisterOrUpdateTexture(texture);
+	}
 
 	{
 		auto updateMesh = [&](auto& items)

@@ -185,6 +185,7 @@
     <ClInclude Include="source\include\VulkanRenderEngine\General\ImageLayoutWrapper.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\General\IndirectDrawManager.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\General\TemporalAccumulate.h" />
+    <ClInclude Include="source\include\VulkanRenderEngine\General\AreaLightTextureManager.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\General\TAAFilter.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\General\VKRenderContext.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\General\RayTraceGeneralData.h" />
@@ -307,6 +308,7 @@
     <ClCompile Include="source\src\VulkanRenderEngine\General\HDRIEnvironment.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\General\ImageLayoutWrapper.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\General\IndirectDrawManager.cpp" />
+    <ClCompile Include="source\src\VulkanRenderEngine\General\AreaLightTextureManager.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\General\RenderHelper.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\General\RenderState.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\General\TemporalAccumulate.cpp" />

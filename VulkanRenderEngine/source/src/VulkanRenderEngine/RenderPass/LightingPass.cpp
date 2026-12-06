@@ -1,6 +1,7 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/RenderPass/LightingPass.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/General/AreaLightTextureManager.h"
 #include "VulkanRenderEngine/Base/Light.h"
 #include "VulkanRenderEngine/Base/AtlasMap.h"
 #include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
@@ -110,7 +111,9 @@ void LightingPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph
 		state.lights.ssbo_dirLightCascadeDistances,
 		state.lights.ssbo_areaLightMeta,
 		RenderHelper::GetLTCMat(),
-		RenderHelper::GetLTCAmp()
+		RenderHelper::GetLTCAmp(),
+		AreaLightTextureManager::Instance(),
+		state.lights.areaShadowEvsmAtlas
 	);
 
 	_shader.Bind(cmd, binding);

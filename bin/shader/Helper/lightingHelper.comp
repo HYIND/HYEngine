@@ -3,6 +3,7 @@
 
 #ifndef OnlyIBLHelper
 #include "shader/dataDef/lightingssboDef.comp"
+#include "shader/Helper/evsmHelper.comp"
 
 const float linera_radius_factor = 0.8;	//距离到底0.8光照半径改用线性衰减，使光强平滑衰减至0，消除截断
 const float linera_radius_factor2 = linera_radius_factor * linera_radius_factor;
@@ -33,8 +34,9 @@ vec3 CalcSpotLightWithoutShadow(SpotLight light, vec3 normal, vec3 fragPos, vec3
 vec3 CalcDirLight(DirLight light, sampler2D atlasMap, vec3 normal, vec3 geoNormal, vec3 fragPos, mat4 cameraView ,vec3 viewDir, PBRProperties prop);
 vec3 CalcPointLight(PointLight light, sampler2D atlasMap, vec3 normal, vec3 geoNormal, vec3 fragPos, vec3 viewDir, PBRProperties prop);
 vec3 CalcSpotLight(SpotLight light, sampler2D atlasMap, vec3 normal, vec3 geoNormal, vec3 fragPos, vec3 viewDir, PBRProperties prop);
-// 面光源(LTC):还没接阴影,先按无遮挡算;LTC1/LTC2 是查找表纹理,由调用方(lightingpass.comp)声明为全局 sampler2D
-vec3 CalcAreaLight(AreaLight light, vec3 normal, vec3 fragPos, vec3 viewDir, PBRProperties prop);
+// 面光源(LTC):光照是无解析遮挡的 LTC 边积分,阴影走 EVSM(矩图 + 切比雪夫上界,见文件末尾 AreaLightShadowCalculation);
+// LTC1/LTC2 是查找表纹理、AreaShadowEvsm 是 EVSM 矩图,都由 lightingssboDef.comp 声明为 set3 的全局 sampler2D
+vec3 CalcAreaLight(AreaLight light, sampler2D atlasMap, vec3 normal, vec3 geoNormal, vec3 fragPos, vec3 viewDir, PBRProperties prop);
 
 
 // fragNormal：着色法线（带法线贴图），用于 BRDF；geoNormal：几何法线（插值顶点法线），只用于阴影的法线偏移。
@@ -61,7 +63,7 @@ vec3 CalcLightingWithGeometryNormal(
 	for(uint i = 0;i < spotLightMetaData.spotLightCount; i++)
 		lightColor += CalcSpotLight(spotLightMetaData.info[i], atlasMap, fragNormal, geoN, fragPos, viewDir, prop);
 	for(uint i = 0;i < areaLightMetaData.areaLightCount; i++)
-		lightColor += CalcAreaLight(areaLightMetaData.info[i], fragNormal, fragPos, viewDir, prop);
+		lightColor += CalcAreaLight(areaLightMetaData.info[i], atlasMap, fragNormal, geoN, fragPos, viewDir, prop);
 
 	return lightColor;
 }
@@ -122,11 +124,19 @@ float ShadowTexelWorldSize(mat4 lightSpaceMatrix, vec3 worldPos, float resolutio
 
 // 法线偏移：沿几何法线外推 texel × biasTexels × sinθ（θ 是法线和光线的夹角）。
 // 正对光源时 sinθ = 0 不偏移（接触阴影不脱开），掠射时最大；偏移量以 texel 为单位，近处级联 / 离光源近时自然很小，薄物体不会被推穿
-vec3 ShadowNormalOffset(vec3 geoNormal, vec3 toLight, float texelWorld, float biasTexels)
+//
+// grazingCompensation：掠射补偿强度，0 = 老行为（方向光 / 聚光 / 点光保持原样），1 = 全开（面光源）。
+// 为什么面光源要额外补偿：texelWorld 是用投影矩阵 row0 算出来的【横向】texel 尺寸，
+// 它不含阴影图沿光轴方向的拉伸。面光源的接收面（地面、墙）经常几乎平行于光轴，
+// 此时一个 texel 在深度方向上覆盖的几何跨度会被放大 1/cos 倍，而 offset 只按横向尺寸给，
+// 于是掠射区偏移量低估一个数量级 —— 这就是地面上一排排自遮挡硬点的直接原因。
+// 下限取 0.25：彻底平行时 cos→0 会让偏移发散，那时 sinθ 已经≈1，再放大只会脱影
+vec3 ShadowNormalOffset(vec3 geoNormal, vec3 toLight, float texelWorld, float biasTexels, float grazingCompensation)
 {
 	float NdotL = clamp(dot(geoNormal, toLight), -1.0, 1.0);
 	float sinTheta = sqrt(max(1.0 - NdotL * NdotL, 0.0));
-	return geoNormal * (texelWorld * biasTexels * sinTheta);
+	float grazing = mix(1.0, 1.0 / max(abs(NdotL), 0.25), grazingCompensation);
+	return geoNormal * (texelWorld * biasTexels * sinTheta * grazing);
 }
 
 // 点光源 cube 每个面的透视投影近平面，必须和 LightShadowDepthPass.cpp 的 kPointShadowNearPlane 一致
@@ -440,7 +450,7 @@ vec3 CalcDirLight(DirLight light, sampler2D atlasMap, vec3 normal, vec3 geoNorma
 			DirLightCascade cascade = GetCascade(fragPosViewSpace, light.cascadeFirst, light.cascadeCount);
 			vec2 subSize = vec2(cascade.atlasWidth, cascade.atlasHeight);
 			float texelWorld = ShadowTexelWorldSize(cascade.lightSpaceMatrix, fragPos, subSize.x);
-			vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -normalize(light.direction), texelWorld, light.shadowNormalBias);
+			vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -normalize(light.direction), texelWorld, light.shadowNormalBias, 0.0);
 			vec4 fragPosLightSpace = cascade.lightSpaceMatrix * vec4(shiftedPos, 1.0);
 			shadow = DirLightShadowCalculation(fragPosLightSpace, atlasMap, vec2(cascade.atlasX, cascade.atlasY), subSize);
 			shadow = clamp(shadow, 0.f, 1.f) * shadowFade;
@@ -489,7 +499,7 @@ vec3 CalcPointLight(PointLight light, sampler2D atlasMap, vec3 normal, vec3 geoN
 		vec3 a = abs(fragPos - light.position);
 		float axisDistance = max(a.x, max(a.y, a.z));
 		float texelWorld = 2.0 * axisDistance / max(light.atlasSize[0].x, 1.0);
-		vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, normalize(light.position - fragPos), texelWorld, light.shadowNormalBias);
+		vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, normalize(light.position - fragPos), texelWorld, light.shadowNormalBias, 0.0);
 		shadow = PointLightShadowCalculation(shiftedPos, light.position, atlasMap, light.atlasStart, light.atlasSize, light.radius);
 		shadow = clamp(shadow, 0.f, 1.f);
 	}
@@ -560,7 +570,7 @@ vec3 CalcSpotLight(SpotLight light, sampler2D atlasMap, vec3 normal, vec3 geoNor
 		// 透视投影：texel 世界尺寸随到光源的视深线性变大。lightDir 是光源指向接收点，所以朝光方向是 -lightDir
 		vec2 subSize = vec2(light.atlasWidth, light.atlasHeight);
 		float texelWorld = ShadowTexelWorldSize(light.lightSpaceMatrix, fragPos, subSize.x);
-		vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -lightDir, texelWorld, light.shadowNormalBias);
+		vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, -lightDir, texelWorld, light.shadowNormalBias, 0.0);
 		vec4 fragPosLightSpace = light.lightSpaceMatrix * vec4(shiftedPos, 1.0);
 		shadow = DirLightShadowCalculation(fragPosLightSpace, atlasMap, vec2(light.atlasX, light.atlasY), subSize);
 		shadow = clamp(shadow, 0.f, 1.f);
@@ -654,8 +664,12 @@ float LTC_IntegrateEdge(vec3 v1, vec3 v2)
 // (双面判断已经在 CalcAreaLight 里用世界空间法线提前做掉,更可靠,不受 Minv/GGX 拉伸影响)
 float LTC_PolygonIrradiance(vec3 points[4])
 {
+	// 四角相对着色点的中心方向。局部空间 +Z 就是着色法线 N,中心落到 -Z 一侧 = 整片光源在法线背面。
+	// 这一支必须提前返回:下面最后一步是 abs(sum),背面的负积分会被翻成正的,
+	// 表现为球体背面、箱体内壁这些背对光源的表面照样被照亮
 	vec3 dir = points[0] + points[1] + points[2] + points[3];
-	bool behind = (dot(dir, vec3(0.0, 0.0, 1.0)) < 0.0);
+	if (dot(dir, vec3(0.0, 0.0, 1.0)) < 0.0)
+		return 0.0;
 
 	points[0] = normalize(points[0]);
 	points[1] = normalize(points[1]);
@@ -668,8 +682,118 @@ float LTC_PolygonIrradiance(vec3 points[4])
 	sum += LTC_IntegrateEdge(points[2], points[3]);
 	sum += LTC_IntegrateEdge(points[3], points[0]);
 
+	// abs 只用来消除四角绕序带来的整体符号,正负的物理含义已经由上面的 behind 判定处理掉了
 	sum = abs(sum);
 	return sum;
+}
+
+#ifndef OnlyIBLHelper
+// ---------------- 面光源阴影(EVSM 矩图) ----------------
+// 阴影图是"从矩形中心沿法线看出去"的一张透视深度图(构建见 AreaLight::GetLightSpaceMatrix),
+// 但面光源在光照侧读的不是它的深度,而是同一次绘制写出的 EVSM 矩(RGBA16F,和深度图共用同一个子图矩形)。
+//
+// 为什么从 PCSS 换成 EVSM:PCSS 要求精确的深度比较,texel 一粗(锥角开大)遮挡距离和半影宽度就直接算错;
+// EVSM 把深度编码成 e^{c·d} 的矩,整张子图先模糊再做切比雪夫上界,软硬由模糊宽度决定,
+// 和 texel 的深度精度解耦 —— 所以锥角可以开到 150 度(覆盖 ±75 度)而画面不会碎。
+//
+// 代价(和 HDRP 的矩形光一样):半影宽度不再严格等于物理值,而是由模糊半径和深度差共同决定,
+// "遮挡物越远阴影越虚"的趋势被弱化了;深度跳变处的漏光靠 kEvsmVarianceBias 压。
+
+// 世界坐标 -> 面光源阴影子图的 uv / 到光源的线性距离。
+// 返回 false 表示"这张阴影图里没有这个点的信息",调用方按不受遮挡处理:
+//   1) 在光源背后(w <= 0)或者超出 near/far;
+//   2) 落在虚拟锥体之外。这种情况必须显式判掉,否则采样 uv 会被夹到子图边界,
+//      读到隔壁像素的矩,表现为一条跟着锥体边界走的假阴影
+bool AreaLightProject(vec3 worldPos, mat4 lightSpaceMatrix, out vec2 uv, out float distanceToLight)
+{
+	vec4 clip = lightSpaceMatrix * vec4(worldPos, 1.0);
+	if (clip.w <= 1e-4)
+		return false;
+
+	vec3 ndc = clip.xyz / clip.w;
+	if (ndc.z <= 0.0 || ndc.z >= 1.0)
+		return false;
+
+	uv = ndc.xy * 0.5 + 0.5;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+		return false;
+
+	distanceToLight = clip.w;	// 透视投影下 clip.w 就是光源视空间深度
+	return true;
+}
+
+// 子图内采样 EVSM 的四个矩。和 SamplerAtlasMap 一样把坐标夹在子图内(缩 1 texel 再夹到边界),
+// 避免读到相邻灯的矩;用线性采样是因为模糊已经把矩抹平了,取最近点会看出方块
+vec4 SamplerAtlasMapEvsm(vec2 subTexPos, sampler2D evsmMap, vec2 atlasSize, vec2 subStart, vec2 subSize)
+{
+	vec2 subPixelPos = subTexPos * subSize;
+	subPixelPos.x = clamp(subPixelPos.x, 1, subSize.x - 1);
+	subPixelPos.y = clamp(subPixelPos.y, 1, subSize.y - 1);
+	vec2 atlasTexPos = (subStart + subPixelPos) * atlasSize;
+	return texture(evsmMap, atlasTexPos);
+}
+
+// 面光源阴影:0 = 完全受光,1 = 全黑
+float AreaLightShadowCalculation(vec3 fragPos, vec3 geoNormal, AreaLight light)
+{
+	// 朝光方向用"接收点 -> 矩形中心",不是用法线:矩形光源很大时,靠边缘的接收点看到的
+	// 光源方向和面法线差得很远,拿法线推偏移会推歪
+	vec3 towardLight = light.position - fragPos;
+	float towardLen = length(towardLight);
+	if (towardLen <= 1e-4)
+		return 0.0;
+	towardLight /= towardLen;
+
+	float resolution = max(float(light.atlasWidth), 1.0);
+	float texelWorld = ShadowTexelWorldSize(light.lightSpaceMatrix, fragPos, resolution);
+	// 掠射补偿全开(1.0):面光源的接收面经常几乎平行光轴,texelWorld 的横向尺寸严重低估实际需要的偏移
+	vec3 shiftedPos = fragPos + ShadowNormalOffset(geoNormal, towardLight, texelWorld, light.shadowNormalBias, 1.0);
+
+	vec2 uv;
+	float receiverDistance;
+	if (!AreaLightProject(shiftedPos, light.lightSpaceMatrix, uv, receiverDistance))
+		return 0.0;
+
+	vec2 atlasSize = 1.0 / vec2(textureSize(AreaShadowEvsm, 0));
+	vec4 moments = SamplerAtlasMapEvsm(uv, AreaShadowEvsm, atlasSize,
+		vec2(light.atlasX, light.atlasY), vec2(light.atlasWidth, light.atlasHeight));
+
+	// 接收端必须用和写入端相同的归一化深度:同一个矩阵反推 near/far、同一个指数 c
+	float normalizedDepth = EvsmNormalizedDepth(light.lightSpaceMatrix, receiverDistance);
+	return 1.0 - clamp(EvsmVisibility(moments, normalizedDepth, light.shadowEvsmExponent), 0.0, 1.0);
+}
+
+// ---------------- 面光源纹理(cookie)的 mip LOD ----------------
+// 面光源贴图在 CPU 侧按高斯金字塔生成 mip 链(RenderHelper::BuildAreaLightTexture,和 HDRP 的
+// FilterAreaLightTexture 是同一套做法)。这里的 mip 不是用来做「屏幕空间抗走样」的,而是用来
+// 近似【面积光积分】:着色点收到的光来自整块矩形的积分,mip 越高等于把越大的光源区域抹平。
+//
+// 公式与 HDRP 的 SampleAreaLightCookie 一致:
+//   假设照度余弦瓣能被 90° 张角的圆锥包住,圆锥打到光源平面上的覆盖面积 ≈ π·d²;
+//   光源自身面积 A = width*height,于是要平均掉的 texel 数 ≈ (π·d²/A) * W²
+//   (W 是纹理宽度 —— uv 归一化到 0..1,1 个 uv 单位就对应 W 个 texel)。
+//   取 sqrt 再 log2:   mip = 0.5*log2(π·d²/A) + log2(W)
+//
+// 尺度不变:换成 LTC 的 Minv 空间时 d 和 sqrt(A) 会同比例缩放,比值不变,所以直接用世界空间即可。
+// 也正因为如此,这个函数不需要相机 —— 只和光源几何 + 着色点位置有关(前向 / 光追 / 延迟三条路径都能用)。
+const float kAreaLightCookieLodBias = 0.0;	// 整体偏置:负值更锐,正值更糊
+
+// hitDistance:着色点沿辐照度主轴到光源平面的交点距离(HDRP 的 SampleAreaLightCookie 里同名的那个量),
+// 不是着色点到光源中心的欧氏距离。两者在正对时接近,掠射时差很多 —— 要拿圆锥覆盖面积去定 mip,必须用前者
+float AreaLightCookieLod(float hitDistance, AreaLight light, vec2 texSize, float perceptualRoughness)
+{
+	float d = max(hitDistance, 1e-3);
+	float area = max(light.width * light.height, 1e-4);
+	float mipCount = max(log2(max(texSize.x, 2.0)), 0.0);
+
+	float lod = 0.5 * log2(max(PI * d * d / area, 1e-6)) + mipCount;
+
+	// 高光裁剪(照搬 HDRP 的 mipTrimming):粗糙度很低的平滑表面要看清灯箱/灯管本身的图案,
+	// 用过度模糊的 mip 会把高光倒影糊成一片。粗糙度越低,允许访问的最高 mip 越低,最紧压到 3 级
+	float mipTrimming = clamp((0.3 - perceptualRoughness) / 0.3, 0.0, 1.0);
+	float maxLod = clamp(mix(mipCount, 3.0, mipTrimming), 0.0, mipCount);
+
+	return clamp(lod + kAreaLightCookieLodBias, 0.0, maxLod);
 }
 
 // 单色(漫反射或镜面各自调一次):minv 是 LTC1 构出的逆变换矩阵;corners 是矩形 4 角的世界坐标,fragPos 是着色点
@@ -683,7 +807,7 @@ float LTC_Evaluate(mat3 minv, vec3 fragPos, vec3 corners[4])
 	return LTC_PolygonIrradiance(points);
 }
 
-vec3 CalcAreaLight(AreaLight light, vec3 normal, vec3 fragPos, vec3 viewDir, PBRProperties prop)
+vec3 CalcAreaLight(AreaLight light, sampler2D atlasMap, vec3 normal, vec3 geoNormal, vec3 fragPos, vec3 viewDir, PBRProperties prop)
 {
 	// 世界空间先做一次可靠的正反面判断,不依赖后面 Minv 变换后的局部空间(GGX 拉伸会扭曲那个判断的几何意义)。
 	// 矩形法线 = right × up(和 corners[] 的绕向一致);着色点在法线背面且不是双面时,直接 0,不必再算 LTC。
@@ -691,6 +815,16 @@ vec3 CalcAreaLight(AreaLight light, vec3 normal, vec3 fragPos, vec3 viewDir, PBR
 	bool shadingBehind = dot(areaNormal, fragPos - light.position) < 0.0;
 	if (shadingBehind && light.twoSided == 0u)
 		return vec3(0.0);
+
+	// 遮挡先算:全黑的话连 LTC 查找表都不用采,省下两次 texture + 四次边积分
+	float shadow = 0.0;
+	if (light.castShadow != 0u)
+	{
+		shadow = AreaLightShadowCalculation(fragPos, geoNormal, light);
+		shadow = clamp(shadow, 0.0, 1.0);
+		if (shadow >= 1.0)
+			return vec3(0.0);
+	}
 
 	vec3 N = normalize(normal);
 	vec3 V = normalize(-viewDir);	// 从着色点指向摄像机
@@ -738,10 +872,81 @@ vec3 CalcAreaLight(AreaLight light, vec3 normal, vec3 fragPos, vec3 viewDir, PBR
 	vec3 diffuseResult = kdAlbedo * diffuseForm * (1.0 / (2.0 * PI));
 	vec3 specResult = specCol * specularForm * (1.0 / (2.0 * PI));
 
-	vec3 result = (diffuseResult + specResult) * light.color * light.cdIntensity;
+	vec3 lightColorTint = light.color;
+	// 纹理面光源(近似,不是物理精确):LTC 本身是解析积分,假定整片光源辐射度均匀,没法在积分里体现贴图花纹细节。
+	// 这里查一次预滤波贴图颜色调制整体光源颜色——能看出贴图的大致明暗/色调分布,
+	// 但不是真正逐点精确的图案(矩形细分才能做到那个程度,目前没有做)。textureIndex 是 BindlessIndexNull 时(纯色光源)跳过采样。
+	if (light.textureIndex != 0xFFFFFFFFu)
+	{
+		// ---- cookie uv:沿「辐照度向量」与光源平面求交(HDRP 的 SampleAreaLightCookie 算法) ----
+		// 以前是正交投影(把着色点垂直压到光源平面上),只在正对时正确:掠射 / 近场大光源时
+		// 图案会整体偏掉,和 LTC 实际积分的那块光源区域对不上。HDRP 的做法是求交:
+		// 把辐照度向量 F 当作从着色点出发的射线,与光源平面相交,交点就是 cookie 的取色位置。
+		//
+		// HDRP 是在 LTC 的 Minv 空间里求交的,而 LTC 把 BRDF 定义成「Minv 空间里绕 +Z 的余弦瓣」,
+		// 所以 Minv 空间的 +Z 变换回世界空间恰好是 lobe 主轴:漫反射是 N、镜面是反射方向 R
+		// (即 transpose(Minv)·(0,0,1))。于是不用真的进 Minv 空间,直接在世界空间沿这个轴求交,
+		// 几何上完全等价,还省掉两套空间来回换算。
+		//
+		// 别把射线方向取成「指向光源中心」:那条射线必然落在光源中心上(中心本身就在平面上),
+		// 求交结果恒为 uv=0.5,cookie 图案会退化成一片纯色。必须用 lobe 主轴,uv 才有位置分布。
+		vec3 areaNormal = normalize(cross(light.right, light.up));
+		vec3 specularAxis = reflect(-V, N);
+
+		// 粗糙度越大镜面瓣越接近余弦瓣:主轴从 R 平滑滑回 N,和 LTC 的 lobe 变形同步
+		float specularWeight = clamp(1.0 - prop.roughness, 0.0, 1.0);
+		vec3 rayDir = normalize(mix(N, specularAxis, specularWeight));
+
+		float planeDistance = dot(light.position - fragPos, areaNormal);	// 着色点到光源平面的有符号距离
+		float rayNormal = dot(rayDir, areaNormal);							// 射线在法线方向上的分量
+
+		// 掠射保护:射线几乎平行于光源平面时(比如灯竖直、地面水平,N 和光源法线几乎垂直),
+		// 交点会飞到无穷远、uv 被甩到贴图边界上。此时直接退回正交投影 ——
+		// 那种角度下本来就分辨不出光源平面内的位移,正交和求交结果几乎一致,稳定优先。
+		// 阈值 0.05 ≈ cos(87°)
+		float hitDistance = abs(rayNormal) > 0.05 ? planeDistance / rayNormal : 0.0;
+		vec3 toFrag = fragPos - light.position;
+
+		// 交点在着色点背后(射线背向光源平面)时同样退回正交投影 ——
+		// 那种情况处在 LTC 的边缘/背面,给个合理位置比让 uv 翻出去更稳
+		if (hitDistance <= 1e-4)
+		{
+			hitDistance = max(length(toFrag), 1e-3);
+			rayDir = vec3(0.0);
+		}
+
+		// 交点相对光源中心的位置 -> 归一化 uv。光源的 right/up 已是单位正交基,
+		// 所以不需要 HDRP 里那段「right/up 非正交时把 up 混入 right 的部分减掉」的修正(那是 Minv 把两轴拉斜才需要的)
+		vec3 hitRelative = toFrag + rayDir * hitDistance;
+		vec2 cookieUV = clamp(vec2(
+			dot(hitRelative, light.right) / max(light.width, 1e-4) + 0.5,
+			dot(hitRelative, light.up) / max(light.height, 1e-4) + 0.5), 0.0, 1.0);
+
+		// 原来写死 LOD 0:只采最清晰那层,面光源被当成点光源,既没有面积积分的柔和,远距离还会走样闪烁。
+		// 现在按「圆锥覆盖面积 / 光源面积」选级(HDRP 的 SampleAreaLightCookie 同款),粗调用 prop.roughness 压高光
+		vec2 cookieTexSize = vec2(textureSize(AreaLightTextures[light.textureIndex], 0));
+		float cookieLod = AreaLightCookieLod(hitDistance, light, cookieTexSize, prop.roughness);
+		lightColorTint *= textureLod(AreaLightTextures[light.textureIndex], cookieUV, cookieLod).rgb;
+	}
+
+	// Inspector 上的 Intensity 是「发光强度 cd」(和点光/聚光共用同一行、同一语义),而 LTC 返回的是
+	// 「对 radiance=1 的光源的辐照度」,要乘的是辐亮度(cd/m²)。两者的换算关系是 I = L·A,所以先除面积:
+	//   L = I / (width*height)
+	// 以前直接把 cdIntensity 当 radiance 用,等于把灯的尺寸也乘进了亮度 —— 同一个 300cd,
+	// 2m×1m 的灯箱实际是 600cd,0.25m² 的小灯只有 75cd。大灯箱炸白、小灯偏暗都是这么来的。
+	// 面积下限 1e-4(=1cm×1cm)只是防止 width/height 被压到 0 时辐亮度爆掉
+	float radiantIntensity = light.cdIntensity / max(light.width * light.height, 1e-4);
+
+	vec3 result = (diffuseResult + specResult) * lightColorTint * radiantIntensity;
+
+	// 阴影是"整块光照乘一个透过率",不回写 LTC 的积分:LTC 的解析积分数不出部分遮挡,
+	// 要在积分里体现遮挡得把矩形沿遮挡物剪裁成多边形(比 PCSS 复杂一个量级,先不铺这么大)
+	result *= (1.0 - shadow);
 
 	return max(result, vec3(0.0)) * prop.ambientOcclusion;
 }
+
+#endif	// OnlyIBLHelper:面光源的 LTC 光照 + EVSM 阴影只在直射光路径下存在
 
 vec3 CalculateIBLLighting(vec3 viewDir, vec3 normal, PBRProperties prop, samplerCube IBLDiffuse, samplerCube IBLPrefilter, sampler2D IBLBrdfLUT)
 {

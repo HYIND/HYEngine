@@ -1,3 +1,7 @@
+#ifndef NONUNIFORM_DEFINE
+#define NONUNIFORM_DEFINE
+#extension GL_EXT_nonuniform_qualifier : require
+#endif
 
 struct DirLight {
 	vec3 direction;
@@ -81,7 +85,7 @@ struct SpotLight {
 	mat4 lightSpaceMatrix;
 };
 
-// 面光源(LTC):还没接阴影,先只放光照计算需要的字段;position/right/up 都是世界空间。
+// 面光源(LTC):光照走 LTC 边积分,阴影走 EVSM 矩图;position/right/up 都是世界空间。
 // 字段顺序要和 C++ 端 AreaLightMetaInfo(LightShadowDepthPass.cpp)完全一致,std430 下 vec3 按 16 字节对齐
 struct AreaLight {
 	vec3 position;
@@ -94,7 +98,22 @@ struct AreaLight {
 	float height;
 	uint twoSided;
 
-	float shadowNormalBias;	// 阴影接入前占位不用
+	// 纹理面光源:bindless 数组下标,和 C++ 端 BindlessIndexNull(0xFFFFFFFF)对应,无纹理的纯色光源是这个值
+	uint textureIndex;
+
+	float shadowNormalBias;
+
+	uint castShadow;
+	int atlasX;
+	int atlasY;
+	int atlasWidth;
+	int atlasHeight;
+
+	// EVSM 指数 c(CPU 端 kAreaShadowEvsmExponent):阴影图里存的是 e^{c·d},读取端必须用同一个 c 才能比大小。
+	// 放在 atlasHeight 后面的 8 字节空隙里,mat4 的对齐不变,结构体仍是 176 字节
+	float shadowEvsmExponent;
+
+	mat4 lightSpaceMatrix;
 };
 
 layout(set = 3, binding = 0) buffer DirLightMetaData
@@ -135,3 +154,8 @@ layout(set = 3, binding = 5) buffer AreaLightMetaData
 // 面光源 LTC 查找表(64x64,真实拟合系数,见 C++ 端 ltc_matrix.hpp):所有引用本头文件的 shader 共享同一份声明
 layout(set = 3, binding = 6) uniform sampler2D LTC1;	// 逆变换矩阵 M^-1
 layout(set = 3, binding = 7) uniform sampler2D LTC2;	// GGX 范数/菲涅尔/球形视锥裁剪
+// 面光源阴影:EVSM 矩图(RGBA16F,和深度的 atlasShadow 同尺寸、同子图矩形,由阴影 Pass 单独画出并模糊)。
+// 单独一张图是因为格式不同(D32 vs RGBA16F),dir/spot/point 仍然只读深度图
+layout(set = 3, binding = 8) uniform sampler2D AreaShadowEvsm;
+// 注意 binding:可变长纹理数组必须是本 set 里编号最大的那个 binding,所以它排在 EVSM 之后
+layout(set = 3, binding = 9) uniform sampler2D AreaLightTextures[];

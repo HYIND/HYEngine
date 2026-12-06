@@ -10,6 +10,7 @@
 
 struct SharedTexture;
 class BindlessTextureManager;
+class AreaLightTextureManager;
 
 class Texture2D
 {
@@ -124,6 +125,9 @@ private:
 	std::atomic<uint32_t> _version{ 0 };
 	mutable std::atomic<bool> _bindlessRegistered{ false };
 	friend class BindlessTextureManager;
+
+	mutable std::atomic<bool> _areaLightBindlessRegistered{ false };
+	friend class AreaLightTextureManager;
 
 	uint32_t m_Width;
 	uint32_t m_Height;

@@ -1,0 +1,73 @@
+#version 460 core
+
+// 面光源 EVSM 的可分离模糊。和 PCSS 相比这里是"整张子图一起糊",所以软硬只由模糊半径决定,
+// 不再依赖每个 texel 的深度精度 —— 这就是能把锥角开到 150 度的原因。
+//
+// 必须按「子图矩形」逐盏灯做,不能整张 atlas 一把模糊:map 是共用的图集,
+// 整图模糊会把隔壁灯的矩抹进来,表现为两个不相干的面光源互相投影。
+// 采样坐标夹在矩形内,矩形边缘就不会被外部数据污染。
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 0) uniform BlurParams
+{
+	ivec4 rect;			// x, y, width, height(atlas 像素)
+	ivec2 direction;	// (1,0) 水平 / (0,1) 垂直
+	int radius;			// 模糊半径(texel)
+	int padding;
+};
+
+layout(binding = 1) uniform sampler2D srcMoments;
+layout(binding = 2, rgba16f) uniform image2D dstMoments;
+
+// 固定 tap 数,不再随半径线性增加。
+// 原来的写法是 for (i = -r; i <= r):taps = 2r+1,而 r ∝ 子图宽度,
+// 于是单次模糊的成本是 O(w²·r) = O(w³) —— shadowMapSize 从 512 翻到 2048 就是 64 倍。
+// 现在改成「等间距采样 + 双线性插值」跨过整个核:成本固定 O(w²·12),
+// 核宽度(阴影的软硬)仍然由 radius 决定,只是采样点变稀,中间的 texel 由硬件线性插值补。
+// r ≤ 11 时步长不到 1 texel,和原来的逐 texel 三角核几乎完全等价;
+// 只有大半径时才会丢一点高频,而那部分本来就是要被糊掉的。
+const int kTapCount = 12;
+
+void main()
+{
+	ivec2 local = ivec2(gl_GlobalInvocationID.xy);
+	if (local.x >= rect.z || local.y >= rect.w)
+		return;
+
+	ivec2 pixel = rect.xy + local;
+	vec2 minPixel = vec2(rect.xy);
+	vec2 maxPixel = vec2(rect.xy + rect.zw - ivec2(1));
+	vec2 atlasSizeInv = 1.0 / vec2(textureSize(srcMoments, 0));
+	vec2 dir = vec2(direction);
+
+	// 三角权重(两次盒式滤波的等价核):比盒式平滑,又不需要 3 次 pass 才看不出方块
+	int r = max(radius, 0);
+	float tapStep = r > 0 ? float(r) / float(kTapCount - 1) : 0.0;
+
+	vec4 sum = vec4(0.0);
+	float weightSum = 0.0;
+	for (int i = 0; i < kTapCount; ++i)
+	{
+		float offset = r > 0 ? (-float(r) + tapStep * float(i)) : 0.0;
+		// 核形状按「连续偏移」算,和采样点是否正好落在整 texel 上无关
+		float weight = float(r + 1) - abs(offset);
+
+		// 浮点坐标 + 线性采样:步长超过 1 texel 时由双线性补中间像素
+		vec2 samplePos = clamp(vec2(pixel) + dir * offset, minPixel, maxPixel);
+		vec4 sampleMoment = texture(srcMoments, (samplePos + 0.5) * atlasSizeInv);
+
+		// 未写入的 texel(清屏值 0 = 这个位置没有遮挡体)不参与混合。
+		// 一旦混进来:m1 被稀释成中间值,m2 - m1² 暴涨,切比雪夫上界趋近 1 ——
+		// 表现为遮挡体边缘一圈「完全受光」的漏光带,而且它会随模糊半径变宽。
+		// 跳过之后,遮挡体边缘的半影由遮挡体自身的 tap 决定,不会往外泄光。
+		// 全空白的区域 weightSum 仍然是 0,输出 0 = 受光,语义不变。
+		if (sampleMoment.x <= 0.0)
+			continue;
+
+		sum += sampleMoment * weight;
+		weightSum += weight;
+	}
+
+	imageStore(dstMoments, pixel, weightSum > 1e-5 ? sum / weightSum : vec4(0.0));
+}

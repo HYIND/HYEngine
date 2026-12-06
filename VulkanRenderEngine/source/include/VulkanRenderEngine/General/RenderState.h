@@ -10,6 +10,7 @@
 
 struct RenderFrameProfile;	// VulkanRenderEngine/General/RenderProfiler.h
 struct EditorFrameSelection;	// VulkanRenderEngine/General/EditorViewport.h
+class Texture2D;
 
 struct alignas(16) Plane {
 	glm::vec3 normal;
@@ -92,6 +93,13 @@ struct AreaLightInfo
 {
 	std::shared_ptr<AreaLight> light;
 	bool renderCube;
+
+	// 阴影 atlas 槛位(仿 SpotLightInfo::Atlas):面光源阴影用虚拟聚光灯视锥,和 Spot 光同样只占一块矩形区域
+	struct Atlas
+	{
+		uint32_t id;
+	};
+	std::shared_ptr<Atlas> atlas;
 };
 
 struct alignas(16) TransAndMaterialIndex
@@ -199,6 +207,7 @@ struct RenderState
 		std::shared_ptr<StorageBlock> ssbo_spotLightMeta;
 		std::shared_ptr<StorageBlock> ssbo_areaLightMeta;
 		std::shared_ptr<AtlasMap> shadowAtlas;
+		std::shared_ptr<Texture2D> areaShadowEvsmAtlas;
 	} lights;
 
 	// 渲染对象

@@ -363,6 +363,12 @@ namespace rfl {
 			float width = 1.0f;
 			float height = 1.0f;
 			bool twoSided = false;
+
+			float shadowConeAngle = __LightDataDefault::__default_areaShadowConeAngle;
+			float shadowEvsmExponent = __LightDataDefault::__default_areaShadowEvsmExponent;
+			float shadowPenumbraScale = __LightDataDefault::__default_areaShadowPenumbraScale;
+			float shadowNearPlaneScale = __LightDataDefault::__default_areaShadowNearPlaneScale;
+			float areaShadowDistance = __LightDataDefault::__default_areaShadowDistance;
 		};
 
 		using SrcType = AreaLightData;
@@ -381,7 +387,12 @@ namespace rfl {
 				.cdIntensity = src.cdIntensity,
 				.width = src.width,
 				.height = src.height,
-				.twoSided = src.twoSided
+				.twoSided = src.twoSided,
+				.shadowConeAngle = src.shadowConeAngle,
+				.shadowEvsmExponent = src.shadowEvsmExponent,
+				.shadowPenumbraScale = src.shadowPenumbraScale,
+				.shadowNearPlaneScale = src.shadowNearPlaneScale,
+				.areaShadowDistance = src.areaShadowDistance
 			};
 		}
 
@@ -399,6 +410,12 @@ namespace rfl {
 			src.width = std::max(ref.width, 0.01f);
 			src.height = std::max(ref.height, 0.01f);
 			src.twoSided = ref.twoSided;
+			// 和 AreaLight 的 setter 用同一组区间:这一层漏了 clamp,负数/越界值就会一路进到阴影矩阵和 EVSM 指数里
+			src.shadowConeAngle = std::clamp(ref.shadowConeAngle, 90.0f, 170.0f);
+			src.shadowEvsmExponent = std::clamp(ref.shadowEvsmExponent, 1.0f, 5.5f);
+			src.shadowPenumbraScale = std::clamp(ref.shadowPenumbraScale, 0.25f, 4.0f);
+			src.shadowNearPlaneScale = std::clamp(ref.shadowNearPlaneScale, 0.5f, 4.0f);
+			src.areaShadowDistance = std::clamp(ref.areaShadowDistance, 2.0f, 100.0f);
 		}
 	};
 

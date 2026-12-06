@@ -2,6 +2,7 @@
 #include "VulkanRenderEngine/RenderPass/VolumeCalculatePass.h"
 #include "VulkanRenderEngine/RenderPass/AtmospherePreCalculatePass.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/General/AreaLightTextureManager.h"
 
 // ---------------------------------------------------------------------------------------------------
 // 公共部分
@@ -450,7 +451,9 @@ void VolumeLutPass::DrawLut(
 		state.lights.ssbo_dirLightCascadeDistances,
 		state.lights.ssbo_areaLightMeta,
 		RenderHelper::GetLTCMat(),
-		RenderHelper::GetLTCAmp()
+		RenderHelper::GetLTCAmp(),
+		AreaLightTextureManager::Instance(),
+		state.lights.areaShadowEvsmAtlas
 	);
 
 	binding.SetStorageImage(data.scatterColor, vk::ImageAspectFlagBits::eColor, 3);

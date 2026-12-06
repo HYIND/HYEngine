@@ -7,6 +7,8 @@
 #include "Audio\Components\AudioSource.h"
 
 #include "Render\Components\RenderStaticModel.h"
+#include "Render\Components\AreaLightTextureRuntime.h"
+
 #include "Render\Components\RenderSkinnedModel.h"
 #include "Render\Components\SkeletonAnimatorGroup.h"
 #include "Render\Components\SkeletonPose.h"

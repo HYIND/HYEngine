@@ -70,7 +70,11 @@ namespace
 
 	// Area light gizmo: draw the rect outline + a normal arrow when an area light is selected.
 	// The math is cheap (4 corners from Transform), so this runs synchronously unlike the OBB bounds task below.
-	void DrawAreaLightGizmo(EditorApp* app, const std::vector<Entity>& selection, const glm::mat4& viewProjGL, const ImVec2& viewportPos, const ImVec2& viewportSize)
+	//
+	// blockedByGizmo 由调用方在【本帧 Manipulate 执行之后】算好传进来(IsUsing || IsOver)。
+	// 不要在这里直接读 ImGuizmo::IsUsing():这个函数必须排在平移/缩放 gizmo 之后画才能拿到本帧状态,
+	// 而早于它画的时候读到的是上一帧的值 —— 那正是「角点和 gizmo 同时进入拖拽」的根因
+	void DrawAreaLightGizmo(EditorApp* app, const std::vector<Entity>& selection, const glm::mat4& viewProjGL, const ImVec2& viewportPos, const ImVec2& viewportSize, bool blockedByGizmo)
 	{
 		if (selection.empty() || viewportSize.x <= 0.0f || viewportSize.y <= 0.0f)
 			return;
@@ -95,7 +99,10 @@ namespace
 		const bool mouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
 		const bool mouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
 		const bool mouseReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
-		const bool blockedByOtherGizmo = ImGuizmo::IsUsing();	// yield to the translate/rotate gizmo if it's active
+		// gizmo 优先:平移/旋转/缩放手柄一旦正在用或者鼠标悬在它上面,角点就不响应新的点击。
+		// 用 IsOver 而不只是 IsUsing 是为了让"悬停在轴上也抢不到角点" —— 否则按下那一瞬间
+		// 视觉上角点高亮、实际动的却是 gizmo,手感很怪
+		const bool blockedByOtherGizmo = blockedByGizmo;
 
 		World* world = app ? app->GetWorld() : nullptr;
 
@@ -2606,14 +2613,6 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 			}
 		}
 
-		// Area light gizmo: independent of g_showSelectionBounds, only gated by the 3D layer + camera.
-		if (!s_selection.empty() && hasCamera && editorApp->GetLayerVisibility().layer3D)
-		{
-			glm::mat4 projGL = projection;
-			projGL[1][1] *= -1;
-			DrawAreaLightGizmo(editorApp, s_selection, projGL * view, viewportPos, viewportSize);
-		}
-
 		// 物理碰撞体（Bullet 里实际的碰撞形状），画在手柄下面。3D 层关掉时不画
 		if (hasCamera && editorApp->GetLayerVisibility().layer3D)
 		{
@@ -2624,6 +2623,8 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 
 		// 手柄：单选沿用原来的规则；多选时按 ResolveGizmoTargets 选 3D / 2D，放在第一个有对应组件的实体上，改动作用于所有有该组件的选中实体
 		const GizmoTargets gizmoTargets = ResolveGizmoTargets();
+		// 本帧 gizmo 是否占用了鼠标（正在拖 / 悬停在手柄上）。面光源角点手柄据此让位
+		bool gizmoEngagedThisFrame = false;
 		if (gizmoTargets.anchor && (gizmoTargets.is2D || hasCamera))
 		{
 			if (gizmoTargets.is2D)
@@ -2660,12 +2661,26 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 				if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
 					ImGui::OpenPopup("EntityContextMenu");
 			}
+
+			// 必须在 Manipulate 之后取:IsUsing/IsOver 都是 Manipulate 内部在本帧更新的状态
+			gizmoEngagedThisFrame = ImGuizmo::IsUsing() || ImGuizmo::IsOver();
 		}
 		else
 		{
 			// 没有可调整的实体（或者没有相机）：结束进行中的拖动（DDGI 体积照常收尾）
 			FinishGizmo3DDrag();
 			s_gizmo2DDrag.active = false;
+		}
+
+		// 面光源角点手柄排在 gizmo 之后:必须让 Manipulate 先消费掉点击,这里读到的 gizmoEngaged 才是本帧的真值。
+		// 以前它排在 Manipulate 之前,点击那一帧 IsUsing() 还是 false,角点先抢到点击、gizmo 同时也认为按在了轴上,
+		// 于是两者一同进入拖拽 —— 一次拖动把矩形尺寸和位置都改了。
+		// 画在后面的附带好处:手柄用的 transform 已经是本帧拖拽后的结果,不再滞后一帧
+		if (!s_selection.empty() && hasCamera && editorApp->GetLayerVisibility().layer3D)
+		{
+			glm::mat4 projGL = projection;
+			projGL[1][1] *= -1;
+			DrawAreaLightGizmo(editorApp, s_selection, projGL * view, viewportPos, viewportSize, gizmoEngagedThisFrame);
 		}
 
 		if (hasCamera)

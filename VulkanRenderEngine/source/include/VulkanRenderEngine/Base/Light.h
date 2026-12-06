@@ -163,6 +163,8 @@ private:
 	float _outercutOffAngle;
 };
 
+class Texture2D;
+
 class AreaLight :public Light
 {
 public:
@@ -172,7 +174,8 @@ public:
 		float height = 1.0f,
 		const glm::vec3& color = glm::vec3(1.0f),
 		float cdIntensity = 300.f,
-		bool twoSided = false
+		bool twoSided = false,
+		const std::shared_ptr<Texture2D>& texture = nullptr
 	);
 
 	~AreaLight();
@@ -192,6 +195,46 @@ public:
 	float GetWidth() const;
 	float GetHeight() const;
 	bool GetTwoSided() const;
+	std::shared_ptr<Texture2D> GetTexture() const;
+
+	// 物理衰减半径(阴影 far_plane 用),和 SpotLight::GetRadius 同一个公式,不是 width/height 那个几何尺寸
+	float GetRadius() const;
+
+	// 阴影锥角(全角,度)。只决定「阴影能覆盖多宽」,不决定光照范围(LTC 光照永远是法线半球/双面全向)。
+	// 默认 150 度(±75 度)是 EVSM 前提下取的:再宽边缘 texel 拉伸会开始吃掉细节,再窄又会露出"照亮但无影"的带状区域。
+	// 单张透视投影到不了 180 度,这是投影本身的定义域限制,不是参数没调好
+	float GetShadowConeAngle() const;
+	void SetShadowConeAngle(float degrees);
+
+	// EVSM 矩指数(半影对比度)。越大半影越锐、浮空遮挡收敛越快,越小越柔但易漏光
+	float GetShadowEvsmExponent() const;
+	void SetShadowEvsmExponent(float exponent);
+
+	// 半影柔和度倍率,乘在「按子图宽度算出的模糊半径」上。1.0 = 引擎默认换算
+	float GetShadowPenumbraScale() const;
+	void SetShadowPenumbraScale(float scale);
+
+	// 近平面缩放,乘在「半对角线 × 0.02」的默认近平面上,用于救回被近平面裁掉的贴脸遮挡物
+	float GetShadowNearPlaneScale() const;
+	void SetShadowNearPlaneScale(float scale);
+
+	// 阴影深度范围(米):从近平面往后画多远。这是 EVSM 的「分辨率开关」,不是光照衰减范围。
+	//
+	// 为什么必须单独给一个值、不能沿用 GetRadius()(光照衰减半径,300cd 的灯算出来 138m):
+	// EVSM 的分辨力完全靠 exp(c·d) 放大深度差,d = (z-near)/(far-near)。far 一旦远大于实际遮挡距离,
+	// 3m 处的遮挡体和它身后 0.5m 的接收点归一化后只差 0.0036,乘 c=5 之后 exp 只差 2%,
+	// 切比雪夫上界算出来 ≈ 0.86 —— 也就是「遮挡体正后方还有 86% 的光」,这就是漏光。
+	// far 紧到 15m 后同一个位置的上界降到 ≈ 0.06,漏光才回到正常量级。
+	// 代价:超出这个距离的遮挡体不写进阴影图(表现为远处没有阴影),所以按场景调,别一味压小
+	float GetShadowDistance() const;
+	void SetShadowDistance(float meters);
+
+	// 虚拟聚光灯视锥矩阵(阴影用):方向取矩形法线,up 取面光源自己的 up 轴,FOV = GetShadowConeAngle(),near 按矩形对角线反推
+	glm::mat4 GetLightSpaceMatrix() const;
+
+	// GetLightSpaceMatrix 用到的近/远平面。开放出来是因为阴影写入端要把线性深度归一化交给 EVSM,
+	// 两边必须是同一组值(写入端和读取端都从矩阵反推,这里只是给 CPU 侧调试/日志用)
+	void GetShadowNearFarPlane(float& nearPlane, float& farPlane) const;
 
 private:
 	glm::vec3 _position;
@@ -200,4 +243,10 @@ private:
 	float _width;
 	float _height;
 	bool _twoSided;
+	float _shadowConeAngle = 150.0f;
+	float _shadowEvsmExponent = 5.0f;
+	float _shadowPenumbraScale = 1.0f;
+	float _shadowNearPlaneScale = 1.0f;
+	float _shadowDistance = 15.0f;
+	std::shared_ptr<Texture2D> _texture;
 };

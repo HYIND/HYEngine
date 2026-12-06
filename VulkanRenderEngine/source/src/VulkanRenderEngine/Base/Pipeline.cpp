@@ -491,7 +491,9 @@ PipelineConfig& PipelineConfig::AddLightDataBinding()
 		.AddStorageBuffer(GeneralBindingPoint::Light_DirLightCascadeDistanceData.binding, GeneralBindingPoint::Light_DirLightCascadeDistanceData.set)
 		.AddStorageBuffer(GeneralBindingPoint::Light_AreaLightMetaData.binding, GeneralBindingPoint::Light_AreaLightMetaData.set)
 		.AddUnifromTexture(GeneralBindingPoint::Light_LTC1.binding, GeneralBindingPoint::Light_LTC1.set)
-		.AddUnifromTexture(GeneralBindingPoint::Light_LTC2.binding, GeneralBindingPoint::Light_LTC2.set);
+		.AddUnifromTexture(GeneralBindingPoint::Light_LTC2.binding, GeneralBindingPoint::Light_LTC2.set)
+		.AddUnifromTexture(GeneralBindingPoint::Light_AreaShadowEvsm.binding, GeneralBindingPoint::Light_AreaShadowEvsm.set)
+		.AddUnifromVariableTextureArray(GeneralBindingPoint::Light_AreaLightTextures.binding, 1000, GeneralBindingPoint::Light_AreaLightTextures.set);
 	return *this;
 }
 
@@ -1186,7 +1188,11 @@ void BindingRecord::SetLightStorageData(
 	const std::shared_ptr<StorageBlock>& _ssbo_dirLightCascadeDistances,
 	const std::shared_ptr<StorageBlock>& _ssbo_areaLightMeta,
 	const std::shared_ptr<Texture2D>& _ltc1,
-	const std::shared_ptr<Texture2D>& _ltc2
+	const std::shared_ptr<Texture2D>& _ltc2,
+	// 面光源纹理 bindless 数组:默认传 nullptr 就跳过绑定(没有纹理面光源的场景不用管这个参数)
+	const std::shared_ptr<ITextureArrayProvider>& _areaLightTextures,
+	// 面光源 EVSM 矩图:shader 里声明了就一定要绑,否则绘制时描述符缺项
+	const std::shared_ptr<Texture2D>& _areaShadowEvsm
 )
 {
 	if (_ssbo_dirLightMeta) SetStorageBlock(_ssbo_dirLightMeta, GeneralBindingPoint::Light_DirLightMetaData);
@@ -1197,6 +1203,8 @@ void BindingRecord::SetLightStorageData(
 	if (_ssbo_areaLightMeta) SetStorageBlock(_ssbo_areaLightMeta, GeneralBindingPoint::Light_AreaLightMetaData);
 	if (_ltc1) SetUniformTexture(_ltc1, vk::ImageAspectFlagBits::eColor, GeneralBindingPoint::Light_LTC1);
 	if (_ltc2) SetUniformTexture(_ltc2, vk::ImageAspectFlagBits::eColor, GeneralBindingPoint::Light_LTC2);
+	if (_areaLightTextures) SetUniformTextureArray(_areaLightTextures, GeneralBindingPoint::Light_AreaLightTextures);
+	if (_areaShadowEvsm) SetUniformTexture(_areaShadowEvsm, vk::ImageAspectFlagBits::eColor, GeneralBindingPoint::Light_AreaShadowEvsm);
 }
 
 // ======================== 描述符批量写入 ========================

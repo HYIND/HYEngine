@@ -884,9 +884,20 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 				// 和编辑器 gizmo 的实时预览(EffectiveAreaLightSize)保持一致:缩放手柄拖拽过程中,scale 还没被清零归一,渲染要跟手响应
 				const glm::vec3 scaleAbs = glm::abs(transform.scale);
 
+				// 纹理面光源:OpenScene 时已经加载好、生成过 mip 的纹理挂在同一个 entity 的 AreaLightTextureRuntime 上,
+				// 这里只读现成结果,不做任何加载。没挂这个组件(纯色光源,或贴图GUID为空)时为空,CalcAreaLight 走纯色分支。
+				auto* textureRuntime = entity.tryGetComponent<AreaLightTextureRuntime>();
+
 				auto renderdata = std::make_shared<VKRenderContext::AreaLightRenderData>();
-				renderdata->light = std::make_shared<AreaLight>(position, transform.rotation, data->width * scaleAbs.x, data->height * scaleAbs.y, data->color, data->cdIntensity, data->twoSided);
+				renderdata->light = std::make_shared<AreaLight>(position, transform.rotation, data->width * scaleAbs.x, data->height * scaleAbs.y, data->color, data->cdIntensity, data->twoSided, textureRuntime ? textureRuntime->texture : nullptr);
 				setLightBaseParams(renderdata->light.get(), data);
+				// 面光源阴影(EVSM)专属参数:构造函数不收这些(有默认值),统一在这里把数据层的值灌进去。
+				// setter 自己会 clamp,这里的 data 也可能来自 UI 的半成品或老场景
+				renderdata->light->SetShadowConeAngle(data->shadowConeAngle);
+				renderdata->light->SetShadowEvsmExponent(data->shadowEvsmExponent);
+				renderdata->light->SetShadowPenumbraScale(data->shadowPenumbraScale);
+				renderdata->light->SetShadowNearPlaneScale(data->shadowNearPlaneScale);
+				renderdata->light->SetShadowDistance(data->areaShadowDistance);
 				renderdata->renderCube = renderLight.renderCube;
 
 				auto context = std::make_shared<VKRenderContext::RenderContext>();

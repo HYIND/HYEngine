@@ -1,5 +1,6 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/Base/Particle.h"
 #include "ThreadPool.h"
 #include "VulkanRenderEngine/General/ltc_matrix.hpp"
@@ -468,6 +469,225 @@ std::shared_ptr<Texture2D> RenderHelper::GetLTCMat() {
 std::shared_ptr<Texture2D> RenderHelper::GetLTCAmp() {
 	static auto tex = MakeLTCTexture(LTC2);
 	return tex;
+}
+
+// ---------------- 面光源纹理的高斯 mip 链 ----------------
+// 为什么不用 Texture2D::GenerateTextureMipMaps:那条链是逐级 vkCmdBlitImage 的 2×2 线性降采样,
+// 等效核是 box(频域带旁瓣,不是高斯的近似)。面光源贴图是「一整片发光表面」,低 mip 会被当成
+// 这片光源的平均色来用,box 核在大范围平均上会出现方块感和亮度阶梯,高斯核没有旁瓣、
+// 金字塔逐级累积出来的 sigma 又正好和尺度同步,才是这里该有的预滤波。
+//
+// 为什么中间图必须是 RGBA16F:引擎的 VmaImage::GetImageUsageFlagsForFormat 只给「线性(float)格式」
+// 的 usage 里加 STORAGE,RGBA8 的 colorUsage 没有 eStorage —— 拿 RGBA8 当 storage image 绑会直接失败。
+// 16F 存 8bit 数值是无损的(尾数足够表示 0~255),靠 NEAREST 的 1:1 blit 来回搬不会掉精度。
+namespace
+{
+	struct AreaLightMipParams
+	{
+		float sigma = 1.0f;			// 以「源级 texel」为单位的 sigma
+		uint32_t kernelRadius = 2;	// 以「源级 texel」为单位的核半径:radius=2 时 5×5 覆盖 4×4 源 texel
+		uint32_t srcLevel = 0;
+		uint32_t srgb = 0;			// 1 = 贴图按 sRGB 编码存放,卷积前后要解码/编码(在线性空间求平均)
+	};
+
+	std::shared_ptr<ComputePipeline> GetAreaLightGaussMipPipeline()
+	{
+		static std::shared_ptr<ComputePipeline> pipeline = []()
+			{
+				auto p = std::make_shared<ComputePipeline>();
+				ComputePipelineConfig config;
+				config.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
+				config.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
+				config.computePath = "shader/Filter/AreaLightGaussMip.comp";
+				config.AddUnifromBuffer(0).AddStorageImage(1).AddUnifromTexture(2);
+				if (config.Validate())
+					p->Create(config);
+				return p;
+			}();
+		return pipeline;
+	}
+
+	// 单级 1:1 搬运。Texture2D::BlitImageAsync / CopyTextureAsync 都只处理 level 0,这里要按级来。
+	// 必须 NEAREST:两边格式的 texel block 大小不同(16F 是 8 字节、RGBA8 是 4 字节),规范不允许 linear。
+	// 尺寸相同所以最近邻采样就是逐 texel 精确拷贝
+	bool BlitMipLevel(
+		const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
+		const std::shared_ptr<Texture2D>& src, uint32_t srcLevel,
+		const std::shared_ptr<Texture2D>& dst, uint32_t dstLevel,
+		uint32_t width, uint32_t height)
+	{
+		if (!cmd || !src || !dst)
+			return false;
+
+		auto srcImage = src->GetImageSharedPtr();
+		auto dstImage = dst->GetImageSharedPtr();
+		if (!srcImage || !dstImage)
+			return false;
+
+		src->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Transfer, ImageLayout::BindUsage::Read, srcLevel);
+		dst->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Transfer, ImageLayout::BindUsage::Write, dstLevel);
+
+		std::array<vk::Offset3D, 2> offsets = {
+			vk::Offset3D{ 0, 0, 0 },
+			vk::Offset3D{ static_cast<int32_t>(width), static_cast<int32_t>(height), 1 }
+		};
+
+		vk::ImageBlit region = {};
+		region.setSrcSubresource(vk::ImageSubresourceLayers()
+			.setAspectMask(vk::ImageAspectFlagBits::eColor)
+			.setMipLevel(srcLevel)
+			.setBaseArrayLayer(0)
+			.setLayerCount(1));
+		region.setSrcOffsets(offsets);
+		region.setDstSubresource(vk::ImageSubresourceLayers()
+			.setAspectMask(vk::ImageAspectFlagBits::eColor)
+			.setMipLevel(dstLevel)
+			.setBaseArrayLayer(0)
+			.setLayerCount(1));
+		region.setDstOffsets(offsets);
+
+		cmd->blitImage(
+			srcImage->GetHandle(), vk::ImageLayout::eTransferSrcOptimal,
+			dstImage->GetHandle(), vk::ImageLayout::eTransferDstOptimal,
+			region, vk::Filter::eNearest);
+		return true;
+	}
+
+	// 逐级构建:level L 只在 level L-1 上做一次 5×5 高斯 + 2:1 下采样,两张中间图交替持有各级。
+	// 交替而不是原地:同一张 image 的相邻级不能同时被当 sampled 和 storage(规范按子资源限制),分图最稳。
+	bool BuildAreaLightGaussMipChain(const std::shared_ptr<Texture2D>& dest)
+	{
+		if (!dest || dest->IsEmpty())
+			return false;
+
+		const uint32_t levelCount = dest->GetMaxLevel();
+		if (levelCount <= 1)
+			return true;
+
+		auto pipeline = GetAreaLightGaussMipPipeline();
+		if (!pipeline || !pipeline->IsValid())
+			return false;
+
+		// 只接 8bit RGBA 贴图(面光源贴图的实际形态)。其它格式(R8/RGB8/浮点)回落到原来的 box 链:
+		// 中间图是 RGBA16F,和单通道/三通道格式之间 blit 的通道映射由实现决定,不值得在这种边缘格式上赌
+		const vk::Format format = dest->GetFormat();
+		if (format != vk::Format::eR8G8B8A8Unorm && format != vk::Format::eR8G8B8A8Srgb)
+			return false;
+
+		const uint32_t width = dest->GetWidth();
+		const uint32_t height = dest->GetHeight();
+		if (width == 0 || height == 0)
+			return false;
+
+		TextureConfig scratchConfig;
+		scratchConfig.minFilter = vk::Filter::eLinear;
+		scratchConfig.magFilter = vk::Filter::eLinear;
+		scratchConfig.wrapU = vk::SamplerAddressMode::eClampToEdge;
+		scratchConfig.wrapV = vk::SamplerAddressMode::eClampToEdge;
+
+		auto scratchA = std::make_shared<Texture2D>(width, height, vk::Format::eR16G16B16A16Sfloat, scratchConfig, levelCount);
+		auto scratchB = std::make_shared<Texture2D>(width, height, vk::Format::eR16G16B16A16Sfloat, scratchConfig, levelCount);
+		if (!scratchA || scratchA->IsEmpty() || !scratchB || scratchB->IsEmpty())
+			return false;
+
+		auto cmd = VKCONTEXT->GetCommandBuffer();
+		if (!cmd)
+			return false;
+
+		const bool srgb = dest->GetFormat() == vk::Format::eR8G8B8A8Srgb;
+
+		// level 0 原样搬进中间图(blit 不做 sRGB 解码,数值原封不动;后面的解码/编码由 shader 负责)
+		if (!BlitMipLevel(cmd, dest, 0, scratchA, 0, width, height))
+			return false;
+
+		AreaLightMipParams params;
+		params.srgb = srgb ? 1u : 0u;
+
+		// UBO 保活到 Submit 之后:它们只在 descriptor 里记录 buffer 句柄,GPU 执行时还得读
+		std::vector<std::shared_ptr<UniformBlock>> paramBlocks;
+		paramBlocks.reserve(levelCount);
+
+		std::vector<std::shared_ptr<Texture2D>> owner(levelCount);
+		owner[0] = scratchA;
+
+		auto src = scratchA;
+		auto dst = scratchB;
+
+		for (uint32_t level = 1; level < levelCount; ++level)
+		{
+			const uint32_t srcLevel = level - 1;
+			const uint32_t outWidth = std::max(1u, width >> level);
+			const uint32_t outHeight = std::max(1u, height >> level);
+
+			// 源绑的是整条 mip 链的采样视图(textureLod 显式指定级),描述符的 imageLayout 覆盖全部子资源,
+			// 所以这里要把所有级都转到 SHADER_READ_ONLY,不能只转 srcLevel
+			src->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Sample);
+			dst->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write, level);
+
+			params.srcLevel = srcLevel;
+
+			auto paramBlock = std::make_shared<UniformBlock>(sizeof(params));
+			paramBlock->WriteDataAsync(cmd, &params, sizeof(params));
+
+			ComputeBindingRecord binding;
+			binding.SetUniformBlock(paramBlock, 0);
+			// 只绑目标级这一级:imageStore 只能写 view 的 base level
+			binding.SetStorageImageLevel(dst, vk::ImageAspectFlagBits::eColor, level, 1, 1);
+			binding.SetUniformTexture(src, vk::ImageAspectFlagBits::eColor, 2);
+
+			pipeline->Bind(cmd, binding);
+
+			cmd->dispatch(
+				(outWidth + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X,
+				(outHeight + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y,
+				1);
+
+			paramBlocks.push_back(paramBlock);
+			owner[level] = dst;
+
+			std::swap(src, dst);
+		}
+
+		// 逐级搬回目标纹理(dest 的 level 0 已有内容,只补 1..N)
+		for (uint32_t level = 1; level < levelCount; ++level)
+		{
+			const uint32_t outWidth = std::max(1u, width >> level);
+			const uint32_t outHeight = std::max(1u, height >> level);
+			if (!BlitMipLevel(cmd, owner[level], level, dest, level, outWidth, outHeight))
+				return false;
+		}
+
+		if (cmd->IsRecording())
+			cmd->SubmitNowAndWait();
+
+		return true;
+	}
+}
+
+std::shared_ptr<Texture2D> RenderHelper::BuildAreaLightTexture(const std::shared_ptr<Texture2D>& source) {
+	if (!source || source->IsEmpty())
+		return nullptr;
+
+	constexpr uint32_t kAreaLightTextureSize = 512;
+	// log2(512) + 1 = 10 级;尺寸以后想改就用 std::log2,这里先按固定512写死,和上面的常量对应
+	constexpr uint32_t kAreaLightTextureMaxLevel = 10;
+
+	TextureConfig config = source->GetConfig();
+	config.minFilter = vk::Filter::eLinear;
+	config.magFilter = vk::Filter::eLinear;
+
+	auto dest = std::make_shared<Texture2D>(kAreaLightTextureSize, kAreaLightTextureSize, source->GetFormat(), config, kAreaLightTextureMaxLevel);
+	if (!dest || dest->IsEmpty())
+		return nullptr;
+	if (!Texture2D::BlitImage(source, dest, vk::Filter::eLinear))
+		return nullptr;
+
+	// 高斯金字塔;构建不了(中间图创建失败 / shader 没加载)就回落到原来那条 box 链,不改变既有行为
+	if (!BuildAreaLightGaussMipChain(dest))
+		dest->GenerateTextureMipMaps();
+
+	dest->MakeSampledImmutable();
+	return dest;
 }
 
 

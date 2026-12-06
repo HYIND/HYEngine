@@ -1,5 +1,9 @@
 #version 450 core
+
+#ifndef NONUNIFORM_DEFINE
+#define NONUNIFORM_DEFINE
 #extension GL_EXT_nonuniform_qualifier : require
+#endif
 
 #ifndef work_size_x
 #define work_size_x 16
