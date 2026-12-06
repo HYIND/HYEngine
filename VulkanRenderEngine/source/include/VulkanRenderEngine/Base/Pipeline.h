@@ -108,9 +108,13 @@ namespace GeneralBindingPoint
 	static const BindingPoint Light_PointLightMetaData = BindingPoint{ .binding = 2, .set = 3 };
 	static const BindingPoint Light_SpotLightMetaData = BindingPoint{ .binding = 3, .set = 3 };
 	static const BindingPoint Light_DirLightCascadeDistanceData = BindingPoint{ .binding = 4, .set = 3 };
+	static const BindingPoint Light_AreaLightMetaData = BindingPoint{ .binding = 5, .set = 3 };
+	static const BindingPoint Light_LTC1 = BindingPoint{ .binding = 6, .set = 3 };	// 面光源 LTC:逆变换矩阵
+	static const BindingPoint Light_LTC2 = BindingPoint{ .binding = 7, .set = 3 };	// 面光源 LTC:GGX 范数/菲涅尔/球形视锥裁剪
 
 	static const BindingPoint Animation_MetaData = BindingPoint{ .binding = 0, .set = 4 };
 	static const BindingPoint Animation_MatData = BindingPoint{ .binding = 1, .set = 4 };
+
 	static const BindingPoint Animation_PrevMetaData = BindingPoint{ .binding = 2, .set = 4 };
 	static const BindingPoint Animation_PrevMatData = BindingPoint{ .binding = 3, .set = 4 };
 
@@ -399,7 +403,10 @@ public:
 		const std::shared_ptr<StorageBlock>& _ssbo_dirLightCascade,
 		const std::shared_ptr<StorageBlock>& _ssbo_pointLightMeta,
 		const std::shared_ptr<StorageBlock>& _ssbo_spotLightMeta,
-		const std::shared_ptr<StorageBlock>& _ssbo_dirLightCascadeDistances
+		const std::shared_ptr<StorageBlock>& _ssbo_dirLightCascadeDistances,
+		const std::shared_ptr<StorageBlock>& _ssbo_areaLightMeta = nullptr,
+		const std::shared_ptr<Texture2D>& _ltc1 = nullptr,
+		const std::shared_ptr<Texture2D>& _ltc2 = nullptr
 	);
 
 private:

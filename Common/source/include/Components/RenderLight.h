@@ -11,7 +11,7 @@ struct RenderLight : public Renderable
 	LightType type = LightType::Directional;
 	bool renderCube = false;
 
-	std::variant<DirectionalLightData, PointLightData, SpotLightData> data;
+	std::variant<DirectionalLightData, PointLightData, SpotLightData, AreaLightData> data;
 
 	RenderLight() = default;
 	RenderLight(const DirectionalLightData& dirData)
@@ -22,6 +22,9 @@ struct RenderLight : public Renderable
 	}
 	RenderLight(const SpotLightData& spotData)
 		: type(LightType::Spot), data(spotData) {
+	}
+	RenderLight(const AreaLightData& areaData)
+		: type(LightType::Area), data(areaData) {
 	}
 
 	template<typename T>

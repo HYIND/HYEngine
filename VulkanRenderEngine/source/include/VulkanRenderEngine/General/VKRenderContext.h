@@ -92,6 +92,11 @@ namespace VKRenderContext
 		std::shared_ptr<SpotLight> light;
 	};
 
+	struct AreaLightRenderData :public BaseLightData
+	{
+		std::shared_ptr<AreaLight> light;
+	};
+
 	enum class RenderContextType
 	{
 		StaticModel,
@@ -99,6 +104,7 @@ namespace VKRenderContext
 		DirLight,
 		PointLight,
 		SpotLight,
+		AreaLight,
 		Effect,
 		ParticleBatch	// ParticleBatchRenderData
 	};

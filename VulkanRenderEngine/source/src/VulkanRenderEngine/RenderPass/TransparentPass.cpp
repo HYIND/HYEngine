@@ -404,7 +404,10 @@ void TransparentPass::ExecuteSorted(RenderGraph::PassFrameCmdContext& cmdCtx, Re
 					state.lights.ssbo_dirLightCascade,
 					state.lights.ssbo_pointLightMeta,
 					state.lights.ssbo_spotLightMeta,
-					state.lights.ssbo_dirLightCascadeDistances
+					state.lights.ssbo_dirLightCascadeDistances,
+					state.lights.ssbo_areaLightMeta,
+					RenderHelper::GetLTCMat(),
+					RenderHelper::GetLTCAmp()
 				);
 				return binding;
 			};
@@ -523,7 +526,10 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 			state.lights.ssbo_dirLightCascade,
 			state.lights.ssbo_pointLightMeta,
 			state.lights.ssbo_spotLightMeta,
-			state.lights.ssbo_dirLightCascadeDistances
+			state.lights.ssbo_dirLightCascadeDistances,
+			state.lights.ssbo_areaLightMeta,
+			RenderHelper::GetLTCMat(),
+			RenderHelper::GetLTCAmp()
 		);
 
 		// 静态网格

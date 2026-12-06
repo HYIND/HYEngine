@@ -8,7 +8,7 @@
 #include "VulkanRenderEngine/VKWrapper/VKCommandBuffer.h"
 
 
-class BaseParticleProperties;
+struct BaseParticleProperties;
 
 class RenderHelper
 {
@@ -21,5 +21,9 @@ public:
 public:
 	static std::shared_ptr<Texture2D> GetBlueNoise();
 	static std::shared_ptr<Texture3D> GetPerlinNoise();
+
+	// 面光源 LTC 查找表(64x64,真实拟合系数,见 ltc_matrix.hpp):懒加载单例,所有用光照的 Pass 共享同一份
+	static std::shared_ptr<Texture2D> GetLTCMat();	// LTC1:逆变换矩阵 M^-1
+	static std::shared_ptr<Texture2D> GetLTCAmp();	// LTC2:GGX 范数/菲涅尔/球形视锥裁剪
 };
 

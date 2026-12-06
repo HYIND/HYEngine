@@ -1,4 +1,5 @@
 #include "vkstdafx.h"
+#include "VulkanRenderEngine/General/RenderHelper.h"
 #include "VulkanRenderEngine/RenderPass/RayTraceGIPass.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
 #include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
@@ -206,7 +207,10 @@ bool RayTraceGIPass::DrawRayTraceGI(const std::shared_ptr<VKWrapper::VKCommandBu
 		state.lights.ssbo_dirLightCascade,
 		state.lights.ssbo_pointLightMeta,
 		state.lights.ssbo_spotLightMeta,
-		state.lights.ssbo_dirLightCascadeDistances
+		state.lights.ssbo_dirLightCascadeDistances,
+		state.lights.ssbo_areaLightMeta,
+		RenderHelper::GetLTCMat(),
+		RenderHelper::GetLTCAmp()
 	);
 
 	binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);

@@ -45,9 +45,227 @@
 #pragma comment(lib, "shlwapi.lib")
 #include <string>
 
-namespace fs = std::filesystem;
 
 bool g_showSelectionBounds = false;
+
+namespace
+{
+	// Area light corner-drag state: which entity/corner is being dragged, and the size at drag start
+	// (dragging reads the delta from the start, not frame-to-frame, so float error can't accumulate).
+	struct AreaLightDragState
+	{
+		EntityID entity = std::numeric_limits<EntityID>::max();
+		int corner = -1;			// 0..3, matches the corner order used when drawing the handles
+		ImVec2 mouseStart = ImVec2(0, 0);	// screen pos at the moment the handle was clicked; the drag delta is measured from here, not from the rect center
+		float startWidth = 1.0f;
+		float startHeight = 1.0f;
+		glm::vec3 planeOrigin = glm::vec3(0.0f);	// light center at drag start
+		glm::vec3 right = glm::vec3(1, 0, 0), up = glm::vec3(0, 1, 0);	// unit axes at drag start
+	};
+
+	AreaLightDragState s_areaLightDrag;
+
+	// Forward decl: defined after this function, but used inside it to preview the scale-gizmo's live result.
+	glm::vec2 EffectiveAreaLightSize(const AreaLightData& area, const Transform* transform);
+
+	// Area light gizmo: draw the rect outline + a normal arrow when an area light is selected.
+	// The math is cheap (4 corners from Transform), so this runs synchronously unlike the OBB bounds task below.
+	void DrawAreaLightGizmo(EditorApp* app, const std::vector<Entity>& selection, const glm::mat4& viewProjGL, const ImVec2& viewportPos, const ImVec2& viewportSize)
+	{
+		if (selection.empty() || viewportSize.x <= 0.0f || viewportSize.y <= 0.0f)
+			return;
+
+		auto toScreen = [&](const glm::vec4& clip) -> std::optional<ImVec2>
+			{
+				if (clip.w <= 1e-3f)
+					return std::nullopt;
+				const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+				return ImVec2(viewportPos.x + (ndc.x * 0.5f + 0.5f) * viewportSize.x, viewportPos.y + (0.5f - ndc.y * 0.5f) * viewportSize.y);
+			};
+
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		constexpr ImU32 kAreaColor = IM_COL32(255, 200, 90, 255);
+		constexpr ImU32 kNormalColor = IM_COL32(120, 220, 255, 255);
+		constexpr ImU32 kHandleColor = IM_COL32(255, 230, 140, 255);
+		constexpr ImU32 kHandleHoverColor = IM_COL32(255, 255, 255, 255);
+		constexpr float kHandleHalfPx = 5.0f;		// half-size (px) of the drawn handle square
+		constexpr float kHandleHitPx = 9.0f;		// hit-test radius (px), a bit larger than the drawn square so it's easy to grab
+
+		const ImVec2 mouse = ImGui::GetMousePos();
+		const bool mouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+		const bool mouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+		const bool mouseReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+		const bool blockedByOtherGizmo = ImGuizmo::IsUsing();	// yield to the translate/rotate gizmo if it's active
+
+		World* world = app ? app->GetWorld() : nullptr;
+
+		// Active drag: only touch the one entity/corner being dragged; mouse-up or Esc ends it.
+		if (s_areaLightDrag.corner >= 0)
+		{
+			bool stillSelected = false;
+			for (const Entity& e : selection)
+				if (e.getId() == s_areaLightDrag.entity) { stillSelected = true; break; }
+
+			if (!mouseDown || !stillSelected || ImGui::IsKeyPressed(ImGuiKey_Escape))
+			{
+				s_areaLightDrag.corner = -1;
+			}
+			else if (world)
+			{
+				// Map the mouse's screen delta back onto the rect plane using the right/up unit axes.
+				// Orthographic approximation: fine near the viewport center; wide-FOV edges will be a bit off.
+				const auto startScreenOpt = toScreen(viewProjGL * glm::vec4(s_areaLightDrag.planeOrigin, 1.0f));
+				const glm::vec3 referenceCorner = s_areaLightDrag.planeOrigin
+					+ s_areaLightDrag.right * s_areaLightDrag.startWidth * 0.5f
+					+ s_areaLightDrag.up * s_areaLightDrag.startHeight * 0.5f;
+				const auto cornerDirScreenOpt = toScreen(viewProjGL * glm::vec4(referenceCorner, 1.0f));
+
+				if (startScreenOpt && cornerDirScreenOpt)
+				{
+					const ImVec2 startScreen = *startScreenOpt;
+					const ImVec2 cornerDirScreen = *cornerDirScreenOpt;
+					// Screen distance from the plane origin to the reference corner gives a rough px-to-world scale
+					// (avoids solving the full perspective equation; good enough for a drag handle).
+					const float screenDist = std::max(1.0f, std::hypot(cornerDirScreen.x - startScreen.x, cornerDirScreen.y - startScreen.y));
+					const float worldHalfDiag = 0.5f * std::sqrt(s_areaLightDrag.startWidth * s_areaLightDrag.startWidth + s_areaLightDrag.startHeight * s_areaLightDrag.startHeight);
+					const float worldPerPixel = worldHalfDiag / screenDist;
+
+					const float signX = (s_areaLightDrag.corner == 0 || s_areaLightDrag.corner == 3) ? 1.0f : -1.0f;	// corner order matches corners[] below
+					const float signY = (s_areaLightDrag.corner == 0 || s_areaLightDrag.corner == 1) ? 1.0f : -1.0f;
+
+					// Delta is measured from where the mouse was when the handle was first clicked, not from the rect center
+					// (the rect center is only used above to derive worldPerPixel, the px-to-world scale).
+					const float dx = (mouse.x - s_areaLightDrag.mouseStart.x) * worldPerPixel;
+					const float dy = -(mouse.y - s_areaLightDrag.mouseStart.y) * worldPerPixel;	// screen y is down, world up is up
+
+					float newWidth = s_areaLightDrag.startWidth + 2.0f * signX * dx;
+					float newHeight = s_areaLightDrag.startHeight + 2.0f * signY * dy;
+					newWidth = std::clamp(newWidth, 0.05f, 1000.0f);
+					newHeight = std::clamp(newHeight, 0.05f, 1000.0f);
+
+					world->SubmitCommand([entityId = s_areaLightDrag.entity, newWidth, newHeight](World& w)
+						{
+							Entity e(&w, entityId);
+							if (!e.isValid())
+								return;
+							auto* light = e.tryGetComponent<RenderLight>();
+							auto* area = light ? light->GetData<AreaLightData>() : nullptr;
+							if (area)
+							{
+								area->width = newWidth;
+								area->height = newHeight;
+							}
+						});
+				}
+				// if either projects behind the camera this frame, skip silently and keep the last width/height
+			}
+		}
+
+		for (const Entity& entity : selection)
+		{
+			const auto* light = entity.tryGetComponent<RenderLight>();
+			const auto* transform = entity.tryGetComponent<Transform>();
+			if (!light || !transform || light->type != LightType::Area)
+				continue;
+			const auto* area = light->GetData<AreaLightData>();
+			if (!area)
+				continue;
+
+			const glm::mat3 rot = glm::mat3_cast(transform->rotation);
+			const glm::vec3 rightUnit = rot * glm::vec3(1.0f, 0.0f, 0.0f);
+			const glm::vec3 upUnit = rot * glm::vec3(0.0f, 1.0f, 0.0f);
+			const glm::vec2 effectiveSize = EffectiveAreaLightSize(*area, transform);	// tracks scale gizmo drag live
+			const glm::vec3 right = rightUnit * (effectiveSize.x * 0.5f);
+			const glm::vec3 up = upUnit * (effectiveSize.y * 0.5f);
+			const glm::vec3 normal = rot * glm::vec3(0.0f, 0.0f, 1.0f);
+			const glm::vec3& center = transform->position;
+
+			// Corner order: 0=++ 1=-+ 2=-- 3=+- (right, up), matching signX/signY in the drag logic above.
+			const glm::vec3 corners[4] = {
+				center + right + up, center - right + up, center - right - up, center + right - up
+			};
+			std::optional<ImVec2> screenCorners[4];
+			for (int i = 0; i < 4; ++i)
+				screenCorners[i] = toScreen(viewProjGL * glm::vec4(corners[i], 1.0f));
+
+			for (int i = 0; i < 4; ++i)
+			{
+				const auto& a = screenCorners[i];
+				const auto& b = screenCorners[(i + 1) % 4];
+				if (a && b)
+					drawList->AddLine(*a, *b, kAreaColor, 2.0f);
+			}
+
+			// Corner handles: square + hit test. Only react to a new click while nothing is being dragged.
+			const bool thisEntityDragging = s_areaLightDrag.corner >= 0 && s_areaLightDrag.entity == entity.getId();
+			for (int i = 0; i < 4; ++i)
+			{
+				if (!screenCorners[i])
+					continue;
+				const ImVec2& p = *screenCorners[i];
+				const float dist = std::hypot(mouse.x - p.x, mouse.y - p.y);
+				const bool hovered = !blockedByOtherGizmo && s_areaLightDrag.corner < 0 && dist <= kHandleHitPx;
+
+				if (hovered && mouseClicked && world)
+				{
+					s_areaLightDrag.entity = entity.getId();
+					s_areaLightDrag.corner = i;
+					s_areaLightDrag.mouseStart = mouse;
+					s_areaLightDrag.startWidth = area->width;
+					s_areaLightDrag.startHeight = area->height;
+					s_areaLightDrag.planeOrigin = center;
+					s_areaLightDrag.right = rightUnit;
+					s_areaLightDrag.up = upUnit;
+				}
+
+				const ImU32 handleColor = (hovered || (thisEntityDragging && s_areaLightDrag.corner == i)) ? kHandleHoverColor : kHandleColor;
+				drawList->AddRectFilled(ImVec2(p.x - kHandleHalfPx, p.y - kHandleHalfPx), ImVec2(p.x + kHandleHalfPx, p.y + kHandleHalfPx), handleColor);
+			}
+
+			const float arrowLen = std::max(0.1f, std::min(effectiveSize.x, effectiveSize.y) * 0.5f);
+			const auto centerScreen = toScreen(viewProjGL * glm::vec4(center, 1.0f));
+			const auto tipScreen = toScreen(viewProjGL * glm::vec4(center + normal * arrowLen, 1.0f));
+			if (centerScreen && tipScreen)
+				drawList->AddLine(*centerScreen, *tipScreen, kNormalColor, 2.0f);
+			if (area->twoSided)
+			{
+				const auto backTipScreen = toScreen(viewProjGL * glm::vec4(center - normal * arrowLen * 0.6f, 1.0f));
+				if (centerScreen && backTipScreen)
+				{
+					const ImU32 dimColor = (kNormalColor & 0x00FFFFFFu) | (uint32_t(128) << 24);
+					drawList->AddLine(*centerScreen, *backTipScreen, dimColor, 1.5f);
+				}
+			}
+		}
+
+		if (mouseReleased)
+			s_areaLightDrag.corner = -1;
+	}
+
+	// Effective width/height while a drag has scale != 1 (same pattern as DDGIEditor::EffectiveCounts):
+	// lets the property panel / gizmo preview show the live result without touching AreaLightData yet.
+	glm::vec2 EffectiveAreaLightSize(const AreaLightData& area, const Transform* transform)
+	{
+		const glm::vec3 scale = transform ? glm::abs(transform->scale) : glm::vec3(1.0f);
+		return glm::vec2(area.width * scale.x, area.height * scale.y);
+	}
+
+	// Drag end: fold the standard scale gizmo's scale.x/scale.y into width/height, then reset scale to 1
+	// (rotation is kept, unlike DDGI volumes, since area lights do support arbitrary orientation).
+	void FinalizeAreaLightTransform(Entity entity)
+	{
+		auto* light = entity.tryGetComponent<RenderLight>();
+		auto* area = light ? light->GetData<AreaLightData>() : nullptr;
+		auto* transform = entity.tryGetComponent<Transform>();
+		if (!light || light->type != LightType::Area || !area || !transform)
+			return;
+		const glm::vec2 effective = EffectiveAreaLightSize(*area, transform);
+		area->width = std::max(effective.x, 0.01f);
+		area->height = std::max(effective.y, 0.01f);
+		transform->scale = glm::vec3(1.0f);
+	}
+	}
+
 
 namespace
 {
@@ -475,6 +693,8 @@ namespace
 		{
 			if (DDGIEditor::IsVolume(e))
 				DDGIEditor::FinalizeVolumeTransform(e);
+			else if (auto* light = e.tryGetComponent<RenderLight>(); light && light->type == LightType::Area)
+				FinalizeAreaLightTransform(e);
 		}
 		s_gizmo3DDrag = Gizmo3DDrag{};
 	}
@@ -2049,7 +2269,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 			(mouse.y - viewportPos.y) / std::max(1.0f, viewportSize.y)));
 	}
 
-	if (WantToAddDirLight || WantToAddPointLight || WantToAddSpotLight || WantToAddCube || WantToAddSphere || WantToAddEmptyEntity || WantToAddDDGIVolume)
+	if (WantToAddDirLight || WantToAddPointLight || WantToAddSpotLight || WantToAddAreaLight || WantToAddCube || WantToAddSphere || WantToAddEmptyEntity || WantToAddDDGIVolume)
 	{
 		// 落点：视口中心的网格表面（实体 ID 缓冲拾取，异步，一般 2 ~ 3 帧）。结果到之前菜单的请求保留，下一帧再来
 		glm::vec3 position(0.f);
@@ -2069,6 +2289,11 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 		{
 			editorApp->Scene().AddLight(LightType::Spot, position);
 			WantToAddSpotLight = false;
+		}
+		if (placed && WantToAddAreaLight)
+		{
+			editorApp->Scene().AddLight(LightType::Area, position);
+			WantToAddAreaLight = false;
 		}
 		if (placed && WantToAddCube)
 		{
@@ -2381,6 +2606,14 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 			}
 		}
 
+		// Area light gizmo: independent of g_showSelectionBounds, only gated by the 3D layer + camera.
+		if (!s_selection.empty() && hasCamera && editorApp->GetLayerVisibility().layer3D)
+		{
+			glm::mat4 projGL = projection;
+			projGL[1][1] *= -1;
+			DrawAreaLightGizmo(editorApp, s_selection, projGL * view, viewportPos, viewportSize);
+		}
+
 		// 物理碰撞体（Bullet 里实际的碰撞形状），画在手柄下面。3D 层关掉时不画
 		if (hasCamera && editorApp->GetLayerVisibility().layer3D)
 		{
@@ -2506,7 +2739,8 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 
 					// DDGI 探针编辑模式下先点选探针；没被它用掉时先不选：松手时没拖动就是点选，拖动超过几个像素就是框选
 					// （见 UpdateBoxSelect）。Ctrl = 切换、Shift = 加入，按下那一刻的修饰键为准
-					if (!DDGIEditor::HandleViewportClick(selectedEntity, rayOrigin, rayDirection, io.KeyShift))
+					// 面光源角点手柄同理:这一帧 DrawAreaLightGizmo 已经跑过了,命中并进入拖拽态时 corner 已经被设置好,这里不该再去框选
+					if (s_areaLightDrag.corner < 0 && !DDGIEditor::HandleViewportClick(selectedEntity, rayOrigin, rayDirection, io.KeyShift))
 					{
 						s_boxSelect.armed = true;
 						s_boxSelect.dragging = false;

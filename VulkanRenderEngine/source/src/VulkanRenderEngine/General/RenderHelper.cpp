@@ -2,6 +2,7 @@
 #include "VulkanRenderEngine/General/RenderHelper.h"
 #include "VulkanRenderEngine/Base/Particle.h"
 #include "ThreadPool.h"
+#include "VulkanRenderEngine/General/ltc_matrix.hpp"
 
 #ifdef far
 #undef far
@@ -443,6 +444,29 @@ static std::shared_ptr<Texture2D> MakeBlueNoise() {
 
 std::shared_ptr<Texture2D> RenderHelper::GetBlueNoise() {
 	static auto tex = MakeBlueNoise();
+	return tex;
+}
+
+static std::shared_ptr<Texture2D> MakeLTCTexture(const float* data) {
+	TextureConfig config{
+		.minFilter = vk::Filter::eLinear,
+		.magFilter = vk::Filter::eLinear,
+		.wrapU = vk::SamplerAddressMode::eClampToEdge,
+		.wrapV = vk::SamplerAddressMode::eClampToEdge
+	};
+	auto tex = std::make_shared<Texture2D>(64, 64, vk::Format::eR32G32B32A32Sfloat, config);
+	tex->UpdateTextureData((void*)data);
+	tex->MakeSampledImmutable();
+	return tex;
+}
+
+std::shared_ptr<Texture2D> RenderHelper::GetLTCMat() {
+	static auto tex = MakeLTCTexture(LTC1);
+	return tex;
+}
+
+std::shared_ptr<Texture2D> RenderHelper::GetLTCAmp() {
+	static auto tex = MakeLTCTexture(LTC2);
 	return tex;
 }
 

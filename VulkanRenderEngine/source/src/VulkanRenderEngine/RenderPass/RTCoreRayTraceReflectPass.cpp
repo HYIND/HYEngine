@@ -288,7 +288,10 @@ bool RTCoreRayTraceReflectPass::DrawRayTraceReflect(const std::shared_ptr<VKWrap
 		state.lights.ssbo_dirLightCascade,
 		state.lights.ssbo_pointLightMeta,
 		state.lights.ssbo_spotLightMeta,
-		state.lights.ssbo_dirLightCascadeDistances
+		state.lights.ssbo_dirLightCascadeDistances,
+		state.lights.ssbo_areaLightMeta,
+		RenderHelper::GetLTCMat(),
+		RenderHelper::GetLTCAmp()
 	);
 
 	binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);

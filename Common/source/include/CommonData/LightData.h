@@ -54,8 +54,20 @@ struct SpotLightData : public BaseLightData
 	float outercutOffAngle = 45.f;
 };
 
+struct AreaLightData : public BaseLightData
+{
+	float cdIntensity = 300.f;
+
+	// 矩形面光源:width/height 为矩形的宽高(米),沿 Transform 的 right/up 轴展开
+	float width = 1.0f;
+	float height = 1.0f;
+	// 双面发光:true 时矩形正反两面都往外发光(灯箱/灯管类);false 时只往 Transform 的朝向(法线正面)发光
+	bool twoSided = false;
+};
+
 enum class LightType :uint32_t {
 	Directional = 0,
 	Point,
-	Spot
+	Spot,
+	Area
 };

@@ -2241,6 +2241,7 @@ namespace LightPanelDetail
 		std::optional<float> candela;
 		if (const auto* point = light.GetData<PointLightData>()) candela = point->cdIntensity;
 		if (const auto* spot = light.GetData<SpotLightData>()) candela = spot->cdIntensity;
+		if (const auto* area = light.GetData<AreaLightData>()) candela = area->cdIntensity;
 
 		switch (type)
 		{
@@ -2262,6 +2263,14 @@ namespace LightPanelDetail
 		case LightType::Spot:
 		{
 			SpotLightData data;
+			static_cast<BaseLightData&>(data) = base;
+			if (candela) data.cdIntensity = *candela;
+			light.data = data;
+			break;
+		}
+		case LightType::Area:
+		{
+			AreaLightData data;
 			static_cast<BaseLightData&>(data) = base;
 			if (candela) data.cdIntensity = *candela;
 			light.data = data;
@@ -2291,6 +2300,7 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 	auto* directional = light.GetData<DirectionalLightData>();
 	auto* point = light.GetData<PointLightData>();
 	auto* spot = light.GetData<SpotLightData>();
+	auto* area = light.GetData<AreaLightData>();
 	BaseLightData& base = Base(light);
 	const float labelWidth = PanelRows::LabelWidth({ "Shadow Map Size", "Cascade Split", "Affected By Sky" });
 
@@ -2298,9 +2308,9 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 	ImGui::SeparatorText("Light");
 	if (PanelRows::Begin("##LightBasic", labelWidth))
 	{
-		PanelRows::Row("Type", "Directional：平行光（太阳），只看方向，位置无关\nPoint：点光，向四周发光\nSpot：聚光，锥形\n换类型会保留颜色、阴影、体积光设置");
+		PanelRows::Row("Type", "Directional：平行光（太阳），只看方向，位置无关\nPoint：点光，向四周发光\nSpot：聚光，锥形\nArea：矩形面光源，有面积，软阴影\n换类型会保留颜色、阴影、体积光设置");
 		int typeIndex = static_cast<int>(light.type);
-		const char* typeNames[] = { "Directional（平行光）", "Point（点光）", "Spot（聚光）" };
+		const char* typeNames[] = { "Directional（平行光）", "Point（点光）", "Spot（聚光）", "Area（面光源）" };
 		if (ImGui::Combo("##Type", &typeIndex, typeNames, IM_ARRAYSIZE(typeNames)) && typeIndex != static_cast<int>(light.type))
 		{
 			ChangeType(light, static_cast<LightType>(typeIndex));
@@ -2325,7 +2335,7 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 		}
 		else
 		{
-			float& candela = point ? point->cdIntensity : spot->cdIntensity;
+			float& candela = point ? point->cdIntensity : spot ? spot->cdIntensity : area->cdIntensity;
 			PanelRows::Row("Intensity", "发光强度（坎德拉 cd），乘在颜色上；照度随距离平方衰减");
 			changed |= ImGui::DragFloat("##Intensity", &candela, 1.0f, 0.0f, 1.0e7f, "%.1f cd", kClamp);
 		}
@@ -2333,7 +2343,7 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 		// 方向 / 位置来自 Transform：这里只显示
 		if (auto* transform = ImguiLayout::selectedEntity ? ImguiLayout::selectedEntity.tryGetComponent<Transform>() : nullptr)
 		{
-			if (directional || spot)
+			if (directional || spot || area)
 			{
 				const glm::vec3 direction = transform->GetDirection();
 				PanelRows::Row("Direction", "照射方向 = 物体 Transform 旋转后的 +Z 方向，用旋转或 Gizmo 调。\n高度角：光从上往下照为正（太阳在地平线以上）");
@@ -2369,6 +2379,21 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 				spot->cutOffAngle = std::min(spot->cutOffAngle, spot->outercutOffAngle);
 				changed = true;
 			}
+			ImGui::EndTable();
+		}
+	}
+
+	if (area)
+	{
+		ImGui::SeparatorText("Area Shape");
+		if (PanelRows::Begin("##LightArea", labelWidth))
+		{
+			PanelRows::Row("Width", "矩形宽度(米),沿物体 Transform 旋转后的 +X 方向展开");
+			changed |= ImGui::DragFloat("##AreaWidth", &area->width, 0.02f, 0.01f, 1000.0f, "%.2f m", kClamp);
+			PanelRows::Row("Height", "矩形高度(米),沿物体 Transform 旋转后的 +Y 方向展开");
+			changed |= ImGui::DragFloat("##AreaHeight", &area->height, 0.02f, 0.01f, 1000.0f, "%.2f m", kClamp);
+			PanelRows::Row("Two Sided", "勾选后矩形正反两面都发光(灯箱/灯管类);不勾选只往 +Z 法线方向发光");
+			changed |= ImGui::Checkbox("##AreaTwoSided", &area->twoSided);
 			ImGui::EndTable();
 		}
 	}

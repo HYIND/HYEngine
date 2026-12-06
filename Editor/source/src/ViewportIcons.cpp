@@ -23,7 +23,7 @@ namespace
 
 	enum class IconKind : uint8_t
 	{
-		DirLight, PointLight, SpotLight, Camera, DDGIVolume, Effect, Audio, Empty
+		DirLight, PointLight, SpotLight, AreaLight, Camera, DDGIVolume, Effect, Audio, Empty
 	};
 
 	struct IconItem
@@ -88,6 +88,7 @@ namespace
 			{
 			case LightType::Point: kind = IconKind::PointLight; break;
 			case LightType::Spot: kind = IconKind::SpotLight; break;
+			case LightType::Area: kind = IconKind::AreaLight; break;
 			default: kind = IconKind::DirLight; break;
 			}
 			return true;
@@ -173,6 +174,14 @@ namespace
 			dl->AddTriangleFilled(P(0.0f, -0.42f), P(-0.46f, 0.46f), P(0.46f, 0.46f), WithAlpha(col, 0.45f));
 			dl->AddTriangle(P(0.0f, -0.42f), P(-0.46f, 0.46f), P(0.46f, 0.46f), col, line);
 			dl->AddCircleFilled(P(0.0f, -0.42f), 0.15f * r, col);
+			break;
+		}
+		case IconKind::AreaLight:		// 矩形面光源:发光矩形 + 居中法线短线
+		{
+			dl->AddRectFilled(P(-0.5f, -0.32f), P(0.5f, 0.32f), WithAlpha(col, 0.45f), 0.05f * r);
+			dl->AddRect(P(-0.5f, -0.32f), P(0.5f, 0.32f), col, 0.05f * r, 0, line);
+			dl->AddLine(P(0.0f, 0.32f), P(0.0f, 0.62f), col, line);
+			dl->AddTriangleFilled(P(-0.08f, 0.52f), P(0.08f, 0.52f), P(0.0f, 0.66f), col);
 			break;
 		}
 		case IconKind::Camera:			// 机身 + 镜头

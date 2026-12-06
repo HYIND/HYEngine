@@ -162,3 +162,42 @@ private:
 	float _cutOffAngle;
 	float _outercutOffAngle;
 };
+
+class AreaLight :public Light
+{
+public:
+	AreaLight(const glm::vec3& position,
+		const glm::quat& rotation,
+		float width = 1.0f,
+		float height = 1.0f,
+		const glm::vec3& color = glm::vec3(1.0f),
+		float cdIntensity = 300.f,
+		bool twoSided = false
+	);
+
+	~AreaLight();
+
+	void SetPosition(const glm::vec3& pos);
+	void SetIntensity(float cd);
+	void SetRotation(const glm::quat& rotation);
+	void SetSize(float width, float height);
+	void SetTwoSided(bool value);
+
+	glm::vec3 GetPosition() const;
+	float GetIntensity() const;
+	glm::quat GetRotation() const;
+	glm::vec3 GetDirection() const;
+	glm::vec3 GetRight() const;
+	glm::vec3 GetUp() const;
+	float GetWidth() const;
+	float GetHeight() const;
+	bool GetTwoSided() const;
+
+private:
+	glm::vec3 _position;
+	float _cdIntensity;
+	glm::quat _rotation;
+	float _width;
+	float _height;
+	bool _twoSided;
+};

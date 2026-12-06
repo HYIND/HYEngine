@@ -44,6 +44,7 @@ struct alignas(16) Frustum
 class DirLight;
 class PointLight;
 class SpotLight;
+class AreaLight;
 class AtlasMap;
 
 struct DirLightInfo
@@ -85,6 +86,12 @@ struct PointLightInfo
 		bool enable[6] = { false };
 	};
 	std::shared_ptr<Atlas> atlas;
+};
+
+struct AreaLightInfo
+{
+	std::shared_ptr<AreaLight> light;
+	bool renderCube;
 };
 
 struct alignas(16) TransAndMaterialIndex
@@ -183,12 +190,14 @@ struct RenderState
 		std::vector<std::shared_ptr<DirLightInfo>> dirLightInfos;
 		std::vector<std::shared_ptr<PointLightInfo>> pointLightInfos;
 		std::vector<std::shared_ptr<SpotLightInfo>> spotLightInfos;
+		std::vector<std::shared_ptr<AreaLightInfo>> areaLightInfos;
 
 		std::shared_ptr<StorageBlock> ssbo_dirLightMeta;
 		std::shared_ptr<StorageBlock> ssbo_dirLightCascade;
 		std::shared_ptr<StorageBlock> ssbo_dirLightCascadeDistances;
 		std::shared_ptr<StorageBlock> ssbo_pointLightMeta;
 		std::shared_ptr<StorageBlock> ssbo_spotLightMeta;
+		std::shared_ptr<StorageBlock> ssbo_areaLightMeta;
 		std::shared_ptr<AtlasMap> shadowAtlas;
 	} lights;
 

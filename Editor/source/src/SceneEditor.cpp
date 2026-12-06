@@ -798,6 +798,16 @@ void SceneEditor::AddLight(LightType type, const glm::vec3& position, const std:
                 SetNameTag(entity, name);
             });
     }
+    else if (type == LightType::Area)
+    {
+        _world->SubmitCommand([&, position = position, name = name](World& world)-> void {
+            Entity entity = LightFactory::CreateAreaLight(world, position, glm::vec3(0, 0, 1));
+            if (auto* trans = entity.tryGetComponent<Transform>())
+                trans->position = position;
+            if (!name.empty())
+                SetNameTag(entity, name);
+            });
+    }
 }
 
 void SceneEditor::AddGeometry(GeometryType type, const glm::vec3& position, const std::string& name)

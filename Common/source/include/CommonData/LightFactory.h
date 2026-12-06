@@ -37,4 +37,18 @@ public:
 		bool castShadow = true,
 		uint32_t shadowMapSize = 1024
 	);
+
+	// direction:矩形法线朝向(发光正面);位置/朝向最终存在 Transform 上,与其它光源一致
+	static Entity CreateAreaLight(
+		World& world,
+		const glm::vec3 position,
+		const glm::vec3& direction,
+		float width = 1.0f,
+		float height = 1.0f,
+		float cdIntensity = 300.f,
+		bool twoSided = false,
+		const glm::vec3& color = glm::vec3(1.0f),
+		bool castShadow = true,
+		uint32_t shadowMapSize = 1024
+	);
 };

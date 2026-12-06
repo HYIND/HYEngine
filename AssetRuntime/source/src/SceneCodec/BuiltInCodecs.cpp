@@ -1917,6 +1917,28 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 break;
             }
 
+            case LightType::Area:
+            {
+                const auto* d = light.GetData<AreaLightData>();
+                if (!d) return Json{};
+
+                data = {
+                    { "color", EncodeVec3(d->color) },
+                    { "cdIntensity", d->cdIntensity },
+                    { "volumetricScatteringIntensity", d->volumetricScatteringIntensity },
+                    { "volumeLightEnable", d->volumeLightEnable },
+                    { "volumeLightEffectByAtmospher", d->volumeLightEffectByAtmospher },
+                    { "width", d->width },
+                    { "height", d->height },
+                    { "twoSided", d->twoSided },
+                    { "castShadow", d->castShadow },
+                    { "shadowMapSize", d->shadowMapSize },
+                    { "shadowNormalBias", d->shadowNormalBias },
+                    { "shadowSlopeBias", d->shadowSlopeBias }
+                };
+                break;
+            }
+
             case LightType::Point:
             {
                 const auto* d = light.GetData<PointLightData>();
@@ -2064,6 +2086,31 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 d.volumeLightEffectByAtmospher = data.value("volumeLightEffectByAtmospher", false);
                 d.cutOffAngle = data.at("cutOffAngle").get<float>();
                 d.outercutOffAngle = data.at("outercutOffAngle").get<float>();
+                d.castShadow = data.at("castShadow").get<bool>();
+                d.shadowMapSize = data.at("shadowMapSize").get<uint32_t>();
+                d.shadowNormalBias = data.value("shadowNormalBias", __LightDataDefault::__default_shadowNormalBias);
+                d.shadowSlopeBias = data.value("shadowSlopeBias", __LightDataDefault::__default_shadowSlopeBias);
+
+                light = RenderLight(d);
+                break;
+            }
+
+            case LightType::Area:
+            {
+                AreaLightData d{};
+
+                if (!data.contains("color")
+                    || !DecodeVec3(data["color"], d.color))
+                    return false;
+
+                d.cdIntensity = data.at("cdIntensity").get<float>();
+                d.volumetricScatteringIntensity =
+                    data.at("volumetricScatteringIntensity").get<float>();
+                d.volumeLightEnable = data.value("volumeLightEnable", true);
+                d.volumeLightEffectByAtmospher = data.value("volumeLightEffectByAtmospher", false);
+                d.width = data.value("width", 1.0f);
+                d.height = data.value("height", 1.0f);
+                d.twoSided = data.value("twoSided", false);
                 d.castShadow = data.at("castShadow").get<bool>();
                 d.shadowMapSize = data.at("shadowMapSize").get<uint32_t>();
                 d.shadowNormalBias = data.value("shadowNormalBias", __LightDataDefault::__default_shadowNormalBias);

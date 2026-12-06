@@ -36,6 +36,7 @@ private:
 		std::shared_ptr<StorageBlock> ssbo_dirLightCascadeDistances = std::make_shared<StorageBlock>();
 		std::shared_ptr<StorageBlock> ssbo_pointLightMeta = std::make_shared<StorageBlock>();
 		std::shared_ptr<StorageBlock> ssbo_spotLightMeta = std::make_shared<StorageBlock>();
+		std::shared_ptr<StorageBlock> ssbo_areaLightMeta = std::make_shared<StorageBlock>();
 	};
 
 

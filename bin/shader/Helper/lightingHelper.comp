@@ -33,6 +33,8 @@ vec3 CalcSpotLightWithoutShadow(SpotLight light, vec3 normal, vec3 fragPos, vec3
 vec3 CalcDirLight(DirLight light, sampler2D atlasMap, vec3 normal, vec3 geoNormal, vec3 fragPos, mat4 cameraView ,vec3 viewDir, PBRProperties prop);
 vec3 CalcPointLight(PointLight light, sampler2D atlasMap, vec3 normal, vec3 geoNormal, vec3 fragPos, vec3 viewDir, PBRProperties prop);
 vec3 CalcSpotLight(SpotLight light, sampler2D atlasMap, vec3 normal, vec3 geoNormal, vec3 fragPos, vec3 viewDir, PBRProperties prop);
+// 面光源(LTC):还没接阴影,先按无遮挡算;LTC1/LTC2 是查找表纹理,由调用方(lightingpass.comp)声明为全局 sampler2D
+vec3 CalcAreaLight(AreaLight light, vec3 normal, vec3 fragPos, vec3 viewDir, PBRProperties prop);
 
 
 // fragNormal：着色法线（带法线贴图），用于 BRDF；geoNormal：几何法线（插值顶点法线），只用于阴影的法线偏移。
@@ -58,6 +60,8 @@ vec3 CalcLightingWithGeometryNormal(
 		lightColor += CalcPointLight(pointLightMetaData.info[i], atlasMap, fragNormal, geoN, fragPos, viewDir, prop);
 	for(uint i = 0;i < spotLightMetaData.spotLightCount; i++)
 		lightColor += CalcSpotLight(spotLightMetaData.info[i], atlasMap, fragNormal, geoN, fragPos, viewDir, prop);
+	for(uint i = 0;i < areaLightMetaData.areaLightCount; i++)
+		lightColor += CalcAreaLight(areaLightMetaData.info[i], fragNormal, fragPos, viewDir, prop);
 
 	return lightColor;
 }
@@ -622,6 +626,121 @@ void CalculateIBLLightingSplit(vec3 viewDir, vec3 normal, PBRProperties prop, sa
 
     outDiffuse = diffuseColor * prop.ambientOcclusion;
     outSpecular = specColor * prop.ambientOcclusion;
+}
+
+// ---------------- 面光源(LTC,矩形,Linearly Transformed Cosines) ----------------
+// Eric Heitz et al., "Real-Time Polygonal-Light Shading with Linearly Transformed Cosines"
+// LTC1/LTC2 是 64x64 查找表(由 C++ 端 LightingPass 用真实拟合系数一次性上传,见 ltc_matrix.hpp),
+// 按 (roughness, NdotV) 采样;采出来的 4 个数构成逆变换矩阵 M^-1,把矩形变换到"余弦分布空间"后
+// 做解析的边积分,不需要额外发光线采样。
+
+// 单条边对积分的贡献(标准公式,见论文 Algorithm 1 / 公共实现惯用写法)
+float LTC_IntegrateEdge(vec3 v1, vec3 v2)
+{
+	float x = dot(v1, v2);
+	float y = abs(x);
+
+	float a = 0.8543985 + (0.4965155 + 0.0145206 * y) * y;
+	float b = 3.4175940 + (4.1616724 + y) * y;
+	float v = a / b;
+
+	float theta_sintheta = (x > 0.0) ? v : 0.5 * inversesqrt(max(1.0 - x * x, 1e-7)) - v;
+
+	return cross(v1, v2).z * theta_sintheta;
+}
+
+// points: 矩形 4 角(已变换到 Minv 空间、规范化到单位球面),顺序与世界空间一致(right/up 展开的四角)
+// 这里的 behind 只是 LTC 积分本身需要的"多边形在球面上是否翻到另一侧"保护,不承担双面光的业务判断
+// (双面判断已经在 CalcAreaLight 里用世界空间法线提前做掉,更可靠,不受 Minv/GGX 拉伸影响)
+float LTC_PolygonIrradiance(vec3 points[4])
+{
+	vec3 dir = points[0] + points[1] + points[2] + points[3];
+	bool behind = (dot(dir, vec3(0.0, 0.0, 1.0)) < 0.0);
+
+	points[0] = normalize(points[0]);
+	points[1] = normalize(points[1]);
+	points[2] = normalize(points[2]);
+	points[3] = normalize(points[3]);
+
+	float sum = 0.0;
+	sum += LTC_IntegrateEdge(points[0], points[1]);
+	sum += LTC_IntegrateEdge(points[1], points[2]);
+	sum += LTC_IntegrateEdge(points[2], points[3]);
+	sum += LTC_IntegrateEdge(points[3], points[0]);
+
+	sum = abs(sum);
+	return sum;
+}
+
+// 单色(漫反射或镜面各自调一次):minv 是 LTC1 构出的逆变换矩阵;corners 是矩形 4 角的世界坐标,fragPos 是着色点
+float LTC_Evaluate(mat3 minv, vec3 fragPos, vec3 corners[4])
+{
+	vec3 points[4];
+	points[0] = minv * (corners[0] - fragPos);
+	points[1] = minv * (corners[1] - fragPos);
+	points[2] = minv * (corners[2] - fragPos);
+	points[3] = minv * (corners[3] - fragPos);
+	return LTC_PolygonIrradiance(points);
+}
+
+vec3 CalcAreaLight(AreaLight light, vec3 normal, vec3 fragPos, vec3 viewDir, PBRProperties prop)
+{
+	// 世界空间先做一次可靠的正反面判断,不依赖后面 Minv 变换后的局部空间(GGX 拉伸会扭曲那个判断的几何意义)。
+	// 矩形法线 = right × up(和 corners[] 的绕向一致);着色点在法线背面且不是双面时,直接 0,不必再算 LTC。
+	vec3 areaNormal = normalize(cross(light.right, light.up));
+	bool shadingBehind = dot(areaNormal, fragPos - light.position) < 0.0;
+	if (shadingBehind && light.twoSided == 0u)
+		return vec3(0.0);
+
+	vec3 N = normalize(normal);
+	vec3 V = normalize(-viewDir);	// 从着色点指向摄像机
+	float NdotV = max(dot(N, V), 1e-4);
+
+	// 查找表 UV:x 按 roughness,y 按 acos(NdotV)/(PI/2) 的近似(论文用的是 theta 映射,常见实现用这个较省的版本)
+	vec2 uv = vec2(prop.roughness, sqrt(1.0 - NdotV));
+	uv = uv * 0.96875 + 0.015625;	// 避免采样到查找表边缘(64 的 1/64 半格修正,业界通用写法)
+
+	vec4 t1 = texture(LTC1, uv);
+	vec4 t2 = texture(LTC2, uv);
+
+	// LTC1 的四个数构成逆变换矩阵(按列优先摆放,和论文/公共实现一致的摆法)
+	mat3 Minv = mat3(
+		vec3(t1.x, 0.0, t1.y),
+		vec3(0.0,  1.0, 0.0),
+		vec3(t1.z, 0.0, t1.w)
+	);
+
+	// 矩形 4 角(世界空间),顺序和编辑器 gizmo 的 corners[] 一致:++  -+  --  +-
+	vec3 right = light.right * (light.width * 0.5);
+	vec3 up = light.up * (light.height * 0.5);
+	vec3 corners[4];
+	corners[0] = light.position + right + up;
+	corners[1] = light.position - right + up;
+	corners[2] = light.position - right - up;
+	corners[3] = light.position + right - up;
+
+	// 构造以 N 为 Z 轴的局部坐标系(供 Minv 在"法线朝上"的空间里工作,和查找表拟合时的约定一致)
+	vec3 T1 = normalize(V - N * dot(V, N));
+	vec3 T2 = cross(N, T1);
+	mat3 toLocal = transpose(mat3(T1, T2, N));	// world -> local(行向量即三个轴)
+	Minv = Minv * toLocal;
+
+	// 漫反射项:Minv 换成单位矩阵(局部坐标系下,单位矩阵对应纯余弦分布,即 Lambert 漫反射的 LTC)
+	float diffuseForm = LTC_Evaluate(toLocal, fragPos, corners);
+	float specularForm = LTC_Evaluate(Minv, fragPos, corners);
+
+	// LTC2: x = 无遮挡镜面范数近似, y = 菲涅尔项(Schlick 近似里的 bias/scale 形式), z 未用, w = 球形视锥裁剪(未接,先不用)
+	vec3 F0 = mix(vec3(0.02), prop.albedo, prop.metallic);
+	vec3 specCol = F0 * t2.x + (vec3(1.0) - F0) * t2.y;
+
+	vec3 kdAlbedo = prop.albedo * (1.0 - prop.metallic);
+	// 1/(2*PI) 是余弦分布的归一化常数(球面积分结果已经是"立体角加权的辐照度",漫反射额外乘 albedo/PI 的那个 PI 已经在 diffuseForm 的推导里抵消,这里按 LTC 公共实现的归一化写法保留 1/(2*PI))
+	vec3 diffuseResult = kdAlbedo * diffuseForm * (1.0 / (2.0 * PI));
+	vec3 specResult = specCol * specularForm * (1.0 / (2.0 * PI));
+
+	vec3 result = (diffuseResult + specResult) * light.color * light.cdIntensity;
+
+	return max(result, vec3(0.0)) * prop.ambientOcclusion;
 }
 
 vec3 CalculateIBLLighting(vec3 viewDir, vec3 normal, PBRProperties prop, samplerCube IBLDiffuse, samplerCube IBLPrefilter, sampler2D IBLBrdfLUT)

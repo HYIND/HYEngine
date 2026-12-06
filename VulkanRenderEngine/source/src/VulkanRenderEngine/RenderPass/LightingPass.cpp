@@ -107,7 +107,10 @@ void LightingPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph
 		state.lights.ssbo_dirLightCascade,
 		state.lights.ssbo_pointLightMeta,
 		state.lights.ssbo_spotLightMeta,
-		state.lights.ssbo_dirLightCascadeDistances
+		state.lights.ssbo_dirLightCascadeDistances,
+		state.lights.ssbo_areaLightMeta,
+		RenderHelper::GetLTCMat(),
+		RenderHelper::GetLTCAmp()
 	);
 
 	_shader.Bind(cmd, binding);

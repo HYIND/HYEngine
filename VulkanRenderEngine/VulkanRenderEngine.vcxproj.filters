@@ -437,6 +437,9 @@
     <ClInclude Include="source\include\VulkanRenderEngine\VKRenderer3D.h">
       <Filter>头文件\VulkanRenderEngine</Filter>
     </ClInclude>
+    <ClInclude Include="source\include\VulkanRenderEngine\General\ltc_matrix.hpp">
+      <Filter>头文件\VulkanRenderEngine\General</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">

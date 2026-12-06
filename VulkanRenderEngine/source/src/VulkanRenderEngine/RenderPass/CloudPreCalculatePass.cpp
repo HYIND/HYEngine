@@ -168,7 +168,10 @@ void CloudPreCalculatePass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Re
 			state.lights.ssbo_dirLightCascade,
 			state.lights.ssbo_pointLightMeta,
 			state.lights.ssbo_spotLightMeta,
-			state.lights.ssbo_dirLightCascadeDistances);
+			state.lights.ssbo_dirLightCascadeDistances,
+			state.lights.ssbo_areaLightMeta,
+			RenderHelper::GetLTCMat(),
+			RenderHelper::GetLTCAmp());
 		binding.SetUniformBlock(runtimeUBO, 2);
 		binding.SetUniformTexture(transmittanceLut ? transmittanceLut : _dummyTransmittanceLut, vk::ImageAspectFlagBits::eColor, 6);
 		binding.SetUniformBlock(cloudParamsUBO, 9);

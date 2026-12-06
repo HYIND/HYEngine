@@ -12,6 +12,8 @@ namespace Render
 		auto& dirLightInfos = state.lights.dirLightInfos;
 		auto& pointLightInfos = state.lights.pointLightInfos;;
 		auto& spotLightInfos = state.lights.spotLightInfos;
+		auto& areaLightInfos = state.lights.areaLightInfos;
+
 
 		for (auto& context : contexts)
 		{
@@ -70,6 +72,18 @@ namespace Render
 					info->light = ptr->light;
 					info->renderCube = ptr->renderCube;
 					spotLightInfos.push_back(std::move(info));
+				}
+				break;
+			}
+			case RenderContextType::AreaLight:
+			{
+				auto ptr = std::static_pointer_cast<AreaLightRenderData>(context->data);
+				if (ptr && ptr->light)
+				{
+					auto info = std::make_shared<AreaLightInfo>();
+					info->light = ptr->light;
+					info->renderCube = ptr->renderCube;
+					areaLightInfos.push_back(std::move(info));
 				}
 				break;
 			}

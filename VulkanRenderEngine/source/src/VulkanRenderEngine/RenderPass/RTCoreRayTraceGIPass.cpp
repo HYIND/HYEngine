@@ -217,7 +217,10 @@ bool RTCoreRayTraceGIPass::DrawRayTraceGI(const std::shared_ptr<VKWrapper::VKCom
 		state.lights.ssbo_dirLightCascade,
 		state.lights.ssbo_pointLightMeta,
 		state.lights.ssbo_spotLightMeta,
-		state.lights.ssbo_dirLightCascadeDistances
+		state.lights.ssbo_dirLightCascadeDistances,
+		state.lights.ssbo_areaLightMeta,
+		RenderHelper::GetLTCMat(),
+		RenderHelper::GetLTCAmp()
 	);
 
 	binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);

@@ -272,6 +272,7 @@ bool ImguiLayout::SaveCurrentScene(ProjectManager* projectManager)
 bool WantToAddDirLight = false;
 bool WantToAddPointLight = false;
 bool WantToAddSpotLight = false;
+bool WantToAddAreaLight = false;
 bool WantToAddCube = false;
 bool WantToAddSphere = false;
 bool WantToAddEmptyEntity = false;
@@ -615,6 +616,10 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 				if (ImGui::MenuItem("聚光"))
 				{
 					WantToAddSpotLight = true;
+				}
+				if (ImGui::MenuItem("面光源"))
+				{
+					WantToAddAreaLight = true;
 				}
 				ImGui::EndMenu();
 			}

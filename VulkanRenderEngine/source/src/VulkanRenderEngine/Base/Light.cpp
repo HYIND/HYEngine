@@ -406,3 +406,69 @@ SpotLight::SpotLight(const glm::vec3& position, const glm::vec3& direction, floa
 	:SpotLight(position, direction, cutOffAngle, outercutOffAngle, Tool::ColorTemperatureToRGB(colorTemperature), cdIntensity)
 {
 }
+
+AreaLight::AreaLight(const glm::vec3& position, const glm::quat& rotation, float width, float height, const glm::vec3& color, float cdIntensity, bool twoSided)
+	: Light(color), _position(position), _cdIntensity(cdIntensity), _rotation(glm::normalize(rotation)), _width(std::max(width, 0.01f)), _height(std::max(height, 0.01f)), _twoSided(twoSided)
+{
+}
+
+AreaLight::~AreaLight()
+{
+}
+
+void AreaLight::SetPosition(const glm::vec3& pos) {
+	_position = pos;
+}
+
+void AreaLight::SetIntensity(float cd) {
+	_cdIntensity = cd;
+}
+
+void AreaLight::SetRotation(const glm::quat& rotation) {
+	_rotation = glm::normalize(rotation);
+}
+
+void AreaLight::SetSize(float width, float height) {
+	_width = std::max(width, 0.01f);
+	_height = std::max(height, 0.01f);
+}
+
+void AreaLight::SetTwoSided(bool value) {
+	_twoSided = value;
+}
+
+glm::vec3 AreaLight::GetPosition() const {
+	return _position;
+}
+
+float AreaLight::GetIntensity() const {
+	return _cdIntensity;
+}
+
+glm::quat AreaLight::GetRotation() const {
+	return _rotation;
+}
+
+glm::vec3 AreaLight::GetDirection() const {
+	return glm::mat3_cast(_rotation) * glm::vec3(0.0f, 0.0f, 1.0f);
+}
+
+glm::vec3 AreaLight::GetRight() const {
+	return glm::mat3_cast(_rotation) * glm::vec3(1.0f, 0.0f, 0.0f);
+}
+
+glm::vec3 AreaLight::GetUp() const {
+	return glm::mat3_cast(_rotation) * glm::vec3(0.0f, 1.0f, 0.0f);
+}
+
+float AreaLight::GetWidth() const {
+	return _width;
+}
+
+float AreaLight::GetHeight() const {
+	return _height;
+}
+
+bool AreaLight::GetTwoSided() const {
+	return _twoSided;
+}

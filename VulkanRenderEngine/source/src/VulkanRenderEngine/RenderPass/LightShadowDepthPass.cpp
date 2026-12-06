@@ -72,6 +72,21 @@ struct SpotLightMetaInfo {
 static_assert(sizeof(SpotLightMetaInfo) == 160);
 static_assert(offsetof(SpotLightMetaInfo, shadowNormalBias) == 92);
 
+// 面光源(LTC):还没接阴影,先不放 lightSpaceMatrix / atlas 相关字段,阴影接入时再补
+struct AreaLightMetaInfo {
+	alignas(16) glm::vec3 position;
+	alignas(16) glm::vec3 color;
+	alignas(16) glm::vec3 right;	// 单位向量,矩形宽度方向(已含 Transform 旋转)
+	alignas(16) glm::vec3 up;		// 单位向量,矩形高度方向
+
+	float cdIntensity;
+	float width;
+	float height;
+	uint32_t twoSided = 0;
+
+	float shadowNormalBias = 1.0f;	// 阴影接入前占位不用,先按其它灯的字段顺序留着,方便后续直接插入 castShadow/atlas 字段不改布局
+};
+
 struct alignas(16) PointLightMetaInfo {
 	alignas(16) glm::vec3 position;
 	alignas(16) glm::vec3 color;
@@ -315,6 +330,38 @@ static void SetupSpotLightData(
 	meta_ssbo->WriteDataAsync(cmd, spotLightMetaInfos.data(), spotLightMetaInfos.size() * sizeof(SpotLightMetaInfo), 16);
 }
 
+// 面光源(LTC):不筛 castShadow,不占 atlas 空间——阴影还没接入,所有面光源都打包进去
+static void SetupAreaLightData(
+	std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
+	std::shared_ptr<StorageBlock>& meta_ssbo,
+	const std::vector<std::shared_ptr<AreaLightInfo>>& areaLights)
+{
+	std::vector<AreaLightMetaInfo> areaLightMetaInfos;
+	for (auto& info : areaLights)
+	{
+		if (!info || !info->light)
+			continue;
+
+		auto light = info->light;
+		AreaLightMetaInfo metainfo;
+		metainfo.position = light->GetPosition();
+		metainfo.color = light->GetColor();
+		metainfo.right = light->GetRight();
+		metainfo.up = light->GetUp();
+		metainfo.cdIntensity = light->GetIntensity();
+		metainfo.width = light->GetWidth();
+		metainfo.height = light->GetHeight();
+		metainfo.twoSided = uint32_t(light->GetTwoSided());
+
+		areaLightMetaInfos.push_back(std::move(metainfo));
+	}
+
+	meta_ssbo->SetSizeAsync(cmd, 16 + areaLightMetaInfos.size() * sizeof(AreaLightMetaInfo));
+	writePaddingCount(cmd, areaLightMetaInfos.size(), meta_ssbo);
+	meta_ssbo->Barrier(cmd, BufferUsage::TransferWrite);
+	meta_ssbo->WriteDataAsync(cmd, areaLightMetaInfos.data(), areaLightMetaInfos.size() * sizeof(AreaLightMetaInfo), 16);
+}
+
 struct CascadeSplit
 {
 	float nearPlane;
@@ -487,6 +534,7 @@ void LightShadowDepthPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, 
 	state.lights.ssbo_dirLightCascadeDistances = selfctx.ssbo_dirLightCascadeDistances;
 	state.lights.ssbo_pointLightMeta = selfctx.ssbo_pointLightMeta;
 	state.lights.ssbo_spotLightMeta = selfctx.ssbo_spotLightMeta;
+	state.lights.ssbo_areaLightMeta = selfctx.ssbo_areaLightMeta;
 
 	auto& datas = *registry.GetShared<std::vector<PreRecordData>>("PreRecordData");
 	PreRecordDirAndSpotLight(datas, selfctx, state);
@@ -663,6 +711,7 @@ void LightShadowDepthPass::SetupLightingData(SelfContext& ctx, std::shared_ptr<V
 	SetupDirLightData(cmd, ctx.ssbo_dirLightMeta, ctx.ssbo_dirLightCascade, ctx.ssbo_dirLightCascadeDistances, state.lights.dirLightInfos, ctx.atlas, state.camera.farPlane, shadowDebugEntity);
 	SetupPointLightData(cmd, ctx.ssbo_pointLightMeta, state.lights.pointLightInfos, ctx.atlas);
 	SetupSpotLightData(cmd, ctx.ssbo_spotLightMeta, state.lights.spotLightInfos, ctx.atlas);
+	SetupAreaLightData(cmd, ctx.ssbo_areaLightMeta, state.lights.areaLightInfos);
 }
 
 void LightShadowDepthPass::PreRecordDirAndSpotLight(std::vector<PreRecordData>& datas, SelfContext& ctx, RenderState& state)

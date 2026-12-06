@@ -81,6 +81,22 @@ struct SpotLight {
 	mat4 lightSpaceMatrix;
 };
 
+// 面光源(LTC):还没接阴影,先只放光照计算需要的字段;position/right/up 都是世界空间。
+// 字段顺序要和 C++ 端 AreaLightMetaInfo(LightShadowDepthPass.cpp)完全一致,std430 下 vec3 按 16 字节对齐
+struct AreaLight {
+	vec3 position;
+	vec3 color;
+	vec3 right;		// 单位向量,矩形宽度方向
+	vec3 up;		// 单位向量,矩形高度方向
+
+	float cdIntensity;
+	float width;
+	float height;
+	uint twoSided;
+
+	float shadowNormalBias;	// 阴影接入前占位不用
+};
+
 layout(set = 3, binding = 0) buffer DirLightMetaData
 {
     uint dirLightCount;
@@ -109,3 +125,13 @@ layout(set = 3, binding = 4) buffer DirLightCascadeDistanceData
 {
 	float values[];
 } cascadeDistances;
+
+layout(set = 3, binding = 5) buffer AreaLightMetaData
+{
+    uint areaLightCount;
+    AreaLight info[];
+} areaLightMetaData;
+
+// 面光源 LTC 查找表(64x64,真实拟合系数,见 C++ 端 ltc_matrix.hpp):所有引用本头文件的 shader 共享同一份声明
+layout(set = 3, binding = 6) uniform sampler2D LTC1;	// 逆变换矩阵 M^-1
+layout(set = 3, binding = 7) uniform sampler2D LTC2;	// GGX 范数/菲涅尔/球形视锥裁剪

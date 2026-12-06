@@ -488,7 +488,10 @@ PipelineConfig& PipelineConfig::AddLightDataBinding()
 		.AddStorageBuffer(GeneralBindingPoint::Light_DirLightCascadeData.binding, GeneralBindingPoint::Light_DirLightCascadeData.set)
 		.AddStorageBuffer(GeneralBindingPoint::Light_PointLightMetaData.binding, GeneralBindingPoint::Light_PointLightMetaData.set)
 		.AddStorageBuffer(GeneralBindingPoint::Light_SpotLightMetaData.binding, GeneralBindingPoint::Light_SpotLightMetaData.set)
-		.AddStorageBuffer(GeneralBindingPoint::Light_DirLightCascadeDistanceData.binding, GeneralBindingPoint::Light_DirLightCascadeDistanceData.set);
+		.AddStorageBuffer(GeneralBindingPoint::Light_DirLightCascadeDistanceData.binding, GeneralBindingPoint::Light_DirLightCascadeDistanceData.set)
+		.AddStorageBuffer(GeneralBindingPoint::Light_AreaLightMetaData.binding, GeneralBindingPoint::Light_AreaLightMetaData.set)
+		.AddUnifromTexture(GeneralBindingPoint::Light_LTC1.binding, GeneralBindingPoint::Light_LTC1.set)
+		.AddUnifromTexture(GeneralBindingPoint::Light_LTC2.binding, GeneralBindingPoint::Light_LTC2.set);
 	return *this;
 }
 
@@ -1180,7 +1183,10 @@ void BindingRecord::SetLightStorageData(
 	const std::shared_ptr<StorageBlock>& _ssbo_dirLightCascade,
 	const std::shared_ptr<StorageBlock>& _ssbo_pointLightMeta,
 	const std::shared_ptr<StorageBlock>& _ssbo_spotLightMeta,
-	const std::shared_ptr<StorageBlock>& _ssbo_dirLightCascadeDistances
+	const std::shared_ptr<StorageBlock>& _ssbo_dirLightCascadeDistances,
+	const std::shared_ptr<StorageBlock>& _ssbo_areaLightMeta,
+	const std::shared_ptr<Texture2D>& _ltc1,
+	const std::shared_ptr<Texture2D>& _ltc2
 )
 {
 	if (_ssbo_dirLightMeta) SetStorageBlock(_ssbo_dirLightMeta, GeneralBindingPoint::Light_DirLightMetaData);
@@ -1188,6 +1194,9 @@ void BindingRecord::SetLightStorageData(
 	if (_ssbo_pointLightMeta) SetStorageBlock(_ssbo_pointLightMeta, GeneralBindingPoint::Light_PointLightMetaData);
 	if (_ssbo_spotLightMeta) SetStorageBlock(_ssbo_spotLightMeta, GeneralBindingPoint::Light_SpotLightMetaData);
 	if (_ssbo_dirLightCascadeDistances) SetStorageBlock(_ssbo_dirLightCascadeDistances, GeneralBindingPoint::Light_DirLightCascadeDistanceData);
+	if (_ssbo_areaLightMeta) SetStorageBlock(_ssbo_areaLightMeta, GeneralBindingPoint::Light_AreaLightMetaData);
+	if (_ltc1) SetUniformTexture(_ltc1, vk::ImageAspectFlagBits::eColor, GeneralBindingPoint::Light_LTC1);
+	if (_ltc2) SetUniformTexture(_ltc2, vk::ImageAspectFlagBits::eColor, GeneralBindingPoint::Light_LTC2);
 }
 
 // ======================== 描述符批量写入 ========================

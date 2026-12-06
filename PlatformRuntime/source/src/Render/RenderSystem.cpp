@@ -876,6 +876,27 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 			}
 			break;
 		}
+		case LightType::Area:
+		{
+			if (auto data = renderLight.GetData<AreaLightData>())
+			{
+				auto position = transform.position;
+				// 和编辑器 gizmo 的实时预览(EffectiveAreaLightSize)保持一致:缩放手柄拖拽过程中,scale 还没被清零归一,渲染要跟手响应
+				const glm::vec3 scaleAbs = glm::abs(transform.scale);
+
+				auto renderdata = std::make_shared<VKRenderContext::AreaLightRenderData>();
+				renderdata->light = std::make_shared<AreaLight>(position, transform.rotation, data->width * scaleAbs.x, data->height * scaleAbs.y, data->color, data->cdIntensity, data->twoSided);
+				setLightBaseParams(renderdata->light.get(), data);
+				renderdata->renderCube = renderLight.renderCube;
+
+				auto context = std::make_shared<VKRenderContext::RenderContext>();
+				context->type = VKRenderContext::RenderContextType::AreaLight;
+				context->data = renderdata;
+
+				temp.emplace_back(std::move(context));
+			}
+			break;
+		}
 		default:
 			break;
 		}

@@ -343,6 +343,65 @@ namespace rfl {
 		}
 	};
 
+	template <>
+	struct Reflector<AreaLightData> {
+
+		struct Data {
+			glm::vec3 color = glm::vec3(1.0f);
+
+			bool volumeLightEnable = true;
+			bool volumeLightEffectByAtmospher = false;
+			float volumetricScatteringIntensity = 1.0f;
+
+			bool castShadow = true;
+			uint32_t shadowMapSize = __LightDataDefault::__default_shadow_side;
+			float shadowNormalBias = __LightDataDefault::__default_shadowNormalBias;	// 法线偏移(texel)
+			float shadowSlopeBias = __LightDataDefault::__default_shadowSlopeBias;		// 斜率深度偏移
+
+			float cdIntensity = 300.f;
+
+			float width = 1.0f;
+			float height = 1.0f;
+			bool twoSided = false;
+		};
+
+		using SrcType = AreaLightData;
+		using ReflType = Data;
+
+		static ReflType from(const SrcType& src) noexcept {
+			return Data{
+				.color = src.color,
+				.volumeLightEnable = src.volumeLightEnable,
+				.volumeLightEffectByAtmospher = src.volumeLightEffectByAtmospher,
+				.volumetricScatteringIntensity = src.volumetricScatteringIntensity,
+				.castShadow = src.castShadow,
+				.shadowMapSize = src.shadowMapSize,
+				.shadowNormalBias = src.shadowNormalBias,
+				.shadowSlopeBias = src.shadowSlopeBias,
+				.cdIntensity = src.cdIntensity,
+				.width = src.width,
+				.height = src.height,
+				.twoSided = src.twoSided
+			};
+		}
+
+		static void modify(SrcType& src, const ReflType& ref) noexcept {
+			src.color = ref.color;
+			src.volumeLightEnable = ref.volumeLightEnable;
+			src.volumeLightEffectByAtmospher = ref.volumeLightEffectByAtmospher;
+			src.volumetricScatteringIntensity = ref.volumetricScatteringIntensity;
+			src.castShadow = ref.castShadow;
+			src.shadowMapSize = ref.shadowMapSize;
+			src.shadowNormalBias = std::clamp(ref.shadowNormalBias, 0.0f, 8.0f);
+			src.shadowSlopeBias = std::clamp(ref.shadowSlopeBias, 0.0f, 16.0f);
+			src.cdIntensity = ref.cdIntensity;
+			// 面光源尺寸不能为 0/负数,否则矩形退化、LTC 积分除零
+			src.width = std::max(ref.width, 0.01f);
+			src.height = std::max(ref.height, 0.01f);
+			src.twoSided = ref.twoSided;
+		}
+	};
+
     template <>
     struct Reflector<CameraFollow> {
 

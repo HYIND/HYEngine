@@ -5,6 +5,7 @@
 extern bool WantToAddDirLight;
 extern bool WantToAddPointLight;
 extern bool WantToAddSpotLight;
+extern bool WantToAddAreaLight;
 extern bool WantToAddCube;
 extern bool WantToAddSphere;
 extern bool WantToAddEmptyEntity;
