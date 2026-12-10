@@ -1,7 +1,6 @@
 ﻿#pragma once
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
-#include "VulkanRenderEngine\VKCore\VulkanOutput.h"
 #include "VulkanRenderEngine\VKWrapper\VKCommandBuffer.h"
 
 #include <atomic>

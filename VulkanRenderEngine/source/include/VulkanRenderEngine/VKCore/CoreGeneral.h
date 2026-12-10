@@ -1,6 +1,5 @@
 #pragma once
 
-#include "VulkanOutput.h"
 #include "VulkanInstance.h"
 #include "VulkanDevice.h"
 #include "VulkanSurface.h"

@@ -67,7 +67,7 @@ vk::Result VKBinarySemaphore::Create(VKCore::VulkanDevice* device) {
 	vk::SemaphoreCreateInfo createInfo;
 	auto [result, handle] = device->GetHandle().createSemaphore(createInfo);
 	if (result != vk::Result::eSuccess)
-		outStream << std::format("[ VKBinarySemaphore ] ERROR\nFailed to create a VKBinarySemaphore!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ VKBinarySemaphore ] ERROR\nFailed to create a VKBinarySemaphore!\nError code: {}\n", to_string(result));
 	else
 		_device = device;
 	_handle = handle;
@@ -115,7 +115,7 @@ vk::Result VKTimelineSemaphore::Create(VKCore::VulkanDevice* device, const uint6
 
 	auto [result, handle] = device->GetHandle().createSemaphore(createInfo);
 	if (result != vk::Result::eSuccess)
-		outStream << std::format("[ VKTimelineSemaphore ] ERROR\nFailed to create a VKTimelineSemaphore!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ VKTimelineSemaphore ] ERROR\nFailed to create a VKTimelineSemaphore!\nError code: {}\n", to_string(result));
 	else
 		_device = device;
 	_handle = handle;

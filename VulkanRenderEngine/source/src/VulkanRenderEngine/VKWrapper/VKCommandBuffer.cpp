@@ -79,7 +79,7 @@ vk::Result VKCommandBuffer::Begin(vk::CommandBufferUsageFlags usageFlags, vk::Co
 
 	if (auto result = _handle.begin(beginInfo); result != vk::Result::eSuccess)
 	{
-		outStream << std::format("[ commandBuffer ] ERROR\nFailed to begin a command buffer!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ commandBuffer ] ERROR\nFailed to begin a command buffer!\nError code: {}\n", to_string(result));
 		return result;
 	}
 	_isRecording = true;
@@ -94,7 +94,7 @@ vk::Result VKCommandBuffer::Begin(vk::CommandBufferUsageFlags usageFlags) const
 
 	if (auto result = _handle.begin(beginInfo); result != vk::Result::eSuccess)
 	{
-		outStream << std::format("[ commandBuffer ] ERROR\nFailed to begin a command buffer!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ commandBuffer ] ERROR\nFailed to begin a command buffer!\nError code: {}\n", to_string(result));
 		return result;
 	}
 	_isRecording = true;
@@ -107,7 +107,7 @@ vk::Result VKCommandBuffer::End() const
 	_isRecording = false;
 	if (auto result = _handle.end(); result != vk::Result::eSuccess)
 	{
-		outStream << std::format("[ commandBuffer ] ERROR\nFailed to end a command buffer!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ commandBuffer ] ERROR\nFailed to end a command buffer!\nError code: {}\n", to_string(result));
 		return result;
 	}
 	return vk::Result::eSuccess;
@@ -119,7 +119,7 @@ vk::Result VKCommandBuffer::Reset() const
 	_hasCommands = false;
 	if (auto result = _handle.reset(); result != vk::Result::eSuccess)
 	{
-		outStream << std::format("[ commandBuffer ] ERROR\nFailed to reset a command buffer!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ commandBuffer ] ERROR\nFailed to reset a command buffer!\nError code: {}\n", to_string(result));
 		return result;
 	}
 	return vk::Result::eSuccess;

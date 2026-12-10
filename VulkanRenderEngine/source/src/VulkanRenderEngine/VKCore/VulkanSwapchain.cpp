@@ -226,7 +226,7 @@ vk::Result VKCore::VulkanSwapchain::SwapImage(const VKWrapper::VKSemaphore& sema
 				return result;
 			break; //注意重建交换链后仍需要获取图像，通过break递归，再次执行while的条件判定语句
 		default:
-			outStream << std::format("[ graphicsBase ] ERROR\nFailed to acquire the next image!\nError code: {}\n", to_string(result));
+			std::cerr << std::format("[ graphicsBase ] ERROR\nFailed to acquire the next image!\nError code: {}\n", to_string(result));
 			return result;
 		}
 	}
@@ -249,7 +249,7 @@ vk::Result VulkanSwapchain::PresentImage(vk::PresentInfoKHR& presentInfo)
 	case vk::Result::eErrorOutOfDateKHR:
 		return RecreateSwapchain();
 	default:
-		outStream << std::format("[ VulkanSwapchain ] ERROR\nFailed to queue the image for presentation!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ VulkanSwapchain ] ERROR\nFailed to queue the image for presentation!\nError code: {}\n", to_string(result));
 		return result;
 	}
 }

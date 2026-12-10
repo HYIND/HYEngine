@@ -246,7 +246,6 @@
     <ClInclude Include="source\include\VulkanRenderEngine\VKCore\CoreGeneral.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\VKCore\VulkanDevice.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\VKCore\VulkanInstance.h" />
-    <ClInclude Include="source\include\VulkanRenderEngine\VKCore\VulkanOutput.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\VKCore\VulkanSurface.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\VKCore\VulkanSwapchain.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\VKRenderer2D.h" />

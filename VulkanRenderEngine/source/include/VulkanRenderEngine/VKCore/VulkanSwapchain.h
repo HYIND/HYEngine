@@ -1,7 +1,6 @@
 ﻿#pragma once
 
 #include "VulkanSurface.h"
-#include "VulkanOutput.h"
 #include "VulkanDevice.h"
 #include "VulkanRenderEngine/VKWrapper/VKSemaphore.h"
 #include "VulkanRenderEngine/VKWrapper/VKFence.h"

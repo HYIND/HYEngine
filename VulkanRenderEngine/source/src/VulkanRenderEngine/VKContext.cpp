@@ -98,7 +98,7 @@ static vk::Result SubmitCommandBuffer(
 	LockGuard guard(queuemutex);
 	auto result = queue.submit(submitInfo, fenceHandle);
 	if (result != vk::Result::eSuccess)
-		outStream << std::format("[ SubmitCommandBuffer ] ERROR\nFailed to submit the command buffer!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ SubmitCommandBuffer ] ERROR\nFailed to submit the command buffer!\nError code: {}\n", to_string(result));
 	return result;
 }
 
@@ -649,7 +649,7 @@ void VKContext::ProcessPendingCommand()
 		vk::Result result = SubmitCommandBuffer(device->GetGraphicsQueue(), device->GetGraphicsQueueMutex(), submitData.buffers,
 			submitData.syncSeamphore.waitSemaphores, submitData.syncSeamphore.signalSemaphores, submitData.signalFence);
 		if (result != vk::Result::eSuccess)
-			outStream << std::format("[ ProcessPendingCommand ] ERROR\nFailed to submit the command buffer!\nError code: {}\n", to_string(result));
+			std::cerr << std::format("[ ProcessPendingCommand ] ERROR\nFailed to submit the command buffer!\nError code: {}\n", to_string(result));
 	}
 }
 

@@ -40,7 +40,7 @@ vk::Result VKCommandPool::Create(VKCore::VulkanDevice* device, QueueFamilyType t
 	auto [result, handle] = device->GetHandle().createCommandPool(createInfo);
 	if (result != vk::Result::eSuccess)
 	{
-		outStream << std::format("[ VKCommandPool ] ERROR\nFailed to create a command pool!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ VKCommandPool ] ERROR\nFailed to create a command pool!\nError code: {}\n", to_string(result));
 	}
 	else
 	{
@@ -95,7 +95,7 @@ vk::Result VKCommandPool::AllocateBuffers(std::shared_ptr<VKCommandBuffer>& buff
 	auto [res, hs] = _device->GetHandle().allocateCommandBuffers(allocateInfo);
 	if (res != vk::Result::eSuccess)
 	{
-		outStream << std::format("[ VKCommandPool ] ERROR\nFailed to allocate command buffers!\nError code: {}\n", to_string(res));
+		std::cerr << std::format("[ VKCommandPool ] ERROR\nFailed to allocate command buffers!\nError code: {}\n", to_string(res));
 		return res;
 	}
 

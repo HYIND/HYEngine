@@ -56,7 +56,7 @@ vk::Result VKFrameBuffer::Create(FrameBufferConfig& config)
 	auto [result, framebuffer] = config.device->GetHandle().createFramebuffer(createInfo);
 	if (result != vk::Result::eSuccess)
 	{
-		outStream << std::format("[ framebuffer ] ERROR\nFailed to create a framebuffer!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ framebuffer ] ERROR\nFailed to create a framebuffer!\nError code: {}\n", to_string(result));
 		return result;
 	}
 

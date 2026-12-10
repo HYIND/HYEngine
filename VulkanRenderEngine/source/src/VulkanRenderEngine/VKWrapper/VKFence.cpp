@@ -57,7 +57,7 @@ vk::Result VKFence::Create(VKCore::VulkanDevice* device, const vk::FenceCreateIn
 	auto [result, fence] = device->GetHandle().createFence(createInfo);
 	if (result != vk::Result::eSuccess)
 	{
-		outStream << std::format("[ fence ] ERROR\nFailed to create a fence!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ fence ] ERROR\nFailed to create a fence!\nError code: {}\n", to_string(result));
 		return result;
 	}
 
@@ -78,14 +78,14 @@ vk::Fence VKWrapper::VKFence::GetHandle() const { return _handle; }
 vk::Result VKFence::Wait() const {
 	auto result = _device->GetHandle().waitForFences(_handle, true, UINT64_MAX);
 	if (result != vk::Result::eSuccess)
-		outStream << std::format("[ fence ] ERROR\nFailed to wait for the fence!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ fence ] ERROR\nFailed to wait for the fence!\nError code: {}\n", to_string(result));
 	return result;
 }
 
 vk::Result VKFence::Reset() const {
 	auto result = _device->GetHandle().resetFences(_handle);
 	if (result != vk::Result::eSuccess)
-		outStream << std::format("[ fence ] ERROR\nFailed to reset the fence!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ fence ] ERROR\nFailed to reset the fence!\nError code: {}\n", to_string(result));
 	return result;
 }
 
@@ -101,6 +101,6 @@ vk::Result VKFence::WaitAndReset() const
 vk::Result VKFence::Status() const {
 	auto result = _device->GetHandle().getFenceStatus(_handle);
 	if (result != vk::Result::eSuccess && result != vk::Result::eNotReady)
-		outStream << std::format("[ fence ] ERROR\nFailed to get the status of the fence!\nError code: {}\n", to_string(result));
+		std::cerr << std::format("[ fence ] ERROR\nFailed to get the status of the fence!\nError code: {}\n", to_string(result));
 	return result;
 }

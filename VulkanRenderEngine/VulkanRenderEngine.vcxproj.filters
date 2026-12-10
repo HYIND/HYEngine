@@ -62,9 +62,6 @@
     <ClInclude Include="source\include\VulkanRenderEngine\VKCore\VulkanInstance.h">
       <Filter>头文件\VulkanRenderEngine\VKCore</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\VulkanRenderEngine\VKCore\VulkanOutput.h">
-      <Filter>头文件\VulkanRenderEngine\VKCore</Filter>
-    </ClInclude>
     <ClInclude Include="source\include\VulkanRenderEngine\VKCore\VulkanSurface.h">
       <Filter>头文件\VulkanRenderEngine\VKCore</Filter>
     </ClInclude>

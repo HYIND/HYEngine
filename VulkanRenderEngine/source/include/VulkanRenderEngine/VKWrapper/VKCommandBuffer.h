@@ -2,16 +2,9 @@
 
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
-#include "VulkanRenderEngine\VKCore\VulkanOutput.h"
 #include "VKCommandPool.h"
 #include "VKRenderPass.h"
 #include "VulkanRenderEngine/General/CmdSyncData.h"
-
-#define VK_CMD_WRAPPER(CMD_NAME) \
-    template <typename... Args> \
-    auto CMD_NAME(Args&&... args) -> decltype(auto) { \
-        return _handle.CMD_NAME(std::forward<Args>(args)...); \
-    }
 
 
 #ifdef MemoryBarrier
