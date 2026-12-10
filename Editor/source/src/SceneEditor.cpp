@@ -668,27 +668,6 @@ bool SceneEditor::ReloadGameplayModules(const std::string& sceneGuidToReopen, st
     return true;
 }
 
-RaycastHit SceneEditor::RayCast(const glm::vec3& origin, const glm::vec3& direction)
-{
-    if (_world->isRunning())
-    {
-        RaycastHit result;
-        auto query = [&]() {
-            if (auto* physicsSystem = _world->getSystem<PhysicsSystem>())
-                result = physicsSystem->raycast(origin, origin + direction * (2000.f));
-            };
-
-        _world->SubmitCommand(query).get();
-        return result;
-    }
-    else
-    {
-        if (auto* physicsSystem = _world->getSystem<PhysicsSystem>())
-            return physicsSystem->raycast(origin, origin + direction * (2000.f));
-        return RaycastHit();
-    }
-}
-
 void SceneEditor::SetInputActive(bool enable)
 {
     if (auto inputContext = m_runtime.GetInputContext())

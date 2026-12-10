@@ -271,7 +271,7 @@ namespace
 		area->height = std::max(effective.y, 0.01f);
 		transform->scale = glm::vec3(1.0f);
 	}
-	}
+}
 
 
 namespace
@@ -1747,7 +1747,7 @@ namespace
 	}
 
 	// 找 code.cmd：先查 PATH，再查两个常见安装位置。
-					}
+}
 
 static bool s_editComponentRemoveArmed = false;
 

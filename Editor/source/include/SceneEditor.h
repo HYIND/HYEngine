@@ -54,10 +54,6 @@ public:
 
 	World* GetWorld();
 
-	// 物理射线检测（只打得中真正的碰撞体）。编辑器的点选、拖放、「添加物体」落点都改走实体 ID 缓冲（EditorPickPass），
-	// 编辑器里目前没有调用
-	RaycastHit RayCast(const glm::vec3& origin, const glm::vec3& direction);
-
 	void SetInputActive(bool enable);
 
 	// 视口相机操作：相机数学在 ViewportCamera 里，这里只把当前场景和视口高度递过去。

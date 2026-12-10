@@ -27,7 +27,8 @@ namespace
 	constexpr float kFenceW = 96.0f;
 	constexpr float kFenceH = 24.0f;
 	constexpr float kColStep = kNodeW + 70.0f;
-	constexpr float kRowStep = kNodeH + 16.0f;
+	constexpr float kChainGap = 10.0f;		// 链内上下间距：压缩后靠纵向堆叠，可以比排序用的行距紧
+	constexpr float kSegGap = 26.0f;		// 同一列里前后两条链之间
 
 	ImVec2 V2Add(const ImVec2& a, const ImVec2& b) { return ImVec2(a.x + b.x, a.y + b.y); }
 	ImVec2 V2Sub(const ImVec2& a, const ImVec2& b) { return ImVec2(a.x - b.x, a.y - b.y); }
@@ -94,7 +95,8 @@ namespace
 		const RenderGraphProfileLayout* layout = nullptr;
 		std::vector<ImVec2> pos;						// 节点左上角（图空间）
 		std::vector<ImVec2> size;
-		std::vector<int> layer;
+		std::vector<int> layer;						// 拓扑层（最长前驱链），排序 / 关键路径用
+		std::vector<int> col;						// 压缩后的列号：只跟分叉 / 汇合点有关，决定 x
 		std::vector<std::pair<int, int>> edges;			// 传递约简后的边 (from, to)
 		ImVec2 boundsMin = ImVec2(0, 0);
 		ImVec2 boundsMax = ImVec2(0, 0);
@@ -380,17 +382,107 @@ namespace
 			}
 		}
 
-		g.pos.resize(n);
-		g.size.resize(n);
+		// ── 链压缩 ──
+		// 链：i 只有唯一后继 s，且 s 只有唯一前驱 i（fence 一律断链）。
+		// 拓扑层号是按最长前驱链算的，而渲染管线的绝大多数层就只有一个 Pass 接着上一个，
+		// 这些层没有任何分支信息，一层一列只会把图拉成一条。这里把整条链收缩成一个超节点
+		// 参与分层，链内节点占同一列的一段连续行 —— 列数就只跟分叉 / 汇合点数量有关了。
+		std::vector<int> chainNext(n, -1);
+		for (int i = 0; i < n; ++i)
+		{
+			if (layout.nodes[i].fence || succs[i].size() != 1)
+				continue;
+			const int s = succs[i][0];
+			if (layout.nodes[s].fence || preds[s].size() != 1)
+				continue;
+			chainNext[i] = s;
+		}
+
+		std::vector<int> segOf(n, -1);
+		std::vector<std::vector<int>> segments;
+		for (int i : order)					// order 是拓扑序，段首一定比链中间的节点先被访问
+		{
+			if (segOf[i] >= 0)
+				continue;
+			std::vector<int> members;
+			for (int v = i; v >= 0; v = chainNext[v])
+			{
+				segOf[v] = int(segments.size());
+				members.push_back(v);
+			}
+			segments.emplace_back(std::move(members));
+		}
+		const int segCount = int(segments.size());
+
+		// 超节点分层：段与段之间的边决定列号（segments 已按拓扑序，单趟就够，多迭代只是防御）
+		std::vector<int> segLayer(size_t(segCount), 0);
+		for (int iter = 0; iter < 8; ++iter)
+		{
+			bool changed = false;
+			for (int s = 0; s < segCount; ++s)
+			{
+				int best = 0;
+				for (int v : segments[s])
+				{
+					for (int p : preds[v])
+					{
+						const int ps = segOf[p];
+						if (ps == s)
+							continue;			// 段内前驱，不算跨列
+						best = std::max(best, segLayer[ps] + 1);
+					}
+				}
+				if (best > segLayer[s])
+				{
+					segLayer[s] = best;
+					changed = true;
+				}
+			}
+			if (!changed)
+				break;
+		}
+
+		const int maxSegLayer = *std::max_element(segLayer.begin(), segLayer.end());
+		std::vector<std::vector<int>> segColumns(size_t(maxSegLayer) + 1);
+		for (int s = 0; s < segCount; ++s)
+			segColumns[segLayer[s]].push_back(s);
+		// 同列里谁在上：沿用上面重心排序给出的先后（rank 就是每层的纵向次序）
+		for (auto& column : segColumns)
+		{
+			std::stable_sort(column.begin(), column.end(), [&](int a, int b) {
+				return rank[segments[a][0]] < rank[segments[b][0]];
+				});
+		}
+
+		g.col.assign(size_t(n), 0);
+		std::vector<ImVec2> rawPos(size_t(n), ImVec2(0, 0));
+		for (int L = 0; L <= maxSegLayer; ++L)
+		{
+			float y = 0.0f;
+			for (int s : segColumns[L])
+			{
+				const auto& members = segments[s];
+				for (size_t k = 0; k < members.size(); ++k)
+				{
+					const int v = members[k];
+					g.col[v] = L;
+					rawPos[v] = ImVec2(float(L) * kColStep, y);
+					y += (layout.nodes[v].fence ? kFenceH : kNodeH) + ((k + 1 < members.size()) ? kChainGap : 0.0f);
+				}
+				y += kSegGap;
+			}
+		}
+
+		g.pos.resize(size_t(n));
+		g.size.resize(size_t(n));
 		g.boundsMin = ImVec2(FLT_MAX, FLT_MAX);
 		g.boundsMax = ImVec2(-FLT_MAX, -FLT_MAX);
 		for (int i = 0; i < n; ++i)
 		{
 			const bool fence = layout.nodes[i].fence;
 			const ImVec2 size = fence ? ImVec2(kFenceW, kFenceH) : ImVec2(kNodeW, kNodeH);
-			ImVec2 pos(float(g.layer[i]) * kColStep, rank[i] * kRowStep);
+			ImVec2 pos = rawPos[i];
 			pos.x += (kNodeW - size.x) * 0.5f;
-			pos.y += (kNodeH - size.y) * 0.5f;
 			g.pos[i] = pos;
 			g.size[i] = size;
 			g.boundsMin = ImVec2(std::min(g.boundsMin.x, pos.x), std::min(g.boundsMin.y, pos.y));
@@ -922,8 +1014,15 @@ namespace
 		// 边：选中时先画变暗的，再画上游的，免得被盖住
 		const float arrow = std::clamp(6.0f * zoom, 3.0f, 9.0f);
 		auto drawEdge = [&](int a, int b, bool dim) {
-			const ImVec2 p0 = toScreen(ImVec2(g.pos[a].x + g.size[a].x, g.pos[a].y + g.size[a].y * 0.5f));
-			const ImVec2 p3 = toScreen(ImVec2(g.pos[b].x, g.pos[b].y + g.size[b].y * 0.5f));
+			// 同列 = 压缩后链内相邻。这时左右边缘是重合的，从右边缘连过去会穿过节点本身，
+			// 改从上一个的底边竖直连到下一个的顶边。
+			const bool inColumn = g.col[a] == g.col[b];
+			const ImVec2 p0 = inColumn
+				? toScreen(ImVec2(g.pos[a].x + g.size[a].x * 0.5f, g.pos[a].y + g.size[a].y))
+				: toScreen(ImVec2(g.pos[a].x + g.size[a].x, g.pos[a].y + g.size[a].y * 0.5f));
+			const ImVec2 p3 = inColumn
+				? toScreen(ImVec2(g.pos[b].x + g.size[b].x * 0.5f, g.pos[b].y))
+				: toScreen(ImVec2(g.pos[b].x, g.pos[b].y + g.size[b].y * 0.5f));
 			const bool critical = !dim && showPath && onPath[b] && parent[b] == a;
 			ImU32 color;
 			if (critical)
@@ -934,9 +1033,18 @@ namespace
 				color = IM_COL32(200, 206, 218, 170);	// 上游的边比平时亮一点
 			else
 				color = IM_COL32(150, 156, 168, 105);
-			const float dx = std::max(20.0f * zoom, (p3.x - p0.x) * 0.5f);
-			dl->AddBezierCubic(p0, ImVec2(p0.x + dx, p0.y), ImVec2(p3.x - dx, p3.y), p3, color, critical ? 2.5f : 1.2f);
-			dl->AddTriangleFilled(p3, ImVec2(p3.x - arrow, p3.y - arrow * 0.6f), ImVec2(p3.x - arrow, p3.y + arrow * 0.6f), color);
+			const float width = critical ? 2.5f : 1.2f;
+			if (inColumn)
+			{
+				dl->AddLine(p0, ImVec2(p3.x, p3.y - arrow * 0.5f), color, width);
+				dl->AddTriangleFilled(p3, ImVec2(p3.x - arrow * 0.6f, p3.y - arrow), ImVec2(p3.x + arrow * 0.6f, p3.y - arrow), color);
+			}
+			else
+			{
+				const float dx = std::max(20.0f * zoom, (p3.x - p0.x) * 0.5f);
+				dl->AddBezierCubic(p0, ImVec2(p0.x + dx, p0.y), ImVec2(p3.x - dx, p3.y), p3, color, width);
+				dl->AddTriangleFilled(p3, ImVec2(p3.x - arrow, p3.y - arrow * 0.6f), ImVec2(p3.x - arrow, p3.y + arrow * 0.6f), color);
+			}
 			};
 		if (selected < 0)
 		{
@@ -1029,7 +1137,7 @@ namespace
 		dl->AddText(ImVec2(origin.x + 8.0f, origin.y + 6.0f), IM_COL32(200, 200, 200, 170),
 			selected >= 0
 			? "选中：只亮它的上游  橙：到达它的最长链  白框：选中  点空白处取消"
-			: "颜色 = 耗时（绿→红）  灰：未执行  蓝灰：栅栏  橙：关键路径  白框：选中");
+			: "颜色 = 耗时（绿→红）  灰：未执行  蓝灰：栅栏  橙：关键路径  白框：选中  同列从上往下 = 一串串行 Pass");
 		dl->PopClipRect();
 
 		// 交互
@@ -1055,7 +1163,7 @@ namespace
 				ImGui::Text("CPU   当前 %.2f   平均 %.2f   最大 %.2f ms",
 					ps.executedCur ? Ms(double(ps.self.cur)) : 0.0, Ms(ps.self.Avg()), Ms(double(ps.self.max)));
 				ImGui::Text("等待提交 平均 %.2f ms    FrameBegin 平均 %.2f ms", Ms(ps.wait.Avg()), Ms(ps.frameBegin.Avg()));
-				ImGui::TextDisabled("batch %d · 层 %d · 执行 %d / %d 帧", node.batch, g.layer[hoveredNode], ps.executedFrames, int(agg.frames.size()));
+				ImGui::TextDisabled("batch %d · 第 %d 列 · 执行 %d / %d 帧", node.batch, g.col[hoveredNode], ps.executedFrames, int(agg.frames.size()));
 			}
 			ImGui::EndTooltip();
 
