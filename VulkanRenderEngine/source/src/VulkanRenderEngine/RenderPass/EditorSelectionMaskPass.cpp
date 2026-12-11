@@ -75,7 +75,7 @@ namespace
 		{
 			if (item.entityId == UINT32_MAX || !selection.Contains(item.entityId))
 				continue;
-			const auto& mesh = item.meshinfo.mesh;
+			const auto& mesh = item.DrawMesh();
 			const auto& material = item.meshinfo.material;
 			if (!mesh || !material)
 				continue;

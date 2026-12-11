@@ -18,6 +18,12 @@ class AssetStroageHelper;
 
 class AudioInfo;
 
+struct StaticMeshAssetInfo
+{
+	std::shared_ptr<StaticMesh> mesh;
+	std::shared_ptr<StaticMeshLOD> meshLod;
+};
+
 class AssetObject
 {
 public:
@@ -27,7 +33,7 @@ public:
 public:
 	virtual ~AssetObject() = default;
 
-	virtual std::vector<std::shared_ptr<StaticMesh>> AsStaticMesh();
+	virtual std::vector<StaticMeshAssetInfo> AsStaticMesh();
 	virtual std::shared_ptr<Texture2D> AsTexture();
 	virtual std::shared_ptr<Material> AsMaterial();
 	virtual std::shared_ptr<StaticModel> AsStaticModel();
@@ -62,10 +68,10 @@ public:
 	virtual ~StaticMeshAsset() {
 		_meshes.clear();
 	}
-	virtual std::vector<std::shared_ptr<StaticMesh>> AsStaticMesh() override;
+	virtual std::vector<StaticMeshAssetInfo> AsStaticMesh() override;
 
 private:
-	std::vector<std::shared_ptr<StaticMesh>> _meshes;
+	std::vector<StaticMeshAssetInfo> _meshes;
 	friend AssetStroage;
 	friend AssetStroageHelper;
 };

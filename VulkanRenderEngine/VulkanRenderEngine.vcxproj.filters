@@ -51,11 +51,11 @@
     <Filter Include="源文件\VulkanRenderEngine\RenderPass">
       <UniqueIdentifier>{7f6628c8-d7c6-4b4c-951d-97f0d4393c71}</UniqueIdentifier>
     </Filter>
+    <Filter Include="meshoptimizer">
+      <UniqueIdentifier>{082528a3-b3f2-4c79-8e25-75696d31ca67}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="stdafx.h">
-      <Filter>头文件</Filter>
-    </ClInclude>
     <ClInclude Include="source\include\VulkanRenderEngine\VKCore\VulkanDevice.h">
       <Filter>头文件\VulkanRenderEngine\VKCore</Filter>
     </ClInclude>
@@ -132,6 +132,9 @@
       <Filter>头文件\VulkanRenderEngine\Base</Filter>
     </ClInclude>
     <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticMesh.h">
+      <Filter>头文件\VulkanRenderEngine\Base</Filter>
+    </ClInclude>
+    <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticMeshLOD.h">
       <Filter>头文件\VulkanRenderEngine\Base</Filter>
     </ClInclude>
     <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticModel.h">
@@ -440,11 +443,11 @@
     <ClInclude Include="source\include\VulkanRenderEngine\General\ltc_matrix.hpp">
       <Filter>头文件\VulkanRenderEngine\General</Filter>
     </ClInclude>
+    <ClInclude Include="meshoptimizer\meshoptimizer.h">
+      <Filter>meshoptimizer</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="pch.cpp">
-      <Filter>源文件</Filter>
-    </ClCompile>
     <ClCompile Include="header_only_impl.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -491,6 +494,9 @@
       <Filter>源文件\VulkanRenderEngine\Base</Filter>
     </ClCompile>
     <ClCompile Include="source\src\VulkanRenderEngine\Base\StaticMesh.cpp">
+      <Filter>源文件\VulkanRenderEngine\Base</Filter>
+    </ClCompile>
+    <ClCompile Include="source\src\VulkanRenderEngine\Base\StaticMeshLOD.cpp">
       <Filter>源文件\VulkanRenderEngine\Base</Filter>
     </ClCompile>
     <ClCompile Include="source\src\VulkanRenderEngine\Base\StaticModel.cpp">
@@ -762,6 +768,69 @@
     </ClCompile>
     <ClCompile Include="source\src\VulkanRenderEngine\RenderPass\SkyIBLDiffusePreCalculatePass.cpp">
       <Filter>源文件\VulkanRenderEngine\RenderPass</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\allocator.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\clusterizer.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\indexanalyzer.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\indexcodec.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\indexgenerator.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\meshletcodec.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\meshletutils.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\opacitymap.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\overdrawoptimizer.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\partition.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\quantization.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\rasterizer.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\remesher.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\simplifier.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\spatialorder.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\stripifier.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\tangentspace.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\vcacheoptimizer.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\vertexcodec.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\vertexfilter.cpp">
+      <Filter>meshoptimizer</Filter>
+    </ClCompile>
+    <ClCompile Include="meshoptimizer\vfetchoptimizer.cpp">
+      <Filter>meshoptimizer</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

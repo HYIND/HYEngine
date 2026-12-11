@@ -758,8 +758,8 @@ bool EngineRuntime::OpenScene(const std::shared_ptr<SceneCodec>& scene, const Sc
 					if (meshes.empty())
 						return nullptr;
 					auto model = std::make_shared<StaticModel>();
-					for (auto& mesh : meshes)
-						model->AddMesh(mesh, std::make_shared<Material>());
+					for (auto& info : meshes)
+						model->AddMesh(info.mesh, std::make_shared<Material>(), info.meshLod);
 					model->SetAssetGUID(guid);
 					return model;
 				}

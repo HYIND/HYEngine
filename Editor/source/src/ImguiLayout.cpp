@@ -986,8 +986,8 @@ void ImguiLayout::HandleAssetDrop(const AssetMeta& meta, EditorApp* editorApp, P
 		if (auto meshes = assetObject->AsStaticMesh(); !meshes.empty())
 		{
 			auto model = std::make_shared<StaticModel>();
-			for (auto mesh : meshes)
-				model->AddMesh(mesh, std::make_shared<Material>());
+			for (auto& info : meshes)
+				model->AddMesh(info.mesh, std::make_shared<Material>(), info.meshLod);
 			model->SetAssetGUID(meta.guid);
 
 			auto entity = editorApp->Scene().CreateStaticModelEntity(model);

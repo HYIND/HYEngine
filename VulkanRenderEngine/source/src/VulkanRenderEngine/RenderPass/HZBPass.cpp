@@ -233,7 +233,7 @@ void HZBPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& 
 						auto& item = opaqueMeshes[meshIndex];
 
 						IndirectDrawMeta meta;
-						if (!indirectManager->GetIndirectDrawMeta_LockFree(*(item.meshinfo.mesh), meta))
+						if (!indirectManager->GetIndirectDrawMeta_LockFree(*(item.DrawMesh()), meta))
 						{
 							command.instanceCount = 0;
 							return;

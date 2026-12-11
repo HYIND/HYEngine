@@ -126,6 +126,11 @@ private:
     void SetupRenderState(RenderState& state, const Frame3DData& data);
     void SetupIndirectDrawData(std::shared_ptr<RenderState>& state);
 
+    // 按 SSE 给每个静态 item 选 LOD 级，写进 item.lodLevel。
+    // 必须早于 SetupIndirectDrawData：只有先知道"这一帧用哪级"，才知道该给哪级建间接绘制段。
+    // 也早于 PreCalculatePass：那边只读 item.lodLevel 取 meta，不再自己算。
+    void UpdateLODLevels(RenderState& state);
+
     static void ClearColorTexture(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, const std::shared_ptr<Texture2D>& texture, const vk::ClearColorValue& clearColor);
 
     //void RenderFirstPersonLayer(RenderState& state);

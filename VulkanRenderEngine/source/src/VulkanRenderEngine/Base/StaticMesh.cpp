@@ -65,7 +65,6 @@ StaticMesh::StaticMesh(const std::vector<Vertex>& vertices, const std::vector<un
 	needUpdateBVH(true), needUpdateAABB(true),
 	_bvhversion{ 0 }, _aabbversion{ 0 }
 {
-	_uuid = Tool::GenerateSimpleUuid();
 	SetDirty();
 }
 

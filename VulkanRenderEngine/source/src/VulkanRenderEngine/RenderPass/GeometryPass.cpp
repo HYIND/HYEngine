@@ -302,7 +302,7 @@ void GeometryPass::RenderTransparentEntityIdsSorted(RenderGraph::FrameDataRegist
 						continue;
 
 					IndirectDrawMeta meta;
-					if (!indirectManager->GetIndirectDrawMeta_LockFree(*item.meshinfo.mesh, meta))
+					if (!indirectManager->GetIndirectDrawMeta_LockFree(*item.DrawMesh(), meta))
 						continue;
 
 					GeometryRenderData data;

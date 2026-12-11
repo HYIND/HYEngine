@@ -74,9 +74,9 @@
       <SDLCheck>false</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_WINDOWS;%(PreprocessorDefinitions);_SCL_SECURE_NO_WARNINGS;_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;NOMINMAX;WIN32_LEAN_AND_MEAN;GLM_FORCE_DEPTH_ZERO_TO_ONE</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>vkstdafx.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)source\include;$(SolutionDir)ThirdParty;$(SolutionDir)ThirdParty\publicShare;$(SolutionDir)ThirdParty\Net;$(SolutionDir)Common\source\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)source\include;$(ProjectDir)meshoptimizer;$(SolutionDir)ThirdParty;$(SolutionDir)ThirdParty\publicShare;$(SolutionDir)ThirdParty\Net;$(SolutionDir)Common\source\include</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpp23</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
@@ -95,10 +95,10 @@
       <SDLCheck>false</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;%(PreprocessorDefinitions);_SCL_SECURE_NO_WARNINGS;NOMINMAX;_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;WIN32_LEAN_AND_MEAN;GLM_FORCE_DEPTH_ZERO_TO_ONE</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>vkstdafx.h</PrecompiledHeaderFile>
       <Optimization>Full</Optimization>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)source\include;$(SolutionDir)ThirdParty;$(SolutionDir)ThirdParty\publicShare;$(SolutionDir)ThirdParty\Net;$(SolutionDir)Common\source\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)source\include;$(ProjectDir)meshoptimizer;$(SolutionDir)ThirdParty;$(SolutionDir)ThirdParty\publicShare;$(SolutionDir)ThirdParty\Net;$(SolutionDir)Common\source\include</AdditionalIncludeDirectories>
       <SupportJustMyCode>true</SupportJustMyCode>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpp23</LanguageStandard>
@@ -120,10 +120,10 @@
       <SDLCheck>false</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;%(PreprocessorDefinitions);_SCL_SECURE_NO_WARNINGS;NOMINMAX;_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;WIN32_LEAN_AND_MEAN;GLM_FORCE_DEPTH_ZERO_TO_ONE</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>vkstdafx.h</PrecompiledHeaderFile>
       <Optimization>Disabled</Optimization>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)source\include;$(SolutionDir)ThirdParty;$(SolutionDir)ThirdParty\publicShare;$(SolutionDir)ThirdParty\Net;$(SolutionDir)Common\source\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)source\include;$(ProjectDir)meshoptimizer;$(SolutionDir)ThirdParty;$(SolutionDir)ThirdParty\publicShare;$(SolutionDir)ThirdParty\Net;$(SolutionDir)Common\source\include</AdditionalIncludeDirectories>
       <SupportJustMyCode>true</SupportJustMyCode>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpp23</LanguageStandard>
@@ -137,6 +137,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="meshoptimizer\meshoptimizer.h" />
     <ClInclude Include="source\include\vkstdafx.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\AnimationClip.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\Animator.h" />
@@ -154,6 +155,7 @@
     <ClInclude Include="source\include\VulkanRenderEngine\Base\SkinnedMesh.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\SkinnedModel.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticMesh.h" />
+    <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticMeshLOD.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticModel.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\Particle.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\Pipeline.h" />
@@ -265,14 +267,29 @@
     <ClInclude Include="source\include\VulkanRenderEngine\VKWrapper\WrapperGeneral.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\VKFramePipeline.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\VKRenderer3D.h" />
-    <ClInclude Include="stdafx.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="pch.cpp">
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Create</PrecompiledHeader>
-    </ClCompile>
+    <ClCompile Include="meshoptimizer\allocator.cpp" />
+    <ClCompile Include="meshoptimizer\clusterizer.cpp" />
+    <ClCompile Include="meshoptimizer\indexanalyzer.cpp" />
+    <ClCompile Include="meshoptimizer\indexcodec.cpp" />
+    <ClCompile Include="meshoptimizer\indexgenerator.cpp" />
+    <ClCompile Include="meshoptimizer\meshletcodec.cpp" />
+    <ClCompile Include="meshoptimizer\meshletutils.cpp" />
+    <ClCompile Include="meshoptimizer\opacitymap.cpp" />
+    <ClCompile Include="meshoptimizer\overdrawoptimizer.cpp" />
+    <ClCompile Include="meshoptimizer\partition.cpp" />
+    <ClCompile Include="meshoptimizer\quantization.cpp" />
+    <ClCompile Include="meshoptimizer\rasterizer.cpp" />
+    <ClCompile Include="meshoptimizer\remesher.cpp" />
+    <ClCompile Include="meshoptimizer\simplifier.cpp" />
+    <ClCompile Include="meshoptimizer\spatialorder.cpp" />
+    <ClCompile Include="meshoptimizer\stripifier.cpp" />
+    <ClCompile Include="meshoptimizer\tangentspace.cpp" />
+    <ClCompile Include="meshoptimizer\vcacheoptimizer.cpp" />
+    <ClCompile Include="meshoptimizer\vertexcodec.cpp" />
+    <ClCompile Include="meshoptimizer\vertexfilter.cpp" />
+    <ClCompile Include="meshoptimizer\vfetchoptimizer.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\Base\AnimationClip.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\Base\Animator.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\Base\AssimpGlmHelpers.cpp" />
@@ -286,6 +303,7 @@
     <ClCompile Include="source\src\VulkanRenderEngine\Base\SkinnedMesh.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\Base\SkinnedModel.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\Base\StaticMesh.cpp" />
+    <ClCompile Include="source\src\VulkanRenderEngine\Base\StaticMeshLOD.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\Base\StaticModel.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\Base\Pipeline.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\Base\RayTracingPipeline.cpp" />

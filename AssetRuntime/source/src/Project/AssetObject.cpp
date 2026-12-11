@@ -10,7 +10,7 @@ const AssetGUID& AssetObject::GetAssetGUID() const {
 	return _assetGUID;
 }
 
-std::vector<std::shared_ptr<StaticMesh>> AssetObject::AsStaticMesh() { return {}; }
+std::vector<StaticMeshAssetInfo> AssetObject::AsStaticMesh() { return {}; }
 
 std::shared_ptr<Texture2D> AssetObject::AsTexture() { return nullptr; }
 
@@ -43,7 +43,7 @@ std::shared_ptr<Render2D::AnimatedImage> AssetObject::AsAnimatedImage() { return
 
 StaticMeshAsset::StaticMeshAsset() { _type = AssetType::StaticMesh; }
 
-std::vector<std::shared_ptr<StaticMesh>> StaticMeshAsset::AsStaticMesh() { return _meshes; }
+std::vector<StaticMeshAssetInfo> StaticMeshAsset::AsStaticMesh() { return _meshes; }
 
 TextureAsset::TextureAsset() { _type = AssetType::Texture; }
 
@@ -305,7 +305,7 @@ StaticModelAsset::StaticModelAsset() { _type = AssetType::StaticModel; }
 
 std::shared_ptr<StaticModel> StaticModelAsset::AsStaticModel()
 {
-	std::vector<std::shared_ptr<StaticMesh>> meshes;
+	std::vector<StaticMeshAssetInfo> meshes;
 	std::vector<std::shared_ptr<Material>> materials;
 	if (auto storage = _storage.lock())
 	{
@@ -316,7 +316,7 @@ std::shared_ptr<StaticModel> StaticModelAsset::AsStaticModel()
 	auto model = std::make_shared<StaticModel>();
 	model->SetAssetGUID(_assetGUID);
 	for (size_t i = 0; i < meshes.size(); ++i)
-		model->AddMesh(meshes[i], materials[i]);
+		model->AddMesh(meshes[i].mesh, materials[i], meshes[i].meshLod);
 
 	return model;
 }

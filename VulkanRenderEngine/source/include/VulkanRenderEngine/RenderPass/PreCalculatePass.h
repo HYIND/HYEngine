@@ -21,6 +21,7 @@ public:
 private:
 	// geometryRenderData：全局索引、含prevTransform，覆盖全部不透明物体（不管可见性），
 	// 下标与 staticMesh_OneSideCommand/TwoSideCommand 的 firstInstance 对齐
+	// 注意：item.lodLevel 由 VKRenderer3D::UpdateLODLevels 在更早的阶段算好，这里只读结果。
 	void AnlysisIndirectCommands(RenderState& state, std::vector<TransAndMaterialIndex>& staticMesh_TransformAndMaterialIndices,
 		std::vector<AABB>& worldAABBs, std::vector<GeometryRenderData>& geometryRenderData);
 

@@ -1,4 +1,5 @@
 #include "Project/AssetAnalysisHelper.h"
+#include "Project/AssetObject.h"
 
 #include "VulkanRenderEngine/Base/ModelBase.h"
 #include "VulkanRenderEngine/Base/SkinnedModel.h"
@@ -63,8 +64,10 @@ struct StaticModelAnalysisParams
 {
 	bool meshNeed = false;
 	bool materialNeed = false;
+	// 只有"加载"需要 LOD；"导入"阶段只是分析出有哪些网格、算元数据，生成 LOD 纯浪费。
+	bool buildLOD = false;
 
-	std::vector<std::shared_ptr<StaticMesh>> meshes;
+	std::vector<StaticMeshAssetInfo> meshes;
 
 	std::vector<std::shared_ptr<AnalysisTextureAssetMeta>> textureMetas;
 	std::vector<std::shared_ptr<AnalysisMaterialAssetMeta>> materialMetas;
@@ -92,7 +95,7 @@ public:
 	std::string _directory;
 };
 
-std::vector<std::shared_ptr<StaticMesh>> AssetAnalysisHelper::LoadStaticMesh(const std::string& filePath)
+std::vector<StaticMeshAssetInfo> AssetAnalysisHelper::LoadStaticMesh(const std::string& filePath)
 {
 	Assimp::Importer importer;
 	const aiScene* scene = importer.ReadFile(filePath, aiProcess_Triangulate | aiProcess_FlipUVs | aiProcess_GenSmoothNormals | aiProcess_CalcTangentSpace);
@@ -100,6 +103,7 @@ std::vector<std::shared_ptr<StaticMesh>> AssetAnalysisHelper::LoadStaticMesh(con
 	StaticModelFileAnalysis analysis(scene, filePath);
 	StaticModelAnalysisParams params;
 	params.meshNeed = true;
+	params.buildLOD = true;		// 加载即生成：mesh 资产的低模链在这一次简化后随资产长期存在，运行时不再算
 	analysis.Excute(params);
 	return params.meshes;
 }
@@ -116,7 +120,10 @@ std::shared_ptr<AnalysisResult> AssetAnalysisHelper::AnalysisModelImportData(con
 	analysis.Excute(params);
 
 	auto res = std::make_shared<AnalysisResult>();
-	res->meshes = std::move(params.meshes);
+	// 导入阶段不开 buildLOD，meshLod 一律为空，这里只取 mesh 本体
+	res->meshes.reserve(params.meshes.size());
+	for (auto& info : params.meshes)
+		res->meshes.push_back(std::move(info.mesh));
 	res->textureMetas = std::move(params.textureMetas);
 	res->materialMetas = std::move(params.materialMetas);
 
@@ -300,7 +307,13 @@ void StaticModelFileAnalysis::ProcessMesh(aiMesh* mesh, const aiScene* scene, St
 		}
 
 		auto meshptr = std::make_shared<StaticMesh>(std::move(vertices), std::move(indices));
-		params.meshes.push_back(meshptr);
+
+		StaticMeshAssetInfo info;
+		info.mesh = meshptr;
+		if (params.buildLOD)
+			info.meshLod = BuildStaticMeshLOD(meshptr);
+
+		params.meshes.push_back(std::move(info));
 	}
 
 	if (params.materialNeed)

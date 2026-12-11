@@ -26,11 +26,12 @@ StaticModel::StaticModel(const std::string& path)
 StaticModel::StaticModel()
 {}
 
-void StaticModel::AddMesh(std::shared_ptr<StaticMesh>& mesh, std::shared_ptr<Material> material)
+void StaticModel::AddMesh(std::shared_ptr<StaticMesh>& mesh, std::shared_ptr<Material> material, std::shared_ptr<StaticMeshLOD> meshLod)
 {
 	StaticMeshInfo info;
 	info.mesh = mesh;
-	info.material = material;
+	info.meshLod = std::move(meshLod);
+	info.material = std::move(material);
 	_meshes.push_back(std::move(info));
 }
 
@@ -194,7 +195,11 @@ std::shared_ptr<StaticModel> StaticModel::Clone(const StaticModel::CloneConfig& 
 		if (info.material)
 			material = config.cloneMaterial ? info.material->Clone() : info.material;
 
-		other->_meshes.push_back(StaticMeshInfo{ mesh,material });
+		StaticMeshInfo cloned;
+		cloned.mesh = mesh;
+		cloned.meshLod = config.cloneMesh ? info.meshLod->Clone() : info.meshLod;
+		cloned.material = material;
+		other->_meshes.push_back(std::move(cloned));
 	}
 
 	return other;
@@ -386,5 +391,9 @@ StaticMeshInfo StaticModel::ProcessMesh(aiMesh* mesh, const aiScene* scene)
 
 	auto meshptr = std::make_shared<StaticMesh>(std::move(vertices), std::move(indices));
 
-	return StaticMeshInfo{ meshptr,material };
+	StaticMeshInfo info;
+	info.mesh = meshptr;
+	info.meshLod = BuildStaticMeshLOD(meshptr);
+	info.material = material;
+	return info;
 }

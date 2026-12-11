@@ -224,6 +224,14 @@ struct RenderState
 	struct IndirectCommands {
 		std::vector<IndirectDrawCommand> staticMesh_OneSideCommand;
 		std::vector<IndirectDrawCommand> staticMesh_TwoSideCommand;
+
+		// 阴影专用的一份 LOD0 命令：和上面两份**长度、顺序、firstInstance 完全一致**，
+		// 只有 indexCount/firstIndex/vertexOffset 三个几何字段换成源 mesh 的。
+		// 之所以能共享 TransformAndMaterialIndices / WorldAABB 两个 SSBO，就是因为
+		// firstInstance 没变——它指的是 per-instance 数组下标，跟 mesh 无关。
+		// 本帧没有任何物体用到低模时保持为空，消费端（LightShadowDepthPass）回落到上面那份。
+		std::vector<IndirectDrawCommand> staticMesh_OneSideCommand_LOD0;
+		std::vector<IndirectDrawCommand> staticMesh_TwoSideCommand_LOD0;
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_TransformAndMaterialIndices;
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_WorldAABB;
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_GeometryRenderData;

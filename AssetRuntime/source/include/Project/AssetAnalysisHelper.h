@@ -19,6 +19,8 @@ struct AnalysisTextureAssetMeta
 	TextureConfig config;
 };
 
+struct StaticMeshAssetInfo;
+
 struct AnalysisMaterialAssetMeta
 {
 	MaterialProperties prop;
@@ -40,7 +42,7 @@ class AssetAnalysisHelper
 {
 	//Load
 public:
-	static std::vector<std::shared_ptr<StaticMesh>> LoadStaticMesh(const std::string& filePath);
+	static std::vector<StaticMeshAssetInfo> LoadStaticMesh(const std::string& filePath);
 	static std::vector<std::shared_ptr<SkinnedMesh>> LoadSkinnedMesh(const std::string& filePath);
 	static std::shared_ptr<Skeleton> LoadSkeleton(const std::string& filePath);
 

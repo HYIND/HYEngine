@@ -25,6 +25,14 @@ namespace VKRenderObjectData
 		struct MeshItem :public Item
 		{
 			StaticMeshInfo meshinfo;
+			uint8_t lodLevel = 0;		// 0 = 源 mesh；>0 为 SSE 选中的低模级
+
+			const std::shared_ptr<StaticMesh>& DrawMesh() const
+			{
+				return (lodLevel > 0 && meshinfo.meshLod)
+					? meshinfo.meshLod->At(lodLevel)
+					: meshinfo.mesh;
+			}
 		};
 
 		std::vector<MeshItem> opaqueItems;

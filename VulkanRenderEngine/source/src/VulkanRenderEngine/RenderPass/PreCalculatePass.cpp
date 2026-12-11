@@ -2,6 +2,8 @@
 #include "VulkanRenderEngine/RenderPass/PreCalculatePass.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 #include "SpinLock.h"
+#include <algorithm>
+#include <atomic>
 #include <limits>
 
 
@@ -138,7 +140,7 @@ void PreCalculatePass::AnlysisTransparentIndirectCommands(RenderState& state, st
 
 						auto& item = items[meshIndex];
 						auto& material = item.meshinfo.material;
-						auto& mesh = item.meshinfo.mesh;
+						auto& sourceMesh = item.meshinfo.mesh;		// AABB 恒用 LOD0
 
 						IndirectDrawCommand& command = commands[index];
 
@@ -148,7 +150,7 @@ void PreCalculatePass::AnlysisTransparentIndirectCommands(RenderState& state, st
 						geoData.entityId = item.entityId;
 
 						auto& aabb = worldAABBs[startInedx + index];
-						aabb = mesh->GetAABB();
+						aabb = sourceMesh->GetAABB();
 						aabb.MakeTransform(item.transform);
 
 						uint64_t materialIndex = 0;
@@ -156,7 +158,7 @@ void PreCalculatePass::AnlysisTransparentIndirectCommands(RenderState& state, st
 						geoData.materialIndex = uint32_t(materialIndex);
 
 						IndirectDrawMeta meta;
-						if (!indirectManager->GetIndirectDrawMeta_LockFree(*mesh, meta))
+						if (!indirectManager->GetIndirectDrawMeta_LockFree(*item.DrawMesh(), meta))
 						{
 							command.instanceCount = 0;
 						}
@@ -186,6 +188,15 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 
 	auto& oneSideCommands = state.indirectCommands.staticMesh_OneSideCommand;
 	auto& twoSideCommands = state.indirectCommands.staticMesh_TwoSideCommand;
+	// 阴影用的 LOD0 版本：和上面两份一一对应（同长度、同顺序、同 firstInstance）
+	auto& oneSideCommandsLOD0 = state.indirectCommands.staticMesh_OneSideCommand_LOD0;
+	auto& twoSideCommandsLOD0 = state.indirectCommands.staticMesh_TwoSideCommand_LOD0;
+
+	oneSideCommandsLOD0.clear();
+	twoSideCommandsLOD0.clear();
+
+	// 本帧是否真的有人用到低模。为假时最后把两份 LOD0 命令清空，阴影端回落主视图命令
+	std::atomic<bool> lodUsed{ false };
 
 	if (renderIndex.oneSideIndex.empty() && renderIndex.twoSideIndex.empty() && !items.empty())
 	{
@@ -196,10 +207,11 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 	struct ProcessDatas {
 		std::vector<size_t>& sideIndex;
 		std::vector<IndirectDrawCommand>& commands;
+		std::vector<IndirectDrawCommand>& commandsLOD0;
 	};
 	std::vector<ProcessDatas> processDatas = {
-		{ renderIndex.oneSideIndex,oneSideCommands},
-		{ renderIndex.twoSideIndex,twoSideCommands}
+		{ renderIndex.oneSideIndex, oneSideCommands, oneSideCommandsLOD0},
+		{ renderIndex.twoSideIndex, twoSideCommands, twoSideCommandsLOD0}
 	};
 
 	size_t startInedx = 0;
@@ -212,11 +224,13 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 	{
 		auto& sideIndex = data.sideIndex;
 		auto& commands = data.commands;
+		auto& commandsLOD0 = data.commandsLOD0;
 
 		if (sideIndex.empty())
 			continue;
 
 		commands.resize(sideIndex.size());
+		commandsLOD0.resize(sideIndex.size());
 
 		using SharedLockType = IndirectDrawManager::SharedLockType;
 
@@ -231,9 +245,10 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 
 						auto& item = items[meshIndex];
 						auto& material = item.meshinfo.material;
-						auto& mesh = item.meshinfo.mesh;
+						auto& sourceMesh = item.meshinfo.mesh;	// 源 mesh（LOD0）：AABB 与阴影命令都用它
 
 						IndirectDrawCommand& command = commands[index];
+						IndirectDrawCommand& commandLOD0 = commandsLOD0[index];
 
 						auto& data = staticMesh_TransformAndMaterialIndices[startInedx + index];
 						data.model = item.transform;
@@ -246,14 +261,16 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 						geoData.prevTransform = item.prevTransform;
 						geoData.entityId = item.entityId;
 
+						// AABB 恒用 LOD0：简化会让包围盒往里缩一圈，用低模的包围盒剔除会在边界附近抖
 						auto& aabb = worldAABBs[startInedx + index];
-						aabb = mesh->GetAABB();
+						aabb = sourceMesh->GetAABB();
 						aabb.MakeTransform(data.model);
 
 						indirectManager->GetMaterialIndex_LockFree(*material, data.materialIndex);
 
+						// 绘制级几何 —— lodLevel 已在 UpdateLODLevels 里按 SSE 选好
 						IndirectDrawMeta meta;
-						if (!indirectManager->GetIndirectDrawMeta_LockFree(*mesh, meta))
+						if (!indirectManager->GetIndirectDrawMeta_LockFree(*item.DrawMesh(), meta))
 						{
 							command.instanceCount = 0;
 						}
@@ -266,9 +283,35 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 							command.firstInstance = startInedx + index;
 						}
 						geoData.materialIndex = uint32_t(data.materialIndex);
+
+						// 阴影用 LOD0 命令：默认与主视图命令完全相同（包括 instanceCount=0 的失败情况），
+						// 真选了低模时只替换三个几何字段。firstInstance 必须保持同一个值 —— 它指向
+						// per-instance 数组下标，两个命令数组靠这一点共用 TransformAndMaterialIndices / WorldAABB
+						commandLOD0 = command;
+						if (item.lodLevel > 0 && command.instanceCount > 0)
+						{
+							IndirectDrawMeta meta0;
+							if (indirectManager->GetIndirectDrawMeta_LockFree(*sourceMesh, meta0))
+							{
+								commandLOD0.indexCount = meta0.indexCount;
+								commandLOD0.firstIndex = meta0.firstIndex;
+								commandLOD0.vertexOffset = meta0.vertexOffset;
+
+								if (!lodUsed.load(std::memory_order_relaxed))
+									lodUsed.store(true, std::memory_order_relaxed);
+							}
+						}
 					});
 			});
 
 		startInedx += sideIndex.size();
+	}
+
+	// 没人用低模（或低模 meta 全都没取到）时不要留两份完全等价的大数组：
+	// 清空后阴影端会回落到主视图命令，两者内容一致
+	if (!lodUsed.load(std::memory_order_relaxed))
+	{
+		oneSideCommandsLOD0.clear();
+		twoSideCommandsLOD0.clear();
 	}
 }

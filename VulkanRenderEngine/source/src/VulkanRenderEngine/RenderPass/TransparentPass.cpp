@@ -282,7 +282,7 @@ void TransparentPass::PrepareSortedItems(RenderState& state)
 
 				IndirectDrawCommand command{};
 				IndirectDrawMeta meta;
-				if (!item.meshinfo.mesh || !indirectManager->GetIndirectDrawMeta_LockFree(*item.meshinfo.mesh, meta))
+				if (!item.meshinfo.mesh || !indirectManager->GetIndirectDrawMeta_LockFree(*item.DrawMesh(), meta))
 				{
 					command.instanceCount = 0;
 				}

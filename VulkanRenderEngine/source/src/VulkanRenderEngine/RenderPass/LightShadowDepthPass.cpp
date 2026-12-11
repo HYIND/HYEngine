@@ -665,8 +665,19 @@ void LightShadowDepthPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, 
 	auto cmd = VKCONTEXT->GetCommandBuffer();
 	SetupLightingData(selfctx, cmd, state);
 
-	selfctx.staticOneSideCommandSize = state.indirectCommands.staticMesh_OneSideCommand.size();
-	selfctx.staticTwoSideCommandSize = state.indirectCommands.staticMesh_TwoSideCommand.size();
+	// 阴影不跟随主视图降级：用 PreCalculatePass 额外生成的一份 LOD0 命令。
+	// 那份和主视图命令同长度、同顺序、同 firstInstance，所以下面共享的
+	// TransformAndMaterialIndices / WorldAABB 两个 SSBO 依然对得上。
+	// 本帧没有任何物体用到低模时它是空的，回落到主视图命令（此时两者内容完全一致）。
+	const auto& shadowOneSideCommands = state.indirectCommands.staticMesh_OneSideCommand_LOD0.empty()
+		? state.indirectCommands.staticMesh_OneSideCommand
+		: state.indirectCommands.staticMesh_OneSideCommand_LOD0;
+	const auto& shadowTwoSideCommands = state.indirectCommands.staticMesh_TwoSideCommand_LOD0.empty()
+		? state.indirectCommands.staticMesh_TwoSideCommand
+		: state.indirectCommands.staticMesh_TwoSideCommand_LOD0;
+
+	selfctx.staticOneSideCommandSize = (uint32_t)shadowOneSideCommands.size();
+	selfctx.staticTwoSideCommandSize = (uint32_t)shadowTwoSideCommands.size();
 	selfctx.skinnedOneSideCommandSize = state.indirectCommands.skinnedMesh_OneSideCommand.size();
 	selfctx.skinnedTwoSideCommandSize = state.indirectCommands.skinnedMesh_TwoSideCommand.size();
 	selfctx.ssbo_StaticMesh_TransformAndMaterialIndices = state.indirectCommands.ssbo_StaticMesh_TransformAndMaterialIndices;
@@ -674,8 +685,8 @@ void LightShadowDepthPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, 
 	selfctx.ssbo_SkinnedMesh_TransformAndMaterialIndices = state.indirectCommands.ssbo_SkinnedMesh_TransformAndMaterialIndices;
 	selfctx.skinnedMesh_VertexBuffer = (state.curFrameSkinnedData && state.curFrameSkinnedData->skinnedMesh_VertexBuffer) ? state.curFrameSkinnedData->skinnedMesh_VertexBuffer->buffer : nullptr;
 
-	selfctx.oneSideIndirectCommandBuffer->WriteDataAsync(cmd, state.indirectCommands.staticMesh_OneSideCommand.data(), state.indirectCommands.staticMesh_OneSideCommand.size() * sizeof(IndirectDrawCommand));
-	selfctx.twoSideIndirectCommandBuffer->WriteDataAsync(cmd, state.indirectCommands.staticMesh_TwoSideCommand.data(), state.indirectCommands.staticMesh_TwoSideCommand.size() * sizeof(IndirectDrawCommand));
+	selfctx.oneSideIndirectCommandBuffer->WriteDataAsync(cmd, shadowOneSideCommands.data(), shadowOneSideCommands.size() * sizeof(IndirectDrawCommand));
+	selfctx.twoSideIndirectCommandBuffer->WriteDataAsync(cmd, shadowTwoSideCommands.data(), shadowTwoSideCommands.size() * sizeof(IndirectDrawCommand));
 	selfctx.skinnedOneSideIndirectCommandBuffer->WriteDataAsync(cmd, state.indirectCommands.skinnedMesh_OneSideCommand.data(), state.indirectCommands.skinnedMesh_OneSideCommand.size() * sizeof(IndirectDrawCommand));
 	selfctx.skinnedTwoSideIndirectCommandBuffer->WriteDataAsync(cmd, state.indirectCommands.skinnedMesh_TwoSideCommand.data(), state.indirectCommands.skinnedMesh_TwoSideCommand.size() * sizeof(IndirectDrawCommand));
 

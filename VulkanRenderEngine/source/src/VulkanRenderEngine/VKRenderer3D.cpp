@@ -40,7 +40,9 @@
 #include "VulkanRenderEngine/General/EditorViewport.h"
 #include "VulkanRenderEngine/General/DDGIDef.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <optional>
 
 const std::string Ext_RenderTargetColorBuffer_Name = "renderTargetColorBuffer";
@@ -142,10 +144,10 @@ void VKRenderer3D::Init_Internal()
 			postProcessTask = pool.Submit([] { return std::make_unique<GlobalPostProcessPass>("shader/postprocess/globalpostprocess.comp"); });
 		if (!_autoExposurePass)
 			autoExposureTask = pool.Submit([] {
-				return std::make_unique<AutoExposurePass>(
-					"shader/AutoExposure/histogram.comp",
-					"shader/AutoExposure/localLuminance.comp",
-					"shader/AutoExposure/localBilateral.comp");
+			return std::make_unique<AutoExposurePass>(
+				"shader/AutoExposure/histogram.comp",
+				"shader/AutoExposure/localLuminance.comp",
+				"shader/AutoExposure/localBilateral.comp");
 				});
 		if (!_preCalculatePass)
 			preCalculateTask = pool.Submit([] { return std::make_unique<PreCalculatePass>(); });
@@ -1427,7 +1429,10 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 		FlightSync::ProgressScope syncScope(sync);
 		RenderProfileScope scope(profile, RenderProfileStep::SetupRenderState);
 		if (!skip)
+		{
 			SetupRenderState(*state, *data);
+			UpdateLODLevels(*state);
+		}
 	}
 
 	{
@@ -1653,7 +1658,62 @@ void VKRenderer3D::SetupRenderState(RenderState& state, const Frame3DData& data)
 
 	state.framebuffer.width = scr_width;
 	state.framebuffer.height = scr_height;
+}
 
+void VKRenderer3D::UpdateLODLevels(RenderState& state)
+{
+	// pixelsPerWorldUnit = 屏幕高度 / (2 tan(fovY/2))：1 世界单位在距离 1 处占多少像素。
+	// 相机参数还没就绪（height/fov 为 0）时不选级，全部保持 0 级，等价于没有 LOD。
+	const bool canSelect = state.framebuffer.height > 0 && state.camera.fov > 1e-3f;
+	const float pixelsPerWorldUnit = canSelect
+		? float(state.framebuffer.height) / (2.0f * std::tan(glm::radians(state.camera.fov) * 0.5f))
+		: 0.0f;
+
+	const glm::vec3 camPos = state.camera.position;
+
+	auto update = [&](auto& items)
+		{
+			if (!canSelect)
+			{
+				std::for_each(std::execution::par_unseq, items.begin(), items.end(),
+					[&](auto& item)
+					{
+						item.lodLevel = 0;
+					});
+				return;
+			}
+
+			std::for_each(std::execution::par_unseq, items.begin(), items.end(),
+				[&](auto& item)
+				{
+					auto& lod = item.meshinfo.meshLod;
+					if (!lod || lod->Count() == 0 || !item.meshinfo.mesh)
+					{
+						item.lodLevel = 0;
+						return;
+					}
+
+					// 距离取 LOD0 世界包围盒到相机的**最近**距离，不是中心距离：紧贴相机的一大块地面，
+					// 中心可能在几十米外，用中心算会直接跳到最粗一级。
+					AABB worldAABB = item.meshinfo.mesh->GetAABB();
+					worldAABB.MakeTransform(item.transform);
+					const glm::vec3 closest = glm::clamp(camPos, worldAABB.min, worldAABB.max);
+					const float distance = glm::length(camPos - closest);
+
+					// 简化误差是局部空间的，距离是世界空间的：带缩放的模型必须把误差一起缩放，
+					// 否则放大 10 倍会被判成误差只有 1/10，切级过于激进、远处糊掉。
+					const glm::mat4& mat = item.transform;
+					const float errorScale = std::max({ glm::length(glm::vec3(mat[0])),
+														glm::length(glm::vec3(mat[1])),
+														glm::length(glm::vec3(mat[2])) });
+
+					const size_t level = SelectLOD(*lod, pixelsPerWorldUnit, distance, errorScale);
+					item.lodLevel = uint8_t(std::min<size_t>(level, 255));
+				});
+		};
+
+	update(state.objects.sceneStaticRenderData.opaqueItems);
+	update(state.objects.sceneStaticRenderData.transparentItems);
 }
 
 void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
@@ -1685,13 +1745,31 @@ void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
 
 					if (material->GetNeedUpdateIndirectDraw())
 						willUpdateMaterials.insert(material.get());
+
+					using MeshType = std::remove_cv_t<std::remove_reference_t<decltype(*mesh)>>;
+
 					if (mesh->GetNeedUpdateIndirectDraw())
 					{
 						willUpdateMeshs.insert(mesh.get());
 
-						using MeshType = std::remove_cv_t<std::remove_reference_t<decltype(*mesh)>>;
 						if constexpr (std::is_same_v<MeshType, SkinnedMesh>)
 							willUpdateSkinneds.insert(mesh.get());
+					}
+
+					// LOD 低模不在 items 里（items 只持源 mesh），必须单独登记：
+					// 没 Setup 就没有间接绘制段，GetIndirectDrawMeta 取不到，那一级等于画不出来。
+					// 只登记**本帧选中的那一级**（lodLevels 已在 SetupRenderState 阶段算好）：
+					// 全链登记等于每帧给从不上屏的级别付一次顶点/索引上传，白烧带宽。
+					// 没被选中的级别这一帧本来就不画，等哪一帧真被选中，它的
+					// GetNeedUpdateIndirectDraw() 仍是 true，那时再登记也来得及。
+					if constexpr (std::is_same_v<MeshType, StaticMesh>)
+					{
+						if (item.lodLevel > 0)
+						{
+							const auto& lodMesh = item.DrawMesh();
+							if (lodMesh && lodMesh != mesh && lodMesh->GetNeedUpdateIndirectDraw())
+								willUpdateMeshs.insert(lodMesh.get());
+						}
 					}
 				}
 			};
