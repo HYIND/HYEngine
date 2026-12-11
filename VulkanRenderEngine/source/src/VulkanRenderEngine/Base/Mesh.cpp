@@ -143,12 +143,12 @@ const std::vector<unsigned int>& Mesh::GetIndices() const
 	return _indices;
 }
 
-std::string Mesh::GetUUID()
+const std::string& Mesh::GetUUID() const
 {
 	return _uuid;
 }
 
-uint32_t Mesh::GetVerticesIndicesVsrsion()
+uint32_t Mesh::GetVerticesIndicesVsrsion() const
 {
 	return _viVersion.load();
 }

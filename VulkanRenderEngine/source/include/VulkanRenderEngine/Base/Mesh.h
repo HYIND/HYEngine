@@ -28,8 +28,8 @@ public:
 	const std::vector<Vertex>& GetVertices() const;
 	const std::vector<unsigned int>& GetIndices() const;
 
-	std::string GetUUID();
-	uint32_t GetVerticesIndicesVsrsion();
+	const std::string& GetUUID() const;
+	uint32_t GetVerticesIndicesVsrsion() const;
 
 public:
 	void SetNeedUpdateIndirectDraw(bool value);
