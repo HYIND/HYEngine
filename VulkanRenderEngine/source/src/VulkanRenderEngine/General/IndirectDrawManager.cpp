@@ -353,7 +353,7 @@ std::shared_ptr<IndirectDrawManager> IndirectDrawManager::Instance()
 
 void IndirectDrawManager::SetupMesh(Mesh& mesh)
 {
-	auto uuid = mesh.GetUUID();
+	const auto& uuid = mesh.GetUUID();
 	auto version = mesh.GetVerticesIndicesVsrsion();
 
 	auto guard = LockGuard(_meshMutex);
@@ -383,7 +383,7 @@ void IndirectDrawManager::RetireMesh(Mesh& mesh)
 
 bool IndirectDrawManager::GetIndirectDrawMeta(Mesh& mesh, IndirectDrawMeta& meta)
 {
-	auto uuid = mesh.GetUUID();
+	const auto& uuid = mesh.GetUUID();
 	SegmentData vbodata, ebodata;
 
 	{
@@ -412,7 +412,7 @@ void IndirectDrawManager::SetupMaterial(Material& material)
 	for (auto& [type, tex] : material.GetTextures())
 		BindlessTextureManager::Instance()->RegisterOrUpdateTexture(tex);
 
-	auto uuid = material.GetUUID();
+	const auto& uuid = material.GetUUID();
 	auto version = material.GetVersion();
 
 	auto guard = LockGuard(_materialMutex);
@@ -475,7 +475,7 @@ std::shared_ptr<StorageBlock> IndirectDrawManager::GetShadowMaterialSSBO() const
 
 void IndirectDrawManager::SetupMesh_LockFree(Mesh& mesh)
 {
-	auto uuid = mesh.GetUUID();
+	const auto& uuid = mesh.GetUUID();
 	auto version = mesh.GetVerticesIndicesVsrsion();
 
 	{
@@ -503,7 +503,7 @@ void IndirectDrawManager::SetupMaterial_LockFree(Material& material)
 	for (auto& [type, tex] : material.GetTextures())
 		BindlessTextureManager::Instance()->RegisterOrUpdateTexture(tex);
 
-	auto uuid = material.GetUUID();
+	const auto& uuid = material.GetUUID();
 	auto version = material.GetVersion();
 
 	SegmentData segmentData;
@@ -519,7 +519,7 @@ void IndirectDrawManager::SetupMaterial_LockFree(Material& material)
 void IndirectDrawManager::SetupSkinned_LockFree(SkinnedMesh& mesh)
 {
 	const auto& skinned = mesh.GetSkinnedData();
-	const auto uuid = mesh.GetUUID();
+	const auto& uuid = mesh.GetUUID();
 	if (skinned.empty())
 	{
 		_SkinnedManager.RemoveSegment(uuid);
@@ -560,7 +560,7 @@ bool IndirectDrawManager::GetMaterialIndex_LockFree(Material& material, uint32_t
 
 bool IndirectDrawManager::GetIndirectDrawMeta_LockFree(Mesh& mesh, IndirectDrawMeta& meta)
 {
-	auto uuid = mesh.GetUUID();
+	const auto& uuid = mesh.GetUUID();
 	SegmentData vbodata, ebodata;
 
 	if (!_VertexManager.FindSegment(uuid, vbodata) || !_IndexManager.FindSegment(uuid, ebodata))

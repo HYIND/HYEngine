@@ -50,35 +50,45 @@ void PreCalculatePass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer>
 		state.indirectCommands.ssbo_StaticMesh_TwoSideSourceCommand = std::make_shared<StorageBlock>();
 	state.indirectCommands.ssbo_StaticMesh_TwoSideSourceCommand->WriteDataAsync(cmd, twoSideCommands.data(), twoSideCommands.size() * sizeof(IndirectDrawCommand));
 
-	// 阴影命令：每张 shadow map 各自一份，就地填进光源 Info 上的 ShadowViewDrawData。
-	// 必须在 AnlysisIndirectCommands 之后 —— 那些 view 的命令是"整条照抄主视图命令 + 换几何字段"，
-	// 主视图命令没填好就没有模板可抄。
 	{
-		auto fillShadow = [&](ShadowViewDrawData& view) { FillShadowViewCommands(state, view); };
-
+		std::vector<ShadowViewDrawData*> views;
 		for (auto& info : state.lights.dirLightInfos)
 		{
 			if (!info)
 				continue;
 			for (auto& cascade : info->cascades)
-				fillShadow(cascade.shadowDraw);
+				views.push_back(&cascade.shadowDraw);
 		}
 
 		for (auto& info : state.lights.spotLightInfos)
 			if (info)
-				fillShadow(info->shadowDraw);
+				views.push_back(&info->shadowDraw);
 
 		for (auto& info : state.lights.pointLightInfos)
 		{
 			if (!info)
 				continue;
 			for (auto& view : info->shadowDraw)
-				fillShadow(view);
+				views.push_back(&view);
 		}
 
 		for (auto& info : state.lights.areaLightInfos)
 			if (info)
-				fillShadow(info->shadowDraw);
+				views.push_back(&info->shadowDraw);
+
+		if (!views.empty())
+		{
+			using SharedLockType = IndirectDrawManager::SharedLockType;
+
+			// 一把读锁罩住全部 view：FillShadowViewCommands 里只做无锁查表，不需要各自加锁
+			IndirectDrawManager::Instance()->WithSharedLock(
+				{ SharedLockType::Mesh },
+				[&]()
+				{
+					std::for_each(std::execution::par, views.begin(), views.end(),
+						[&](ShadowViewDrawData* view) { FillShadowViewCommands(state, *view); });
+				});
+		}
 	}
 
 	// 半透明 OIT 专用：只在 OIT 模式下才有意义，Sorted 模式跳过以省掉每帧这份分析和上传的开销
@@ -333,8 +343,8 @@ void PreCalculatePass::FillShadowViewCommands(RenderState& state, ShadowViewDraw
 		{ renderIndex.twoSideIndex, state.indirectCommands.staticMesh_TwoSideCommand, view.twoSide },
 	};
 
-	using SharedLockType = IndirectDrawManager::SharedLockType;
-
+	// 这里不再自己加锁：调用方（Execute）已经用一次读锁把所有 view 一起罩住了 —— 本函数只是
+	// 内存拷贝 + 无锁查表，view 之间又互不重叠，没必要每个 view 各加解锁一次。
 	for (Job& job : jobs)
 	{
 		// 主视图命令数必须和分组数一致，否则模板和下标对不上，宁可整份丢掉也不要错位
@@ -346,48 +356,44 @@ void PreCalculatePass::FillShadowViewCommands(RenderState& state, ShadowViewDraw
 
 		job.dst.resize(job.sideIndex.size());
 
-		indirectManager->WithSharedLock(
-			{ SharedLockType::Mesh },
-			[&]()
+		// 内层串行：并行度放在 view 层（见 Execute 里的 par）。嵌套并行在 Parallel STL 里
+		// 会退化成一个线程执行内层，等于白付一次派发的开销。
+		for (size_t index = 0; index < job.sideIndex.size(); ++index)
+		{
+			const size_t meshIndex = job.sideIndex[index];
+
+			// 整条照抄：instanceCount / firstInstance 必须原样保留 —— firstInstance 是
+			// per-instance 数组下标，所有 shadow map 的命令靠它共用同一套
+			// TransformAndMaterialIndices / WorldAABB
+			IndirectDrawCommand& dst = job.dst[index];
+			dst = job.main[index];
+
+			if (dst.instanceCount == 0)
+				continue;
+
+			const auto& item = items[meshIndex];
+			const uint8_t level = view.itemLodLevels[meshIndex];
+
+			// 快路径：和主视图选的同一级，抄过来的几何字段本来就是对的
+			if (level == item.lodLevel)
+				continue;
+
+			const auto& lod = item.meshinfo.meshLod;
+			const std::shared_ptr<StaticMesh>& mesh = (level > 0 && lod)
+				? lod->At(level)
+				: item.meshinfo.mesh;
+
+			IndirectDrawMeta meta;
+			if (!mesh || !indirectManager->GetIndirectDrawMeta_LockFree(*mesh, meta))
 			{
-				std::for_each(std::execution::par_unseq, job.sideIndex.begin(), job.sideIndex.end(),
-					[&](const size_t& meshIndex) -> void
-					{
-						const size_t index = &meshIndex - job.sideIndex.data();
+				// 这一级没注册（区间估计漏了，或这帧刚被选中）—— 宁可不画也不错画
+				dst.instanceCount = 0;
+				continue;
+			}
 
-						// 整条照抄：instanceCount / firstInstance 必须原样保留 —— firstInstance 是
-						// per-instance 数组下标，所有 shadow map 的命令靠它共用同一套
-						// TransformAndMaterialIndices / WorldAABB
-						IndirectDrawCommand& dst = job.dst[index];
-						dst = job.main[index];
-
-						if (dst.instanceCount == 0)
-							return;
-
-						const auto& item = items[meshIndex];
-						const uint8_t level = view.itemLodLevels[meshIndex];
-
-						// 快路径：和主视图选的同一级，抄过来的几何字段本来就是对的
-						if (level == item.lodLevel)
-							return;
-
-						const auto& lod = item.meshinfo.meshLod;
-						const std::shared_ptr<StaticMesh>& mesh = (level > 0 && lod)
-							? lod->At(level)
-							: item.meshinfo.mesh;
-
-						IndirectDrawMeta meta;
-						if (!mesh || !indirectManager->GetIndirectDrawMeta_LockFree(*mesh, meta))
-						{
-							// 这一级没注册（区间估计漏了，或这帧刚被选中）—— 宁可不画也不错画
-							dst.instanceCount = 0;
-							return;
-						}
-
-						dst.indexCount = meta.indexCount;
-						dst.firstIndex = meta.firstIndex;
-						dst.vertexOffset = meta.vertexOffset;
-					});
-			});
+			dst.indexCount = meta.indexCount;
+			dst.firstIndex = meta.firstIndex;
+			dst.vertexOffset = meta.vertexOffset;
+		}
 	}
 }

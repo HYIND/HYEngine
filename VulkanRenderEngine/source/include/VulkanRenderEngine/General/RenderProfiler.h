@@ -37,11 +37,12 @@ enum class RenderProfileStep : uint32_t
 	WaitPrevFrame,			// 帧任务里各段（FlightSyncScope）等上一帧放行的总和，不算进各步骤
 	ProcessRetire,			// 帧开头的延迟资源回收（VKFramePipeline 的第 1 段）
 	SetupRenderState,
+	UpdateShadowAtlas,		// 方向光级联几何 + 每盏灯的图集子图分配
+	UpdateLODLevels,		// 主视图 + 每张 shadow map 的 SSE 选级
 	SetupIndirectDrawData,
 	PreCalculate,
 	Skinned,
-	PreSubmit,				// 预计算 + 蒙皮的提交与等待
-	ClearTargets,
+	PreSubmit,				// 清屏 + 预计算 + 蒙皮：同一条 cmd，一次提交并等待
 	SceneGraph,				// SceneRenderGraph 整体
 	Combin,
 	AutoExposure,
@@ -61,11 +62,12 @@ inline const char* RenderProfileStepName(RenderProfileStep step)
 	case RenderProfileStep::WaitPrevFrame:			return "等待上一帧";
 	case RenderProfileStep::ProcessRetire:			return "ProcessRetire";
 	case RenderProfileStep::SetupRenderState:		return "SetupRenderState";
+	case RenderProfileStep::UpdateShadowAtlas:		return "UpdateShadowAtlas";
+	case RenderProfileStep::UpdateLODLevels:		return "UpdateLODLevels";
 	case RenderProfileStep::SetupIndirectDrawData:	return "SetupIndirectDrawData";
 	case RenderProfileStep::PreCalculate:			return "PreCalculate";
 	case RenderProfileStep::Skinned:				return "Skinned";
-	case RenderProfileStep::PreSubmit:				return "预计算+蒙皮 提交";
-	case RenderProfileStep::ClearTargets:			return "清屏";
+	case RenderProfileStep::PreSubmit:				return "清屏+预计算 提交";
 	case RenderProfileStep::SceneGraph:				return "SceneRenderGraph";
 	case RenderProfileStep::Combin:					return "Combin";
 	case RenderProfileStep::AutoExposure:				return "AutoExposure";
@@ -85,8 +87,9 @@ inline const char* RenderProfileStepTip(RenderProfileStep step)
 	case RenderProfileStep::Queue:			return "从 PushFrame 到被流水线派发线程取走；在途帧满了时会变长";
 	case RenderProfileStep::WaitPrevFrame:	return "多帧并行时，各段开始前等上一帧做完同一段的时间（FlightSync），不计入各步骤";
 	case RenderProfileStep::ProcessRetire:	return "每帧第 1 段：VKContext::ProcessPendingCommand（提交图外 SubmitToQueue 攒下的命令，不等，通常为空）+ ProcessRetireAndPushFrameIndex（释放 GPU 已经用完的延迟资源）";
-	case RenderProfileStep::PreSubmit:		return "PreCalculate 与 Skinned 录完后的 SubmitNowAndWait，含 GPU 执行";
-	case RenderProfileStep::ClearTargets:	return "清 sceneColorBuffer / firstPersonColorBuffer 并等待";
+	case RenderProfileStep::UpdateShadowAtlas:	return "每帧重建阴影图集：方向光按相机视锥切级联（分割 / 光空间矩阵 / 包围球）、给每级和每盏灯分配子图。分配失败会截断后面的级联";
+	case RenderProfileStep::UpdateLODLevels:	return "主视图按屏幕像素误差、每张 shadow map 按 texel 误差各选一次级；纯 CPU，跟不透明 item 数 × shadow map 数成正比。此步必须在 SetupIndirectDrawData 之前，否则要用的低模级没建间接绘制段";
+	case RenderProfileStep::PreSubmit:		return "清 sceneColorBuffer / firstPersonColorBuffer，再录 PreCalculate 与 Skinned，末尾一次 SubmitNowAndWait（含 GPU 执行）。三者互不依赖，合进同一条 cmd 只排空一次 GPU";
 	case RenderProfileStep::SceneGraph:		return "SceneRenderGraph::Execute 整体（含等图内 GPU 工作做完），展开看每个 Pass 的 CPU / GPU 耗时";
 	case RenderProfileStep::AutoExposure:	return "Combin 后的全局直方图测光与局部曝光 bilateral 处理；直方图读回会等待 GPU";
 	case RenderProfileStep::Render2D:		return "VKRenderer2D：精灵 / 调试线叠到最终画面，含上传实例和绘制两次 SubmitNowAndWait；没有 2D 内容或 2D 层关闭时是空段";
@@ -133,7 +136,13 @@ struct RenderFrameProfile
 	int64_t startTimeUs = 0;			// 被派发线程取走、建成帧任务（VKFramePipeline::MakeJob）的时刻
 	int64_t endTimeUs = 0;				// 画完、放进完成队列的时刻
 
-	std::array<int64_t, size_t(RenderProfileStep::Count)> steps{};
+	// 固定容量的槽位，**不**按枚举数量定长：这个 struct 跨模块共享（渲染库写、编辑器读），
+	// 用 `Count` 定长的话每加 / 删一个步骤都是一次 ABI 变更 —— 旧的 obj 会按旧偏移读到
+	// steps 之后的 graphLayout，把 int64 当 shared_ptr 解引用（踩过一次：一开性能窗口就崩）。
+	static constexpr size_t kMaxProfileSteps = 32;
+	std::array<int64_t, kMaxProfileSteps> steps{};
+	static_assert(size_t(RenderProfileStep::Count) <= kMaxProfileSteps,
+		"步骤数超过槽位，调大 kMaxProfileSteps");
 
 	std::shared_ptr<const RenderGraphProfileLayout> graphLayout;
 	std::vector<RenderPassProfile> passes;	// 每个槽位只由执行该 Pass 的线程写
