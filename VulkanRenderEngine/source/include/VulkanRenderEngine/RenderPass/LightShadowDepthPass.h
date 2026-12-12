@@ -20,15 +20,9 @@ private:
 	};
 
 	struct SelfContext {
-		std::shared_ptr<AtlasMap> atlas = std::make_shared<AtlasMap>();
+		std::shared_ptr<AtlasMap> atlas;
+		std::shared_ptr<AtlasMap> areaAtlas;
 
-		// 面光源阴影用自己的一套图集:主图是 dir/spot/point/area 共同撑大的,而 EVSM 是 RGBA16F 且要两张,
-		// 共用的话聚光灯一多就白白摊上几十上百 MB 空矩形,反之面光源调大尺寸也会连累所有聚光灯。
-		// 这个 AtlasMap 留在 SelfContext 里是对的:它每帧重建,分配 id 自然从 0 开始,不会跨帧累积矩形
-		// (纹理本身不能每帧重建,见下方成员注释)
-		std::shared_ptr<AtlasMap> areaAtlas = std::make_shared<AtlasMap>(512, 512, 4096);
-
-		// 面光源模糊任务(纯 CPU 数据,每帧重建一次很便宜)
 		std::vector<AreaEvsmBlurParam> areaEvsmBlurParams;
 
 		uint32_t staticOneSideCommandSize = 0;
@@ -41,8 +35,6 @@ private:
 		std::shared_ptr<StorageBlock> ssbo_SkinnedMesh_TransformAndMaterialIndices;
 		std::shared_ptr<VertexBufferBlock> skinnedMesh_VertexBuffer;
 
-		std::shared_ptr<IndirectBufferBlock> oneSideIndirectCommandBuffer = std::make_shared<IndirectBufferBlock>();
-		std::shared_ptr<IndirectBufferBlock> twoSideIndirectCommandBuffer = std::make_shared<IndirectBufferBlock>();
 		std::shared_ptr<IndirectBufferBlock> skinnedOneSideIndirectCommandBuffer = std::make_shared<IndirectBufferBlock>();
 		std::shared_ptr<IndirectBufferBlock> skinnedTwoSideIndirectCommandBuffer = std::make_shared<IndirectBufferBlock>();
 
@@ -69,8 +61,6 @@ public:
 	virtual void Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state);
 
 private:
-	// atlas 服务 dir/spot/point,areaAtlas 单独服务面光源(两套图的子图坐标互不相干)
-	void CalculateShadowAtlas(RenderState& state, AtlasMap& atlas, AtlasMap& areaAtlas);
 	void SetupLightingData(SelfContext& ctx, std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state);
 	void DispatchAreaShadowEvsmBlur(SelfContext& ctx, const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, uint32_t atlasWidth, uint32_t atlasHeight);
 
@@ -80,6 +70,7 @@ private:
 		PreRecordLightType type;
 		std::vector<glm::mat4> shadowMatrices;
 		std::vector<DynamicViewport> viewPorts;
+		std::vector<const ShadowViewDrawData*> commandSources;
 
 		// 这一批的斜率深度偏移（depthBias slopeFactor）。depthBias 是每次绘制一个值，不能按视口区分，
 		// 所以偏移不同的灯不能放进同一批
@@ -99,6 +90,7 @@ private:
 			type = other.type;
 			shadowMatrices = std::move(other.shadowMatrices);
 			viewPorts = std::move(other.viewPorts);
+			commandSources = std::move(other.commandSources);
 			slopeBias = other.slopeBias;
 
 			ssbo_ShadowMatrices = std::move(other.ssbo_ShadowMatrices);
@@ -121,8 +113,16 @@ private:
 	void PreRecordCulling(
 		const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
 		SelfContext& ctx,
+		RenderState& state,
 		PreRecordData& data,
 		std::vector<bool>& shouldCullings
+	);
+	void UploadPerViewShadowCommands(
+		const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
+		const PreRecordData& data,
+		const std::vector<IndirectDrawCommand>& fallback,
+		std::vector<IndirectDrawCommand> ShadowViewDrawData::* member,
+		const std::shared_ptr<IndirectBufferBlock>& target
 	);
 	void PreRecordRenderScene(
 		const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,

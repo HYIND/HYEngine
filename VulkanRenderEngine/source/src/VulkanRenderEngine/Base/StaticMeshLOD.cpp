@@ -7,8 +7,14 @@
 
 namespace
 {
-	// 级数按三角形数裁，不一律 5 级：每级顶点是独立拷贝，5 级加起来约为原 mesh
-	// 的 93% 额外显存，一个几百面的小物件做满级纯属浪费。
+	// ── LOD 生成下限约束──
+	constexpr size_t kMinSourceTriangles = 64;		// 源低于此不生成 LOD
+	constexpr size_t kMinLodTriangles = 32;			// 任何一级的绝对下限，再少轮廓就塌成一根棍
+	constexpr float  kMinReduction = 0.85f;			// 一级至少砍掉 15%，否则不占档位
+
+	// 级数按三角形数裁，不一律跑满档位：每级顶点是独立拷贝，默认 4 档
+	// （0.75+0.5+0.25+0.125）加起来约是原网格顶点数的 1.625 倍，一个几百面的
+	// 小物件做满级纯属浪费。
 	size_t ChooseLevelCount(size_t triangleCount)
 	{
 		if (triangleCount < 500)   return 0;
@@ -17,8 +23,8 @@ namespace
 		return 4;
 	}
 
-	// 从 src 简到 ratio（相对 src 自身的索引数比例），产出新 mesh 与本次简化误差。
-	// 简化不动了（硬边/边界太多）或已退化时返回 nullptr —— 绝不能 push 一个 error=0
+	// 从 src（上一级）简到 stepRatio，产出新 mesh 与本次简化误差。
+	// 简化不动了（硬边/边界太多）或收益太小就返回 nullptr —— 绝不能 push 一个 error=0
 	// 的级，否则 SelectLOD 会把它当成"误差 0 = 完美"，整个场景切到最粗一级。
 	std::shared_ptr<StaticMesh> SimplifyOne(const StaticMesh& src, float stepRatio, float& outError)
 	{
@@ -27,12 +33,16 @@ namespace
 		const std::vector<unsigned int>& srcIndices = src.GetIndices();
 		const std::vector<Vertex>& srcVerts = src.GetVertices();
 
-		if (srcIndices.size() < 36 || srcVerts.empty())		// 少于 12 个三角形不值得简化
+		const size_t srcTriangles = srcIndices.size() / 3;
+		if (srcTriangles < kMinSourceTriangles || srcVerts.empty())
 			return nullptr;
 
-		size_t targetIndexCount = size_t(float(srcIndices.size()) * stepRatio);
-		targetIndexCount -= targetIndexCount % 3;
-		if (targetIndexCount < 12)
+		// 绝对下限优先于比例：最粗那一级也不能少于 kMinLodTriangles，否则细长物体会
+		// 塌成火柴棍。比例小到撞下限时，这一级实际就是 kMinLodTriangles，由下面的
+		// 收益判据决定要不要留。
+		const size_t targetTriangles = std::max(
+			size_t(double(srcTriangles) * double(stepRatio)), kMinLodTriangles);
+		if (targetTriangles >= srcTriangles)
 			return nullptr;
 
 		// destination 必须能容纳最坏情况 index_count 个元素（不是 targetIndexCount）
@@ -42,13 +52,16 @@ namespace
 		const size_t lodCount = meshopt_simplify(
 			lodIndices.data(), srcIndices.data(), srcIndices.size(),
 			&srcVerts[0].Position.x, srcVerts.size(), sizeof(Vertex),
-			targetIndexCount,
+			targetTriangles * 3,			// 直接用三角形数表达，不为对齐再写 -= %3
 			1e30f,							// 纯按三角形数简化，不因误差上限提前停
 			meshopt_SimplifyErrorAbsolute,	// result_error 直接用世界单位，省掉"乘包围球半径"
 			&resultError);
 
-		// 没简化动（拓扑约束把折叠全否了），或退化得没法用
-		if (lodCount >= size_t(float(srcIndices.size()) * 0.95f) || lodCount < 12)
+		// 退化到绝对下限以下，或者砍不掉 kMinReduction 那么多：这一级既省不了三角形
+		// 又白占一份显存和一个档位，后面的级还得从它再简一次，不如在这里收链。
+		if (lodCount < kMinLodTriangles * 3)
+			return nullptr;
+		if (lodCount >= size_t(double(srcIndices.size()) * double(kMinReduction)))
 			return nullptr;
 
 		lodIndices.resize(lodCount);
@@ -78,7 +91,7 @@ bool StaticMeshLOD::GenerateLevels(const std::shared_ptr<StaticMesh>& source,
 	if (srcIndexCount == 0)
 		return false;
 
-	static const std::vector<float> kDefaultRatios{ 0.5f, 0.25f, 0.125f, 0.06f };
+	static const std::vector<float> kDefaultRatios{ 0.75f, 0.5f, 0.25f, 0.125f };
 	const std::vector<float>& ratios = ratiosIn.empty() ? kDefaultRatios : ratiosIn;
 
 	const size_t maxLevels = std::min(ratios.size(), ChooseLevelCount(srcIndexCount / 3));
@@ -95,13 +108,18 @@ bool StaticMeshLOD::GenerateLevels(const std::shared_ptr<StaticMesh>& source,
 
 		// ratios 是"占源 mesh 的累积比例"，逐级简化要换算成"相对上一级"的步长
 		const float stepRatio = targetRatio / prevRatio;
-		if (stepRatio >= 0.95f)		// 比例没递减，再简化也没意义
+		// 只防"比例不再下降"（ratiosIn 传了重复值或非递减序列）；"砍得太少"由
+		// SimplifyOne 里的 kMinReduction 判，两个检查职责不重叠。
+		if (stepRatio >= 0.99f)
 			break;
 
 		float stepError = 0.0f;
 		std::shared_ptr<StaticMesh> next = SimplifyOne(*prev, stepRatio, stepError);
+		// 这一级砍不动就跳过，不能 break 连累后面：温和目标（0.75）常因硬边/边界
+		// 被拓扑卡住，而更激进的目标反而砍得动。跳过时 prev / prevRatio 不变，
+		// 下一级的 stepRatio 换算自动仍然对。
 		if (!next)
-			break;					// 这一级做不出来，后续级基于它也无从谈起
+			continue;
 
 		// 误差必须累积：LOD2 相对源的总误差 = LOD0→1 + LOD1→2，不是单次简化量。
 		// 不累积会让 LOD3 被判成"比实际精细得多"，远处直接糊成一片。

@@ -76,6 +76,10 @@ public:
 	float GetShadowDistance() const;
 	float GetCascadeSplitLambda() const;
 
+	// 级联 index 的 shadow map 边长（atlas 里分配的那块）。公式只依赖级联数和 shadowMapSize，
+	// 与相机、视锥、atlas 分配都无关，所以选 LOD（atlas 还没分配时）也能直接用。
+	uint32_t GetCascadeTileSize(uint32_t index) const;
+
 private:
 	glm::vec3 _direction;
 	float _luxIntensity = 1000.f;
@@ -83,6 +87,17 @@ private:
 	float _shadowDistance = 200.0f;		// 阴影距离（米），和相机远平面无关
 	float _cascadeSplitLambda = 0.75f;	// 级联切分比例：0 均匀 ~ 1 对数
 };
+
+struct CascadeSplit
+{
+	float nearPlane;
+	float farPlane;
+	glm::mat4 projection;
+};
+
+// 把 [near, far] 按 lambda 混合对数/均匀切成 cascadeCount 段。
+// 选级和阴影绘制必须用同一份切分，所以放在这里共用，不要各处再写一遍。
+std::vector<CascadeSplit> CalculateCascadeSplit(float fov, float aspect, float nearPlane, float farPlane, uint32_t cascadeCount, float lambda = 0.75f);
 
 class PointLight :public Light
 {

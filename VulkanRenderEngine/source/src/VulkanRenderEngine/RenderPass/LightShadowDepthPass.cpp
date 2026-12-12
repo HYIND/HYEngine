@@ -436,51 +436,6 @@ static void SetupAreaLightData(
 	meta_ssbo->WriteDataAsync(cmd, areaLightMetaInfos.data(), areaLightMetaInfos.size() * sizeof(AreaLightMetaInfo), 16);
 }
 
-struct CascadeSplit
-{
-	float nearPlane;
-	float farPlane;
-	glm::mat4 projection;
-};
-
-static std::vector<CascadeSplit> CalculateCascadeSplit(
-	float fov,
-	float aspect,
-	float nearPlane,
-	float farPlane,
-	uint32_t cascadeCount,
-	float lambda = 0.75f // lambda 控制对数 / 均匀混合：0 均匀，1 对数
-)
-{
-	if (cascadeCount <= 0)
-		return {};
-
-	lambda = std::clamp(lambda, 0.0f, 1.0f);
-
-	std::vector<CascadeSplit> splits;
-	splits.reserve(cascadeCount);
-
-	for (uint32_t i = 0; i < cascadeCount; ++i) {
-		float t0 = static_cast<float>(i) / cascadeCount;
-		float t1 = static_cast<float>(i + 1) / cascadeCount;
-
-		float logN = nearPlane * std::pow(farPlane / nearPlane, t0);
-		float logF = nearPlane * std::pow(farPlane / nearPlane, t1);
-
-		float uniN = nearPlane + (farPlane - nearPlane) * t0;
-		float uniF = nearPlane + (farPlane - nearPlane) * t1;
-
-		// 混合
-		float n = lambda * logN + (1.0f - lambda) * uniN;
-		float f = lambda * logF + (1.0f - lambda) * uniF;
-
-		glm::mat4 proj = vkPerspective(glm::radians(fov), aspect, n, f);
-		splits.push_back({ n, f,proj });
-	}
-
-	return splits;
-}
-
 struct alignas(16) LightProp
 {
 	glm::vec3 lightPos;
@@ -634,7 +589,12 @@ void LightShadowDepthPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, 
 	// LightingPass、RTR / RTGI、DDGI 都会绑定这些 SSBO 读 dirLightCount 等，指针为空时描述符不会被设置。
 	// 没有灯光时下面的 PreRecord* 会直接返回，开销只有几次小的上传。
 	auto& selfctx = registry.Get<SelfContext>("context");
-	state.lights.shadowAtlas = selfctx.atlas;
+	if (!state.lights.shadowAtlas)
+		state.lights.shadowAtlas = std::make_shared<AtlasMap>();
+	if (!state.lights.areaAtlas)
+		state.lights.areaAtlas = std::make_shared<AtlasMap>(512, 512, 4096);
+	selfctx.atlas = state.lights.shadowAtlas;
+	selfctx.areaAtlas = state.lights.areaAtlas;
 
 	// 面光源的 EVSM 矩图 + 它自己的深度图:两张同尺寸,和主 shadowAtlas 完全解耦。
 	// 尺寸在 Execute 里按 areaAtlas 的尺寸 Resize(不是主图的尺寸)。
@@ -661,23 +621,14 @@ void LightShadowDepthPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, 
 	state.lights.areaShadowEvsmAtlas = _areaShadowEvsm;
 	selfctx.areaEvsmBlurParams.clear();
 
-	CalculateShadowAtlas(state, *selfctx.atlas, *selfctx.areaAtlas);
 	auto cmd = VKCONTEXT->GetCommandBuffer();
 	SetupLightingData(selfctx, cmd, state);
 
-	// 阴影不跟随主视图降级：用 PreCalculatePass 额外生成的一份 LOD0 命令。
-	// 那份和主视图命令同长度、同顺序、同 firstInstance，所以下面共享的
-	// TransformAndMaterialIndices / WorldAABB 两个 SSBO 依然对得上。
-	// 本帧没有任何物体用到低模时它是空的，回落到主视图命令（此时两者内容完全一致）。
-	const auto& shadowOneSideCommands = state.indirectCommands.staticMesh_OneSideCommand_LOD0.empty()
-		? state.indirectCommands.staticMesh_OneSideCommand
-		: state.indirectCommands.staticMesh_OneSideCommand_LOD0;
-	const auto& shadowTwoSideCommands = state.indirectCommands.staticMesh_TwoSideCommand_LOD0.empty()
-		? state.indirectCommands.staticMesh_TwoSideCommand
-		: state.indirectCommands.staticMesh_TwoSideCommand_LOD0;
-
-	selfctx.staticOneSideCommandSize = (uint32_t)shadowOneSideCommands.size();
-	selfctx.staticTwoSideCommandSize = (uint32_t)shadowTwoSideCommands.size();
+	// 命令数只用来算两件事：剔除 shader 的 commandCount / per-view 跨距。逐 view 的命令内容
+	// 已经由 PreCalculatePass 填在光源 Info 上（ShadowViewDrawData::oneSide/twoSide），
+	// PreRecord* 直接从 CPU 侧按 view 上传，不再需要一份"共用模板"中转 buffer。
+	selfctx.staticOneSideCommandSize = (uint32_t)state.indirectCommands.staticMesh_OneSideCommand.size();
+	selfctx.staticTwoSideCommandSize = (uint32_t)state.indirectCommands.staticMesh_TwoSideCommand.size();
 	selfctx.skinnedOneSideCommandSize = state.indirectCommands.skinnedMesh_OneSideCommand.size();
 	selfctx.skinnedTwoSideCommandSize = state.indirectCommands.skinnedMesh_TwoSideCommand.size();
 	selfctx.ssbo_StaticMesh_TransformAndMaterialIndices = state.indirectCommands.ssbo_StaticMesh_TransformAndMaterialIndices;
@@ -685,8 +636,7 @@ void LightShadowDepthPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, 
 	selfctx.ssbo_SkinnedMesh_TransformAndMaterialIndices = state.indirectCommands.ssbo_SkinnedMesh_TransformAndMaterialIndices;
 	selfctx.skinnedMesh_VertexBuffer = (state.curFrameSkinnedData && state.curFrameSkinnedData->skinnedMesh_VertexBuffer) ? state.curFrameSkinnedData->skinnedMesh_VertexBuffer->buffer : nullptr;
 
-	selfctx.oneSideIndirectCommandBuffer->WriteDataAsync(cmd, shadowOneSideCommands.data(), shadowOneSideCommands.size() * sizeof(IndirectDrawCommand));
-	selfctx.twoSideIndirectCommandBuffer->WriteDataAsync(cmd, shadowTwoSideCommands.data(), shadowTwoSideCommands.size() * sizeof(IndirectDrawCommand));
+	// 蒙皮的命令没有 LOD，仍然是一份共享模板被 N 次 GPU 内拷贝复用
 	selfctx.skinnedOneSideIndirectCommandBuffer->WriteDataAsync(cmd, state.indirectCommands.skinnedMesh_OneSideCommand.data(), state.indirectCommands.skinnedMesh_OneSideCommand.size() * sizeof(IndirectDrawCommand));
 	selfctx.skinnedTwoSideIndirectCommandBuffer->WriteDataAsync(cmd, state.indirectCommands.skinnedMesh_TwoSideCommand.data(), state.indirectCommands.skinnedMesh_TwoSideCommand.size() * sizeof(IndirectDrawCommand));
 
@@ -877,87 +827,6 @@ void LightShadowDepthPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Ren
 
 }
 
-void LightShadowDepthPass::CalculateShadowAtlas(RenderState& state, AtlasMap& atlas, AtlasMap& areaAtlas)
-{
-	auto& dirLightInfos = state.lights.dirLightInfos;
-	auto& spotLightInfos = state.lights.spotLightInfos;
-	auto& pointLightInfos = state.lights.pointLightInfos;
-	auto& areaLightInfos = state.lights.areaLightInfos;
-
-	for (auto& info : dirLightInfos)
-	{
-		if (!info || !info->light || !info->light->GetCastShadow())continue;
-		auto& light = info->light;
-		uint32_t cascadeLevel = light->GetCascadeLevel();
-		uint32_t maxSize = std::max(1u, light->GetShadowMapSize());
-		uint32_t halfSize = std::max(1u, maxSize / 2);
-		for (uint32_t i = 0; i < cascadeLevel; i++)
-		{
-			uint32_t size = std::max(halfSize, uint32_t((float(cascadeLevel - i) / float(cascadeLevel)) * maxSize));
-			uint32_t id;
-			if (atlas.AllocateSpace(size, size, id))
-				info->cascades.push_back({ id ,0 });
-			else
-				break;
-		}
-
-		// 阴影距离和相机远平面分开：级联只在 [near, min(far, 阴影距离)] 内切分，
-		// 远平面再大也不会把近处级联拉远。超出阴影距离的部分在 shader 里按无阴影处理
-		float aspect = fabs(state.camera.projection[1][1] / state.camera.projection[0][0]);
-		const float nearPlane = state.camera.nearPlane;
-		const float shadowFar = std::max(std::min(state.camera.farPlane, light->GetShadowDistance()), nearPlane * 2.0f);
-		auto cascadeSplit = CalculateCascadeSplit(state.camera.fov, aspect, nearPlane, shadowFar,
-			info->cascades.size(), light->GetCascadeSplitLambda());
-
-		for (int i = 0; i < cascadeSplit.size(); i++)
-		{
-			info->cascades[i].lightSpaceMatrix = info->light->GetLightSpaceMatrixWithFrustumCorners(cascadeSplit[i].projection, state.camera.view, &info->cascades[i].center, &info->cascades[i].radius);
-			info->cascades[i].cascadePlaneDistance = cascadeSplit[i].farPlane;
-		}
-	}
-
-	for (auto& info : spotLightInfos)
-	{
-		if (!info || !info->light || !info->light->GetCastShadow())continue;
-		auto& light = info->light;
-		uint32_t id;
-		if (atlas.AllocateSpace(light->GetShadowMapSize(), light->GetShadowMapSize(), id))
-		{
-			info->atlas = std::make_shared<SpotLightInfo::Atlas>();
-			info->atlas->id = id;
-		}
-	}
-
-	// 面光源阴影:虚拟聚光灯视锥只占 atlas 里一块矩形区域。
-	// 这里分配到 areaAtlas(面光源专用图),不占主图 —— 原因见 SelfContext::areaAtlas 的注释
-	for (auto& info : areaLightInfos)
-	{
-		if (!info || !info->light || !info->light->GetCastShadow())continue;
-		auto& light = info->light;
-		uint32_t id;
-		if (areaAtlas.AllocateSpace(light->GetShadowMapSize(), light->GetShadowMapSize(), id))
-		{
-			info->atlas = std::make_shared<AreaLightInfo::Atlas>();
-			info->atlas->id = id;
-		}
-	}
-
-	for (auto& info : pointLightInfos)
-	{
-		if (!info || !info->light || !info->light->GetCastShadow())continue;
-		auto& light = info->light;
-		uint32_t id;
-
-		info->atlas = std::make_shared<PointLightInfo::Atlas>();
-		for (int i = 0; i < 6; i++)
-		{
-			if (atlas.AllocateSpace(light->GetShadowMapSize(), light->GetShadowMapSize(), info->atlas->ids[i]))
-				info->atlas->enable[i] = true;
-		}
-	}
-
-}
-
 struct FrustumCullingParams {
 	uint32_t commandCount = 0;
 	uint32_t commandsPerView = 0;
@@ -977,8 +846,6 @@ void LightShadowDepthPass::SetupLightingData(SelfContext& ctx, std::shared_ptr<V
 	SetupDirLightData(cmd, ctx.ssbo_dirLightMeta, ctx.ssbo_dirLightCascade, ctx.ssbo_dirLightCascadeDistances, state.lights.dirLightInfos, ctx.atlas, state.camera.farPlane, shadowDebugEntity);
 	SetupPointLightData(cmd, ctx.ssbo_pointLightMeta, state.lights.pointLightInfos, ctx.atlas);
 	SetupSpotLightData(cmd, ctx.ssbo_spotLightMeta, state.lights.spotLightInfos, ctx.atlas);
-	// 必须传 areaAtlas:面光源的 atlas id 是 areaAtlas 里分配的,拿主图查会找不到 id
-	// 进而把 castShadow 降级成 false —— 表现就是"面光源有光照但完全没有阴影"
 	SetupAreaLightData(cmd, ctx.ssbo_areaLightMeta, state.lights.areaLightInfos, ctx.areaAtlas);
 }
 
@@ -999,6 +866,7 @@ void LightShadowDepthPass::PreRecordDirAndSpotLight(std::vector<PreRecordData>& 
 
 	data.shadowMatrices.reserve(batch_max);
 	data.viewPorts.reserve(batch_max);
+	data.commandSources.reserve(batch_max);
 	shouldCullings.reserve(batch_max);
 
 	uint32_t count = 0;
@@ -1008,13 +876,14 @@ void LightShadowDepthPass::PreRecordDirAndSpotLight(std::vector<PreRecordData>& 
 
 		data.ssbo_ShadowMatrices->WriteDataAsync(cmd, data.shadowMatrices.data(), data.shadowMatrices.size() * sizeof(glm::mat4));
 
-		PreRecordCulling(cmd, ctx, data, shouldCullings);
+		PreRecordCulling(cmd, ctx, state, data, shouldCullings);
 		cmd->SubmitNow();
 
 		datas.push_back(std::move(data));
 
 		data.shadowMatrices.reserve(batch_max);
 		data.viewPorts.reserve(batch_max);
+		data.commandSources.reserve(batch_max);
 		count = 0;
 		shouldCullings.clear();
 		};
@@ -1042,6 +911,7 @@ void LightShadowDepthPass::PreRecordDirAndSpotLight(std::vector<PreRecordData>& 
 			beginView(slopeBias);
 			data.shadowMatrices.push_back(cascade.lightSpaceMatrix);
 			data.viewPorts.push_back({ rect.width, rect.height, rect.x ,rect.y });
+			data.commandSources.push_back(&cascade.shadowDraw);
 			shouldCullings.push_back(false);
 
 			count++;
@@ -1072,6 +942,7 @@ void LightShadowDepthPass::PreRecordDirAndSpotLight(std::vector<PreRecordData>& 
 		beginView(light->GetShadowSlopeBias());
 		data.shadowMatrices.push_back(mat);
 		data.viewPorts.push_back({ rect.width, rect.height, rect.x ,rect.y });
+		data.commandSources.push_back(&info->shadowDraw);
 		shouldCullings.push_back(true);
 
 		count++;
@@ -1098,6 +969,7 @@ void LightShadowDepthPass::PreRecordPointLight(std::vector<PreRecordData>& datas
 
 	data.shadowMatrices.reserve(batch_max);
 	data.viewPorts.reserve(batch_max);
+	data.commandSources.reserve(batch_max);
 	shouldCullings.resize(batch_max, true);
 	lightProps.reserve(batch_max);
 
@@ -1109,13 +981,14 @@ void LightShadowDepthPass::PreRecordPointLight(std::vector<PreRecordData>& datas
 		data.ssbo_ShadowMatrices->WriteDataAsync(cmd, data.shadowMatrices.data(), data.shadowMatrices.size() * sizeof(glm::mat4));
 		data.ssbo_LightProps->WriteDataAsync(cmd, lightProps.data(), lightProps.size() * sizeof(LightProp));
 
-		PreRecordCulling(cmd, ctx, data, shouldCullings);
+		PreRecordCulling(cmd, ctx, state, data, shouldCullings);
 		cmd->SubmitNow();
 
 		datas.push_back(std::move(data));
 
 		data.shadowMatrices.reserve(batch_max);
 		data.viewPorts.reserve(batch_max);
+		data.commandSources.reserve(batch_max);
 		count = 0;
 		lightProps.clear();
 		};
@@ -1172,6 +1045,7 @@ void LightShadowDepthPass::PreRecordPointLight(std::vector<PreRecordData>& datas
 			data.shadowMatrices.push_back(shadowTransforms[face]);
 			lightProps.push_back({ lightPos ,far_plane });
 			data.viewPorts.push_back(viewports[face]);
+			data.commandSources.push_back(&info->shadowDraw[face]);
 
 			count++;
 			if (count >= batch_max)
@@ -1198,6 +1072,7 @@ void LightShadowDepthPass::PreRecordAreaLight(std::vector<PreRecordData>& datas,
 
 	data.shadowMatrices.reserve(batch_max);
 	data.viewPorts.reserve(batch_max);
+	data.commandSources.reserve(batch_max);
 	shouldCullings.reserve(batch_max);
 	lightProps.reserve(batch_max);
 
@@ -1209,13 +1084,14 @@ void LightShadowDepthPass::PreRecordAreaLight(std::vector<PreRecordData>& datas,
 		data.ssbo_ShadowMatrices->WriteDataAsync(cmd, data.shadowMatrices.data(), data.shadowMatrices.size() * sizeof(glm::mat4));
 		data.ssbo_LightProps->WriteDataAsync(cmd, lightProps.data(), lightProps.size() * sizeof(AreaLightShadowProp));
 
-		PreRecordCulling(cmd, ctx, data, shouldCullings);
+		PreRecordCulling(cmd, ctx, state, data, shouldCullings);
 		cmd->SubmitNow();
 
 		datas.push_back(std::move(data));
 
 		data.shadowMatrices.reserve(batch_max);
 		data.viewPorts.reserve(batch_max);
+		data.commandSources.reserve(batch_max);
 		count = 0;
 		lightProps.clear();
 		shouldCullings.clear();
@@ -1251,6 +1127,7 @@ void LightShadowDepthPass::PreRecordAreaLight(std::vector<PreRecordData>& datas,
 		beginView(light->GetShadowSlopeBias());
 		data.shadowMatrices.push_back(mat);
 		data.viewPorts.push_back({ rect.width, rect.height, rect.x ,rect.y });
+		data.commandSources.push_back(&info->shadowDraw);
 		shouldCullings.push_back(true);
 		lightProps.push_back({ light->GetShadowEvsmExponent(), {0.0f, 0.0f, 0.0f} });
 
@@ -1281,6 +1158,7 @@ void LightShadowDepthPass::PreRecordAreaLight(std::vector<PreRecordData>& datas,
 void LightShadowDepthPass::PreRecordCulling(
 	const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
 	SelfContext& ctx,
+	RenderState& state,
 	PreRecordData& data,
 	std::vector<bool>& shouldCullings
 )
@@ -1328,16 +1206,7 @@ void LightShadowDepthPass::PreRecordCulling(
 			paramsUBO->WriteDataAsync(cmd, &params, sizeof(params));
 			paramsUBO->Barrier(cmd, BufferUsage::TransferWrite);
 
-			for (uint32_t i = 0; i < shadowMatrices.size(); i++)
-			{
-				DynamicBlock::MemCopyAsync(cmd,
-					ctx.oneSideIndirectCommandBuffer,
-					staticOneSideInidrectCommands,
-					ctx.staticOneSideCommandSize * sizeof(IndirectDrawCommand),
-					0,
-					i * ctx.staticOneSideCommandSize * sizeof(IndirectDrawCommand)
-				);
-			}
+			UploadPerViewShadowCommands(cmd, data, state.indirectCommands.staticMesh_OneSideCommand, &ShadowViewDrawData::oneSide, staticOneSideInidrectCommands);
 
 			if (!skipCulling)
 			{
@@ -1367,16 +1236,8 @@ void LightShadowDepthPass::PreRecordCulling(
 			paramsUBO->WriteDataAsync(cmd, &params, sizeof(params));
 			paramsUBO->Barrier(cmd, BufferUsage::TransferWrite);
 
-			for (uint32_t i = 0; i < shadowMatrices.size(); i++)
-			{
-				DynamicBlock::MemCopyAsync(cmd,
-					ctx.twoSideIndirectCommandBuffer,
-					staticTwoSideInidrectCommands,
-					ctx.staticTwoSideCommandSize * sizeof(IndirectDrawCommand),
-					0,
-					i * ctx.staticTwoSideCommandSize * sizeof(IndirectDrawCommand)
-				);
-			}
+			UploadPerViewShadowCommands(cmd, data, state.indirectCommands.staticMesh_TwoSideCommand,
+				&ShadowViewDrawData::twoSide, staticTwoSideInidrectCommands);
 
 			if (!skipCulling)
 			{
@@ -1604,31 +1465,31 @@ void LightShadowDepthPass::DispatchAreaShadowEvsmBlur(
 
 	auto dispatchPass = [&](const std::shared_ptr<Texture2D>& src, const std::shared_ptr<Texture2D>& dst,
 		const glm::ivec2& direction, const AreaEvsmBlurParam& param)
-	{
-		BlurParams params;
-		params.rect = glm::ivec4(int(param.rect.x), int(param.rect.y), int(param.rect.width), int(param.rect.height));
-		params.direction = direction;
-		params.radius = int(param.radius + 0.5f);
-		params.padding = 0;
+		{
+			BlurParams params;
+			params.rect = glm::ivec4(int(param.rect.x), int(param.rect.y), int(param.rect.width), int(param.rect.height));
+			params.direction = direction;
+			params.radius = int(param.radius + 0.5f);
+			params.padding = 0;
 
-		auto paramsUBO = std::make_shared<UniformBlock>(sizeof(BlurParams));
-		paramsUBO->WriteDataAsync(cmd, &params, sizeof(params));
-		paramsUBO->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::UniformRead);
+			auto paramsUBO = std::make_shared<UniformBlock>(sizeof(BlurParams));
+			paramsUBO->WriteDataAsync(cmd, &params, sizeof(params));
+			paramsUBO->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::UniformRead);
 
-		// 用 Barrier 而不是 TransitionLayout:同一张图在两个 pass 之间可能布局不变(都是 GENERAL),
-		// TransitionLayout 会提前返回,漏掉「写→读」这条执行依赖
-		dst->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
-		src->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
+			// 用 Barrier 而不是 TransitionLayout:同一张图在两个 pass 之间可能布局不变(都是 GENERAL),
+			// TransitionLayout 会提前返回,漏掉「写→读」这条执行依赖
+			dst->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+			src->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
 
-		ComputeBindingRecord binding;
-		binding.SetUniformBlock(paramsUBO, 0);
-		binding.SetUniformTexture(src, vk::ImageAspectFlagBits::eColor, 1);
-		binding.SetStorageImage(dst, vk::ImageAspectFlagBits::eColor, 2);
+			ComputeBindingRecord binding;
+			binding.SetUniformBlock(paramsUBO, 0);
+			binding.SetUniformTexture(src, vk::ImageAspectFlagBits::eColor, 1);
+			binding.SetStorageImage(dst, vk::ImageAspectFlagBits::eColor, 2);
 
-		_areaShadowEvsmBlurShader->Bind(cmd, binding);
-		cmd->dispatch((uint32_t(param.rect.width) + kWorkSize - 1) / kWorkSize,
-			(uint32_t(param.rect.height) + kWorkSize - 1) / kWorkSize, 1);
-	};
+			_areaShadowEvsmBlurShader->Bind(cmd, binding);
+			cmd->dispatch((uint32_t(param.rect.width) + kWorkSize - 1) / kWorkSize,
+				(uint32_t(param.rect.height) + kWorkSize - 1) / kWorkSize, 1);
+		};
 
 	for (int iteration = 0; iteration < kAreaShadowBlurIterations; ++iteration)
 	{
@@ -1641,4 +1502,31 @@ void LightShadowDepthPass::DispatchAreaShadowEvsmBlur(
 
 	// 交给光照侧采样的布局转换不在这里做:面光源可能整帧都被剔除(blur 不跑),那样这张图会停在
 	// 「颜色附件」布局上,LightingPass 采样就是布局不匹配。所以统一放到 Execute 末尾无条件转一次
+}
+
+void LightShadowDepthPass::UploadPerViewShadowCommands(
+	const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
+	const PreRecordData& data,
+	const std::vector<IndirectDrawCommand>& fallback,
+	std::vector<IndirectDrawCommand> ShadowViewDrawData::* member,
+	const std::shared_ptr<IndirectBufferBlock>& target)
+{
+	const uint32_t count = (uint32_t)data.shadowMatrices.size();
+	if (!target || fallback.empty() || count == 0)
+		return;
+
+	const uint64_t stride = fallback.size() * sizeof(IndirectDrawCommand);
+
+	// 一段一个 WriteDataAsync：源在 CPU 侧（PreCalculatePass 刚填好），不再走"先传一份共用模板、
+	// 再在 GPU 里拷 N 份"。命令数与原来的 N 次 CopyBuffer 同量级，但省掉那份中转 buffer。
+	for (uint32_t i = 0; i < count; ++i)
+	{
+		const ShadowViewDrawData* view = i < data.commandSources.size() ? data.commandSources[i] : nullptr;
+
+		const std::vector<IndirectDrawCommand>* src = &fallback;
+		if (view && (view->*member).size() == fallback.size())
+			src = &(view->*member);
+
+		target->WriteDataAsync(cmd, src->data(), stride, uint64_t(i) * stride);
+	}
 }

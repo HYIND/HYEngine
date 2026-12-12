@@ -3,8 +3,6 @@
 #include "VulkanRenderEngine/GlobalConfig.h"
 #include "SpinLock.h"
 #include <algorithm>
-#include <atomic>
-#include <limits>
 
 
 PreCalculatePass::PreCalculatePass()
@@ -51,6 +49,37 @@ void PreCalculatePass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer>
 	if (!state.indirectCommands.ssbo_StaticMesh_TwoSideSourceCommand)
 		state.indirectCommands.ssbo_StaticMesh_TwoSideSourceCommand = std::make_shared<StorageBlock>();
 	state.indirectCommands.ssbo_StaticMesh_TwoSideSourceCommand->WriteDataAsync(cmd, twoSideCommands.data(), twoSideCommands.size() * sizeof(IndirectDrawCommand));
+
+	// 阴影命令：每张 shadow map 各自一份，就地填进光源 Info 上的 ShadowViewDrawData。
+	// 必须在 AnlysisIndirectCommands 之后 —— 那些 view 的命令是"整条照抄主视图命令 + 换几何字段"，
+	// 主视图命令没填好就没有模板可抄。
+	{
+		auto fillShadow = [&](ShadowViewDrawData& view) { FillShadowViewCommands(state, view); };
+
+		for (auto& info : state.lights.dirLightInfos)
+		{
+			if (!info)
+				continue;
+			for (auto& cascade : info->cascades)
+				fillShadow(cascade.shadowDraw);
+		}
+
+		for (auto& info : state.lights.spotLightInfos)
+			if (info)
+				fillShadow(info->shadowDraw);
+
+		for (auto& info : state.lights.pointLightInfos)
+		{
+			if (!info)
+				continue;
+			for (auto& view : info->shadowDraw)
+				fillShadow(view);
+		}
+
+		for (auto& info : state.lights.areaLightInfos)
+			if (info)
+				fillShadow(info->shadowDraw);
+	}
 
 	// 半透明 OIT 专用：只在 OIT 模式下才有意义，Sorted 模式跳过以省掉每帧这份分析和上传的开销
 	if (state.option.transparentParams.mode == Scene3DRenderOption::TransparentMode::OIT)
@@ -188,15 +217,6 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 
 	auto& oneSideCommands = state.indirectCommands.staticMesh_OneSideCommand;
 	auto& twoSideCommands = state.indirectCommands.staticMesh_TwoSideCommand;
-	// 阴影用的 LOD0 版本：和上面两份一一对应（同长度、同顺序、同 firstInstance）
-	auto& oneSideCommandsLOD0 = state.indirectCommands.staticMesh_OneSideCommand_LOD0;
-	auto& twoSideCommandsLOD0 = state.indirectCommands.staticMesh_TwoSideCommand_LOD0;
-
-	oneSideCommandsLOD0.clear();
-	twoSideCommandsLOD0.clear();
-
-	// 本帧是否真的有人用到低模。为假时最后把两份 LOD0 命令清空，阴影端回落主视图命令
-	std::atomic<bool> lodUsed{ false };
 
 	if (renderIndex.oneSideIndex.empty() && renderIndex.twoSideIndex.empty() && !items.empty())
 	{
@@ -207,11 +227,10 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 	struct ProcessDatas {
 		std::vector<size_t>& sideIndex;
 		std::vector<IndirectDrawCommand>& commands;
-		std::vector<IndirectDrawCommand>& commandsLOD0;
 	};
 	std::vector<ProcessDatas> processDatas = {
-		{ renderIndex.oneSideIndex, oneSideCommands, oneSideCommandsLOD0},
-		{ renderIndex.twoSideIndex, twoSideCommands, twoSideCommandsLOD0}
+		{ renderIndex.oneSideIndex, oneSideCommands},
+		{ renderIndex.twoSideIndex, twoSideCommands}
 	};
 
 	size_t startInedx = 0;
@@ -224,13 +243,11 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 	{
 		auto& sideIndex = data.sideIndex;
 		auto& commands = data.commands;
-		auto& commandsLOD0 = data.commandsLOD0;
 
 		if (sideIndex.empty())
 			continue;
 
 		commands.resize(sideIndex.size());
-		commandsLOD0.resize(sideIndex.size());
 
 		using SharedLockType = IndirectDrawManager::SharedLockType;
 
@@ -245,10 +262,9 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 
 						auto& item = items[meshIndex];
 						auto& material = item.meshinfo.material;
-						auto& sourceMesh = item.meshinfo.mesh;	// 源 mesh（LOD0）：AABB 与阴影命令都用它
+						auto& sourceMesh = item.meshinfo.mesh;	// 源 mesh（LOD0）：AABB 恒用它
 
 						IndirectDrawCommand& command = commands[index];
-						IndirectDrawCommand& commandLOD0 = commandsLOD0[index];
 
 						auto& data = staticMesh_TransformAndMaterialIndices[startInedx + index];
 						data.model = item.transform;
@@ -283,35 +299,95 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 							command.firstInstance = startInedx + index;
 						}
 						geoData.materialIndex = uint32_t(data.materialIndex);
-
-						// 阴影用 LOD0 命令：默认与主视图命令完全相同（包括 instanceCount=0 的失败情况），
-						// 真选了低模时只替换三个几何字段。firstInstance 必须保持同一个值 —— 它指向
-						// per-instance 数组下标，两个命令数组靠这一点共用 TransformAndMaterialIndices / WorldAABB
-						commandLOD0 = command;
-						if (item.lodLevel > 0 && command.instanceCount > 0)
-						{
-							IndirectDrawMeta meta0;
-							if (indirectManager->GetIndirectDrawMeta_LockFree(*sourceMesh, meta0))
-							{
-								commandLOD0.indexCount = meta0.indexCount;
-								commandLOD0.firstIndex = meta0.firstIndex;
-								commandLOD0.vertexOffset = meta0.vertexOffset;
-
-								if (!lodUsed.load(std::memory_order_relaxed))
-									lodUsed.store(true, std::memory_order_relaxed);
-							}
-						}
 					});
 			});
 
 		startInedx += sideIndex.size();
 	}
+}
 
-	// 没人用低模（或低模 meta 全都没取到）时不要留两份完全等价的大数组：
-	// 清空后阴影端会回落到主视图命令，两者内容一致
-	if (!lodUsed.load(std::memory_order_relaxed))
+void PreCalculatePass::FillShadowViewCommands(RenderState& state, ShadowViewDrawData& view)
+{
+	auto indirectManager = IndirectDrawManager::Instance();
+
+	auto& items = state.objects.sceneStaticRenderData.opaqueItems;
+	auto& renderIndex = state.objects.sceneStaticRenderData.opaqueItems_renderIndex;
+
+	// itemLodLevels 按 opaqueItems 下标存。长度对不上说明这帧没选过级（比如级联 radius 还没
+	// 算出来的首帧、或者被 Clear 掉的未启用立方体面），直接留空：消费端看到空命令就不画这张图。
+	if (view.itemLodLevels.size() != items.size())
 	{
-		oneSideCommandsLOD0.clear();
-		twoSideCommandsLOD0.clear();
+		view.oneSide.clear();
+		view.twoSide.clear();
+		return;
+	}
+
+	struct Job {
+		const std::vector<size_t>& sideIndex;			// 命令下标 → opaqueItems 下标
+		const std::vector<IndirectDrawCommand>& main;	// 主视图命令，当模板用
+		std::vector<IndirectDrawCommand>& dst;
+	};
+
+	Job jobs[2] = {
+		{ renderIndex.oneSideIndex, state.indirectCommands.staticMesh_OneSideCommand, view.oneSide },
+		{ renderIndex.twoSideIndex, state.indirectCommands.staticMesh_TwoSideCommand, view.twoSide },
+	};
+
+	using SharedLockType = IndirectDrawManager::SharedLockType;
+
+	for (Job& job : jobs)
+	{
+		// 主视图命令数必须和分组数一致，否则模板和下标对不上，宁可整份丢掉也不要错位
+		if (job.main.size() != job.sideIndex.size())
+		{
+			job.dst.clear();
+			continue;
+		}
+
+		job.dst.resize(job.sideIndex.size());
+
+		indirectManager->WithSharedLock(
+			{ SharedLockType::Mesh },
+			[&]()
+			{
+				std::for_each(std::execution::par_unseq, job.sideIndex.begin(), job.sideIndex.end(),
+					[&](const size_t& meshIndex) -> void
+					{
+						const size_t index = &meshIndex - job.sideIndex.data();
+
+						// 整条照抄：instanceCount / firstInstance 必须原样保留 —— firstInstance 是
+						// per-instance 数组下标，所有 shadow map 的命令靠它共用同一套
+						// TransformAndMaterialIndices / WorldAABB
+						IndirectDrawCommand& dst = job.dst[index];
+						dst = job.main[index];
+
+						if (dst.instanceCount == 0)
+							return;
+
+						const auto& item = items[meshIndex];
+						const uint8_t level = view.itemLodLevels[meshIndex];
+
+						// 快路径：和主视图选的同一级，抄过来的几何字段本来就是对的
+						if (level == item.lodLevel)
+							return;
+
+						const auto& lod = item.meshinfo.meshLod;
+						const std::shared_ptr<StaticMesh>& mesh = (level > 0 && lod)
+							? lod->At(level)
+							: item.meshinfo.mesh;
+
+						IndirectDrawMeta meta;
+						if (!mesh || !indirectManager->GetIndirectDrawMeta_LockFree(*mesh, meta))
+						{
+							// 这一级没注册（区间估计漏了，或这帧刚被选中）—— 宁可不画也不错画
+							dst.instanceCount = 0;
+							return;
+						}
+
+						dst.indexCount = meta.indexCount;
+						dst.firstIndex = meta.firstIndex;
+						dst.vertexOffset = meta.vertexOffset;
+					});
+			});
 	}
 }

@@ -1,4 +1,5 @@
 #include "vkstdafx.h"
+#include "VulkanRenderEngine/Public.h"
 #include "VulkanRenderEngine/Base/Light.h"
 #include "VulkanRenderEngine/Base/StaticMesh.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
@@ -253,6 +254,48 @@ glm::mat4 DirLight::GetLightSpaceMatrixWithFrustumCorners(const glm::mat4& camer
 uint32_t DirLight::GetCascadeLevel() const
 {
 	return _cascadeLevel;
+}
+
+uint32_t DirLight::GetCascadeTileSize(uint32_t index) const
+{
+	// 与 LightShadowDepthPass 申请 atlas 子图时的表达式逐字一致：前几级按比例递减，
+	// 减到一半就夹住（再小下去级联边缘的 texel 拉伸太过）。
+	const uint32_t level = std::max(1u, _cascadeLevel);
+	const uint32_t maxSize = std::max(1u, _shadowMapSize);
+	const uint32_t halfSize = std::max(1u, maxSize / 2);
+	const uint32_t i = std::min(index, level - 1);
+	return std::max(halfSize, uint32_t((float(level - i) / float(level)) * maxSize));
+}
+
+std::vector<CascadeSplit> CalculateCascadeSplit(float fov, float aspect, float nearPlane,
+	float farPlane, uint32_t cascadeCount, float lambda)
+{
+	if (cascadeCount == 0 || nearPlane <= 0.0f || farPlane <= nearPlane)
+		return {};
+
+	lambda = std::clamp(lambda, 0.0f, 1.0f);
+
+	std::vector<CascadeSplit> splits;
+	splits.reserve(cascadeCount);
+
+	for (uint32_t i = 0; i < cascadeCount; ++i)
+	{
+		const float t0 = float(i) / float(cascadeCount);
+		const float t1 = float(i + 1) / float(cascadeCount);
+
+		const float logN = nearPlane * std::pow(farPlane / nearPlane, t0);
+		const float logF = nearPlane * std::pow(farPlane / nearPlane, t1);
+
+		const float uniN = nearPlane + (farPlane - nearPlane) * t0;
+		const float uniF = nearPlane + (farPlane - nearPlane) * t1;
+
+		const float n = lambda * logN + (1.0f - lambda) * uniN;
+		const float f = lambda * logF + (1.0f - lambda) * uniF;
+
+		splits.push_back({ n, f, vkPerspective(glm::radians(fov), aspect, n, f) });
+	}
+
+	return splits;
 }
 
 float DirLight::GetShadowDistance() const

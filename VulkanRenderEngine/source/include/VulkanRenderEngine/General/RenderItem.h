@@ -27,6 +27,13 @@ namespace VKRenderObjectData
 			StaticMeshInfo meshinfo;
 			uint8_t lodLevel = 0;		// 0 = 源 mesh；>0 为 SSE 选中的低模级
 
+			// 本帧**所有 shadow view**（每级联 / 每立方体面 / 每张图）里该 item 用到的最细 / 最粗级。
+			// 只服务于 SetupIndirectDrawData 的注册：阴影的级在 UpdateLODLevels 里就算完了，
+			// 但那时间接绘制段还没建，所以只能按区间把可能用到的级都注册上。
+			// 全 0 表示阴影侧没有用到低模。
+			uint8_t shadowLodMin = 0;
+			uint8_t shadowLodMax = 0;
+
 			const std::shared_ptr<StaticMesh>& DrawMesh() const
 			{
 				return (lodLevel > 0 && meshinfo.meshLod)

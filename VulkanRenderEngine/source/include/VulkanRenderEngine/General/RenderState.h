@@ -48,6 +48,30 @@ class SpotLight;
 class AreaLight;
 class AtlasMap;
 
+// 一张 shadow map 对应的绘制数据。
+// 按「shadow map」而不是按「光源」挂：一个光源可能对应多张 —— dir 有 N 个级联、point 有 6 面，
+// spot/area 各一张。只有按这个粒度分，每张图才能独立选级。
+struct ShadowViewDrawData
+{
+	// 每个 item 在这张 shadow map 下选中的 LOD 级，下标 = sceneStaticRenderData.opaqueItems 的下标
+	// （阴影只画不透明物体）。由 UpdateLODLevels 算一次，PreCalculatePass 填命令时只查表，
+	// 不重算 SSE —— 否则同一批 item 要被每个光源各算一遍，30 盏灯就是 30 倍的重复计算。
+	std::vector<uint8_t> itemLodLevels;
+
+	// 命令：长度分别等于主视图 oneSide / twoSide 的命令数，顺序与 firstInstance 必须和主视图
+	// 完全一致 —— 四个几何字段之外的东西都是照抄，这样所有 shadow map 才能共用同一套
+	// TransformAndMaterialIndices / WorldAABB per-instance 数据。
+	std::vector<IndirectDrawCommand> oneSide;
+	std::vector<IndirectDrawCommand> twoSide;
+
+	void Clear()
+	{
+		itemLodLevels.clear();
+		oneSide.clear();
+		twoSide.clear();
+	}
+};
+
 struct DirLightInfo
 {
 	std::shared_ptr<DirLight> light;
@@ -55,11 +79,13 @@ struct DirLightInfo
 	uint32_t entityId = UINT32_MAX;	// 所属实体，和 Scene3DRenderOption::shadowDebugEntity 比较
 
 	struct cascadeData {
-		uint32_t id;
+		uint32_t id = 0;					// atlas 子图 id，由 UpdateShadowAtlas 填；0 也可能是有效 id，看分配是否成功
 		float cascadePlaneDistance = 0;
-		glm::mat4 lightSpaceMatrix;
+		glm::mat4 lightSpaceMatrix = glm::mat4(1.0f);
 		float radius = 0;
-		glm::vec3 center;
+		glm::vec3 center = glm::vec3(0.0f);
+
+		ShadowViewDrawData shadowDraw;		// 一个级联一张 shadow map
 	};
 	std::vector<cascadeData> cascades;
 };
@@ -71,9 +97,11 @@ struct SpotLightInfo
 
 	struct Atlas
 	{
-		uint32_t id;
+		uint32_t id = 0;
 	};
 	std::shared_ptr<Atlas> atlas;
+
+	ShadowViewDrawData shadowDraw;		// 聚光灯只占一张
 };
 
 struct PointLightInfo
@@ -83,10 +111,13 @@ struct PointLightInfo
 
 	struct Atlas
 	{
-		uint32_t ids[6];
+		uint32_t ids[6] = { 0 };
 		bool enable[6] = { false };
 	};
 	std::shared_ptr<Atlas> atlas;
+
+	// 六面立方体阴影，每面一张 shadow map，所以每面独立选级
+	std::array<ShadowViewDrawData, 6> shadowDraw;
 };
 
 struct AreaLightInfo
@@ -97,9 +128,11 @@ struct AreaLightInfo
 	// 阴影 atlas 槛位(仿 SpotLightInfo::Atlas):面光源阴影用虚拟聚光灯视锥,和 Spot 光同样只占一块矩形区域
 	struct Atlas
 	{
-		uint32_t id;
+		uint32_t id = 0;
 	};
 	std::shared_ptr<Atlas> atlas;
+
+	ShadowViewDrawData shadowDraw;		// 面光源用虚拟聚光灯投影，同样只有一张
 };
 
 struct alignas(16) TransAndMaterialIndex
@@ -206,7 +239,9 @@ struct RenderState
 		std::shared_ptr<StorageBlock> ssbo_pointLightMeta;
 		std::shared_ptr<StorageBlock> ssbo_spotLightMeta;
 		std::shared_ptr<StorageBlock> ssbo_areaLightMeta;
+
 		std::shared_ptr<AtlasMap> shadowAtlas;
+		std::shared_ptr<AtlasMap> areaAtlas;
 		std::shared_ptr<Texture2D> areaShadowEvsmAtlas;
 	} lights;
 
@@ -225,13 +260,8 @@ struct RenderState
 		std::vector<IndirectDrawCommand> staticMesh_OneSideCommand;
 		std::vector<IndirectDrawCommand> staticMesh_TwoSideCommand;
 
-		// 阴影专用的一份 LOD0 命令：和上面两份**长度、顺序、firstInstance 完全一致**，
-		// 只有 indexCount/firstIndex/vertexOffset 三个几何字段换成源 mesh 的。
-		// 之所以能共享 TransformAndMaterialIndices / WorldAABB 两个 SSBO，就是因为
-		// firstInstance 没变——它指的是 per-instance 数组下标，跟 mesh 无关。
-		// 本帧没有任何物体用到低模时保持为空，消费端（LightShadowDepthPass）回落到上面那份。
-		std::vector<IndirectDrawCommand> staticMesh_OneSideCommand_LOD0;
-		std::vector<IndirectDrawCommand> staticMesh_TwoSideCommand_LOD0;
+		// 阴影命令不再放在这里：每张 shadow map 一份，挂在对应光源的 Info 结构上
+		// （ShadowViewDrawData::oneSide / twoSide），由 PreCalculatePass 直接填好。
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_TransformAndMaterialIndices;
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_WorldAABB;
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_GeometryRenderData;

@@ -2,6 +2,8 @@
 #include "VulkanRenderEngine/VKRenderer3D.h"
 
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
+#include "VulkanRenderEngine/Base/Light.h"
+#include "VulkanRenderEngine/Base/AtlasMap.h"
 
 #include "VulkanRenderEngine/RenderPass/GeometryPass.h"
 #include "VulkanRenderEngine/RenderPass/LightShadowDepthPass.h"
@@ -1431,6 +1433,7 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 		if (!skip)
 		{
 			SetupRenderState(*state, *data);
+			UpdateShadowAtlas(*state);
 			UpdateLODLevels(*state);
 		}
 	}
@@ -1660,6 +1663,138 @@ void VKRenderer3D::SetupRenderState(RenderState& state, const Frame3DData& data)
 	state.framebuffer.height = scr_height;
 }
 
+namespace
+{
+	// 阴影选级的阈值，单位是 shadow map 的 texel。
+	// 比主视图的 1.5 px 宽：PCF/EVSM 本来就把阴影糊掉了几个 texel，2~3 texel 的几何误差
+	// 在最终画面上看不出来，而多降一级省下的三角形是实打实的。
+	constexpr float kShadowThresholdTexels = 2.5f;
+
+	// 简化误差是在 mesh 局部空间算的，而距离是世界空间的。取 transform 三轴长度的最大值当
+	// 缩放因子（比取行列式稳：非均匀缩放时行列式会被压小，该降级的地方就不降了）。
+	float LodErrorScale(const glm::mat4& mat)
+	{
+		return std::max({ glm::length(glm::vec3(mat[0])),
+						  glm::length(glm::vec3(mat[1])),
+						  glm::length(glm::vec3(mat[2])) });
+	}
+}
+
+void VKRenderer3D::UpdateShadowAtlas(RenderState& state)
+{
+	auto& lights = state.lights;
+
+	// 图集每帧重建：id 从 0 开始按遍历顺序递增，不用维护"哪些 id 过期了"。
+	// 初始尺寸沿用原来的设定（主图 256、面光图 512，上限 4096）。
+	lights.shadowAtlas = std::make_shared<AtlasMap>();
+	lights.areaAtlas = std::make_shared<AtlasMap>(512, 512, 4096);
+
+	auto& atlas = *lights.shadowAtlas;
+	auto& areaAtlas = *lights.areaAtlas;
+
+	// 相机没就绪时 fov / 近平面是退化值，投影矩阵会变成垃圾，此时不建级联也就没有阴影
+	const bool canCascade = state.camera.fov > 1e-3f && state.camera.nearPlane > 0.0f
+		&& state.camera.farPlane > state.camera.nearPlane;
+
+	// ── 方向光：级联几何 + 子图分配一起做 ──
+	// 级联几何（分割、光空间矩阵、包围球）原来在 LightShadowDepthPass 里算，但那边太晚：
+	// LOD 选级要用包围球半径，而选级必须早于 SetupIndirectDrawData。所以整段挪到 update 阶段，
+	// shadow pass 只负责画。
+	for (auto& info : lights.dirLightInfos)
+	{
+		if (!info || !info->light || !info->light->GetCastShadow())
+			continue;
+
+		const auto& light = *info->light;
+		const uint32_t cascadeLevel = std::max(1u, light.GetCascadeLevel());
+
+		if (!canCascade)
+		{
+			info->cascades.clear();
+			continue;
+		}
+
+		const float aspect = std::abs(state.camera.projection[1][1] / state.camera.projection[0][0]);
+		const float nearPlane = state.camera.nearPlane;
+		// 阴影距离和相机远平面分开：级联只在 [near, min(far, 阴影距离)] 内切分，
+		// 远平面再大也不会把近处级联拉远。超出阴影距离的部分在 shader 里按无阴影处理
+		const float shadowFar = std::max(std::min(state.camera.farPlane, light.GetShadowDistance()), nearPlane * 2.0f);
+
+		const auto splits = CalculateCascadeSplit(state.camera.fov, aspect, nearPlane, shadowFar, cascadeLevel, light.GetCascadeSplitLambda());
+
+		// 先按级联数建好槽位（shadowDraw 挂在 cascadeData 上，UpdateLODLevels 要用），
+		// 再逐个算几何、分配子图。分配失败就截断：后面的级联这一帧不画。
+		info->cascades.resize(splits.size());
+		for (uint32_t i = 0; i < uint32_t(info->cascades.size()); ++i)
+		{
+			auto& cascade = info->cascades[i];
+			cascade.lightSpaceMatrix = light.GetLightSpaceMatrixWithFrustumCorners(
+				splits[i].projection, state.camera.view, &cascade.center, &cascade.radius);
+			cascade.cascadePlaneDistance = splits[i].farPlane;
+
+			uint32_t id = 0;
+			const uint32_t size = light.GetCascadeTileSize(i);
+			if (!atlas.AllocateSpace(size, size, id))
+			{
+				info->cascades.resize(i);
+				break;
+			}
+			cascade.id = id;
+		}
+	}
+
+	// ── 聚光灯：一张 ──
+	for (auto& info : lights.spotLightInfos)
+	{
+		if (!info || !info->light || !info->light->GetCastShadow())
+			continue;
+
+		uint32_t id = 0;
+		const uint32_t size = std::max(1u, info->light->GetShadowMapSize());
+		if (!atlas.AllocateSpace(size, size, id))
+			continue;
+
+		if (!info->atlas)
+			info->atlas = std::make_shared<SpotLightInfo::Atlas>();
+		info->atlas->id = id;
+	}
+
+	// ── 点光源：六面各一张，未分到的那面标记出来（后面的 PreRecord 会跳过它） ──
+	for (auto& info : lights.pointLightInfos)
+	{
+		if (!info || !info->light || !info->light->GetCastShadow())
+			continue;
+
+		const uint32_t size = std::max(1u, info->light->GetShadowMapSize());
+		if (!info->atlas)
+			info->atlas = std::make_shared<PointLightInfo::Atlas>();
+
+		for (uint32_t face = 0; face < uint32_t(std::size(info->atlas->ids)); ++face)
+		{
+			uint32_t id = 0;
+			info->atlas->enable[face] = atlas.AllocateSpace(size, size, id);
+			if (info->atlas->enable[face])
+				info->atlas->ids[face] = id;
+		}
+	}
+
+	// ── 面光源：虚拟聚光灯视锥只占一块矩形，分到 areaAtlas（不占主图） ──
+	for (auto& info : lights.areaLightInfos)
+	{
+		if (!info || !info->light || !info->light->GetCastShadow())
+			continue;
+
+		uint32_t id = 0;
+		const uint32_t size = std::max(1u, info->light->GetShadowMapSize());
+		if (!areaAtlas.AllocateSpace(size, size, id))
+			continue;
+
+		if (!info->atlas)
+			info->atlas = std::make_shared<AreaLightInfo::Atlas>();
+		info->atlas->id = id;
+	}
+}
+
 void VKRenderer3D::UpdateLODLevels(RenderState& state)
 {
 	// pixelsPerWorldUnit = 屏幕高度 / (2 tan(fovY/2))：1 世界单位在距离 1 处占多少像素。
@@ -1671,49 +1806,206 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 
 	const glm::vec3 camPos = state.camera.position;
 
-	auto update = [&](auto& items)
+	auto& opaqueItems = state.objects.sceneStaticRenderData.opaqueItems;
+	auto& transparentItems = state.objects.sceneStaticRenderData.transparentItems;
+
+	// 主视图和阴影共用同一条选级公式，只有 ppwu、距离、阈值不同
+	auto levelOf = [](const std::shared_ptr<StaticMeshLOD>& lod, float ppwu, float distance,
+		float errorScale, float thresholdPixels) -> uint8_t
 		{
-			if (!canSelect)
+			if (!lod || lod->Count() == 0 || ppwu <= 0.0f)
+				return 0;
+
+			const size_t level = SelectLOD(*lod, ppwu, distance, errorScale, thresholdPixels);
+			return uint8_t(std::min<size_t>(level, 255));
+		};
+
+	// 世界 AABB 只算一遍：主视图要拿它算相机距离，每张 shadow map 也要拿它算光源距离。
+	// 不缓存的话 30 张图 × 5000 个 item 就是 15 万次重复变换。只在本次调用内存活，不进成员。
+	std::vector<AABB> worldAABBs(opaqueItems.size());
+
+	std::for_each(std::execution::par_unseq, opaqueItems.begin(), opaqueItems.end(),
+		[&](auto& item)
+		{
+			const size_t i = size_t(&item - opaqueItems.data());
+
+			AABB worldAABB;
+			if (canSelect && item.meshinfo.mesh)
 			{
-				std::for_each(std::execution::par_unseq, items.begin(), items.end(),
-					[&](auto& item)
-					{
-						item.lodLevel = 0;
-					});
+				worldAABB = item.meshinfo.mesh->GetAABB();
+				worldAABB.MakeTransform(item.transform);
+			}
+			worldAABBs[i] = worldAABB;
+
+			if (!worldAABB.isValid())
+			{
+				item.lodLevel = 0;
 				return;
 			}
 
-			std::for_each(std::execution::par_unseq, items.begin(), items.end(),
-				[&](auto& item)
+			// 距离取 LOD0 世界包围盒到相机的**最近**距离，不是中心距离：紧贴相机的一大块地面，
+			// 中心可能在几十米外，用中心算会直接跳到最粗一级。
+			const glm::vec3 closest = glm::clamp(camPos, worldAABB.min, worldAABB.max);
+			item.lodLevel = levelOf(item.meshinfo.meshLod, pixelsPerWorldUnit,
+				glm::length(camPos - closest), LodErrorScale(item.transform), 1.5f);
+		});
+
+	// 透明物体不投阴影，它的 AABB 不进 worldAABBs，现算
+	std::for_each(std::execution::par_unseq, transparentItems.begin(), transparentItems.end(),
+		[&](auto& item)
+		{
+			AABB worldAABB;
+			if (canSelect && item.meshinfo.mesh)
+			{
+				worldAABB = item.meshinfo.mesh->GetAABB();
+				worldAABB.MakeTransform(item.transform);
+			}
+
+			if (!worldAABB.isValid())
+			{
+				item.lodLevel = 0;
+				return;
+			}
+
+			const glm::vec3 closest = glm::clamp(camPos, worldAABB.min, worldAABB.max);
+			item.lodLevel = levelOf(item.meshinfo.meshLod, pixelsPerWorldUnit,
+				glm::length(camPos - closest), LodErrorScale(item.transform), 1.5f);
+		});
+
+	// ── 阴影选级 ──
+	auto& lights = state.lights;
+	// 阴影选级：图集和级联几何都已在 UpdateShadowAtlas 里算好，这里只做"texel 密度 → 级"。
+
+	// 每张 shadow map 各自选级，所以同一个 item 在不同 view 下可能落在不同的级。注册要覆盖
+	// 所有 view 用到的范围，这里先在局部累加：min 从 255 起（没有 view 时保持 255，最后归一成 0），
+	// max 从 0 起。只在本次调用内存活，不进成员。
+	std::vector<uint8_t> shadowMin(opaqueItems.size(), 255);
+	std::vector<uint8_t> shadowMax(opaqueItems.size(), 0);
+
+	// 一张 shadow map 独立选级。判据用这张图自己的 texel 密度，而不是屏幕像素密度 ——
+	// 阴影的分辨率通常比屏幕低一个数量级，所以它本来就能容忍比主视图粗得多的几何。
+	auto fill = [&](ShadowViewDrawData& view, const glm::vec3& lightPos, float ppwu, bool orthographic)
+		{
+			view.itemLodLevels.resize(opaqueItems.size());
+
+			if (pixelsPerWorldUnit <= 0.0f || ppwu <= 0.0f)
+			{
+				std::fill(view.itemLodLevels.begin(), view.itemLodLevels.end(), uint8_t(0));
+				return;
+			}
+
+			for (size_t i = 0; i < opaqueItems.size(); ++i)
+			{
+				const auto& item = opaqueItems[i];
+
+				// 正交投影没有 1/d 衰减：距离固定成 1，ppwu 就退化成"每世界单位多少 texel"，
+				// levelOf 里的 error * ppwu / 1 恰好是"误差占几个 texel"。
+				float distance = 1.0f;
+				if (!orthographic)
 				{
-					auto& lod = item.meshinfo.meshLod;
-					if (!lod || lod->Count() == 0 || !item.meshinfo.mesh)
+					const AABB& worldAABB = worldAABBs[i];
+					if (worldAABB.isValid())
 					{
-						item.lodLevel = 0;
-						return;
+						const glm::vec3 closest = glm::clamp(lightPos, worldAABB.min, worldAABB.max);
+						distance = glm::length(lightPos - closest);
 					}
+				}
 
-					// 距离取 LOD0 世界包围盒到相机的**最近**距离，不是中心距离：紧贴相机的一大块地面，
-					// 中心可能在几十米外，用中心算会直接跳到最粗一级。
-					AABB worldAABB = item.meshinfo.mesh->GetAABB();
-					worldAABB.MakeTransform(item.transform);
-					const glm::vec3 closest = glm::clamp(camPos, worldAABB.min, worldAABB.max);
-					const float distance = glm::length(camPos - closest);
+				const uint8_t level = levelOf(item.meshinfo.meshLod, ppwu, distance,
+					LodErrorScale(item.transform), kShadowThresholdTexels);
 
-					// 简化误差是局部空间的，距离是世界空间的：带缩放的模型必须把误差一起缩放，
-					// 否则放大 10 倍会被判成误差只有 1/10，切级过于激进、远处糊掉。
-					const glm::mat4& mat = item.transform;
-					const float errorScale = std::max({ glm::length(glm::vec3(mat[0])),
-														glm::length(glm::vec3(mat[1])),
-														glm::length(glm::vec3(mat[2])) });
-
-					const size_t level = SelectLOD(*lod, pixelsPerWorldUnit, distance, errorScale);
-					item.lodLevel = uint8_t(std::min<size_t>(level, 255));
-				});
+				view.itemLodLevels[i] = level;
+				shadowMin[i] = std::min(shadowMin[i], level);
+				shadowMax[i] = std::max(shadowMax[i], level);
+			}
 		};
 
-	update(state.objects.sceneStaticRenderData.opaqueItems);
-	update(state.objects.sceneStaticRenderData.transparentItems);
+	// 方向光：每个级联一张图。radius 是级联包围球半径，正交投影的宽高就是 2*radius。
+	for (auto& info : lights.dirLightInfos)
+	{
+		if (!info || !info->light)
+			continue;
+
+		const auto& light = *info->light;
+
+		for (uint32_t i = 0; i < uint32_t(info->cascades.size()); ++i)
+		{
+			auto& cascade = info->cascades[i];
+
+			// radius 为 0 说明这一帧没算出有效视锥（相机没就绪），没有可选的图
+			if (cascade.radius <= 0.0f)
+			{
+				cascade.shadowDraw.Clear();
+				continue;
+			}
+
+			const uint32_t tile = light.GetCascadeTileSize(i);
+			fill(cascade.shadowDraw, glm::vec3(0.0f), float(tile) / (2.0f * cascade.radius), true);
+		}
+	}
+
+	// 聚光灯：一张。图集本帧已分配，没分到（atlas 为空）就说明这张阴影图这帧不画，不必选级。
+	for (auto& info : lights.spotLightInfos)
+	{
+		if (!info || !info->light || !info->atlas)
+			continue;
+
+		const auto& light = *info->light;
+		const uint32_t tile = std::max(1u, light.GetShadowMapSize());
+
+		// GetOuterCutOffAngle 是**半角**（度）：SpotLight::GetLightSpaceMatrix 里用的是
+		// radians(angle * 2)，所以这里 tan(半角) 才是投影的半宽比例。
+		const float halfAngle = glm::radians(std::max(light.GetOuterCutOffAngle(), 0.5f));
+		const float ppwu = float(tile) / (2.0f * std::tan(halfAngle));
+
+		fill(info->shadowDraw, light.GetPosition(), ppwu, false);
+	}
+
+	// 点光源：六面各一张，未分到的面不画也不选
+	for (auto& info : lights.pointLightInfos)
+	{
+		if (!info || !info->light || !info->atlas)
+			continue;
+
+		const auto& light = *info->light;
+		const uint32_t tile = std::max(1u, light.GetShadowMapSize());
+
+		for (uint32_t face = 0; face < uint32_t(info->shadowDraw.size()); ++face)
+		{
+			if (!info->atlas->enable[face])
+				continue;
+
+			// 立方体面是 90 度视锥：2 * tan(45°) = 2，所以 ppwu 就是 tile / 2
+			fill(info->shadowDraw[face], light.GetPosition(), float(tile) * 0.5f, false);
+		}
+	}
+
+	// 面光源：虚拟聚光灯投影，一张
+	for (auto& info : lights.areaLightInfos)
+	{
+		if (!info || !info->light || !info->atlas)
+			continue;
+
+		const auto& light = *info->light;
+		const uint32_t tile = std::max(1u, light.GetShadowMapSize());
+
+		// GetShadowConeAngle 是**全角**（度）：AreaLight::GetLightSpaceMatrix 里直接
+		// radians(angle)，所以这里要用半角。
+		const float coneAngle = glm::radians(std::max(light.GetShadowConeAngle(), 1.0f));
+		const float ppwu = float(tile) / (2.0f * std::tan(coneAngle * 0.5f));
+
+		fill(info->shadowDraw, light.GetPosition(), ppwu, false);
+	}
+
+	// 写回 item。没有任何 shadow view 时 min 仍是 255（相当于"阴影不需要低模"），归一成 0；
+	// 有 view 但全部选 0 级时 min 本来就是 0，不受影响。
+	std::for_each(std::execution::par_unseq, opaqueItems.begin(), opaqueItems.end(),
+		[&](auto& item)
+		{
+			const size_t i = size_t(&item - opaqueItems.data());
+			item.shadowLodMin = shadowMin[i] == 255 ? uint8_t(0) : shadowMin[i];
+			item.shadowLodMax = shadowMax[i];
+		});
 }
 
 void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
@@ -1756,19 +2048,29 @@ void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
 							willUpdateSkinneds.insert(mesh.get());
 					}
 
-					// LOD 低模不在 items 里（items 只持源 mesh），必须单独登记：
-					// 没 Setup 就没有间接绘制段，GetIndirectDrawMeta 取不到，那一级等于画不出来。
-					// 只登记**本帧选中的那一级**（lodLevels 已在 SetupRenderState 阶段算好）：
-					// 全链登记等于每帧给从不上屏的级别付一次顶点/索引上传，白烧带宽。
-					// 没被选中的级别这一帧本来就不画，等哪一帧真被选中，它的
-					// GetNeedUpdateIndirectDraw() 仍是 true，那时再登记也来得及。
 					if constexpr (std::is_same_v<MeshType, StaticMesh>)
 					{
-						if (item.lodLevel > 0)
+						const auto& lod = item.meshinfo.meshLod;
+						if (lod && lod->Count() > 0)
 						{
-							const auto& lodMesh = item.DrawMesh();
-							if (lodMesh && lodMesh != mesh && lodMesh->GetNeedUpdateIndirectDraw())
-								willUpdateMeshs.insert(lodMesh.get());
+							uint32_t lo = item.lodLevel;
+							uint32_t hi = item.lodLevel;
+							if (item.shadowLodMax > 0)
+							{
+								lo = std::min<uint32_t>(lo, item.shadowLodMin);
+								hi = std::max<uint32_t>(hi, item.shadowLodMax);
+							}
+
+							// At 会把越界的级 clamp 到最粗一级，所以 hi 不必再和 Count() 比
+							for (uint32_t level = lo; level <= hi; ++level)
+							{
+								if (level == 0)
+									continue;
+
+								const auto& lodMesh = lod->At(level);
+								if (lodMesh && lodMesh != mesh && lodMesh->GetNeedUpdateIndirectDraw())
+									willUpdateMeshs.insert(lodMesh.get());
+							}
 						}
 					}
 				}
