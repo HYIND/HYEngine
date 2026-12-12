@@ -1,4 +1,5 @@
 #include "RenderProfilerPanel.h"
+#include "ProfilerStyle.h"
 #include "EditorApp.h"
 #include "RenderEngine/Renderer.h"
 #include "VulkanRenderEngine/General/RenderProfiler.h"
@@ -150,13 +151,16 @@ namespace
 		return renderer->GetRenderProfiler();
 	}
 
-	// 绿 → 黄 → 红
+	// 绿 → 黄 → 红。三端都在中高亮度上：表格行有 0.15 的彩色底纹，而这几个颜色
+	// 会叠在底纹上显示，暗色版本（原红 0.86,0.27,0.23 / 绿 0.22,0.60,0.34）在纯黑底上
+	// 就只有 4.5 上下，铺上底色后跌到 3.4~3.9，"越热的行越难读"。
+	// 提亮后三端在任意底色上都不低于 4.66（红） / 8.4（绿、黄），见 ProfilerStyle.h。
 	ImVec4 HeatColor(float t)
 	{
 		t = std::clamp(t, 0.0f, 1.0f);
-		const ImVec4 green(0.22f, 0.60f, 0.34f, 1.0f);
+		const ImVec4 green(0.36f, 0.84f, 0.50f, 1.0f);
 		const ImVec4 yellow(0.85f, 0.70f, 0.20f, 1.0f);
-		const ImVec4 red(0.86f, 0.27f, 0.23f, 1.0f);
+		const ImVec4 red(0.96f, 0.40f, 0.34f, 1.0f);
 		const ImVec4& a = t < 0.5f ? green : yellow;
 		const ImVec4& b = t < 0.5f ? yellow : red;
 		const float k = t < 0.5f ? t * 2.0f : (t - 0.5f) * 2.0f;
@@ -660,6 +664,10 @@ namespace
 		ImGui::TableSetupColumn("占比", ImGuiTableColumnFlags_WidthStretch, 0.8f);
 		ImGui::TableHeadersRow();
 
+		// 行背景按绘制顺序递增取色：总耗时行 → 各 step → 展开的 Pass。收起/展开 Pass 会让
+		// 后面行的颜色整体平移，这是按行号取色的固有表现 —— 颜色只是装饰，不承载语义。
+		int rowIndex = 0;
+
 		const double frameAvg = agg.total.Avg();
 		const double graphAvg = agg.steps[size_t(RenderProfileStep::SceneGraph)].Avg();
 
@@ -682,6 +690,7 @@ namespace
 
 		// 总耗时行
 		ImGui::TableNextRow();
+		ProfilerStyle::RowBackground(rowIndex++);
 		ImGui::TableSetColumnIndex(0);
 		ImGui::TreeNodeEx("单帧耗时", ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanFullWidth);
 		numberCells(agg.total, true, nullptr);
@@ -695,6 +704,7 @@ namespace
 			const bool outsideFrame = step == RenderProfileStep::Analysis || step == RenderProfileStep::Queue;
 
 			ImGui::TableNextRow();
+			ProfilerStyle::RowBackground(rowIndex++);
 			ImGui::TableSetColumnIndex(0);
 			ImGui::PushID(int(k));
 			bool open = false;
@@ -731,8 +741,8 @@ namespace
 					ImGui::TextDisabled("—");
 			}
 			ImGui::TableSetColumnIndex(ColShare);
-			if (!outsideFrame && frameAvg > 0.0)
-				ImGui::Text("%.1f%%", st.Avg() / frameAvg * 100.0);
+			if (!outsideFrame)
+				ProfilerStyle::ShareBar(st.Avg(), frameAvg);
 
 			if (step != RenderProfileStep::SceneGraph || !open)
 				continue;
@@ -769,6 +779,7 @@ namespace
 					const bool skipped = ps.executedFrames == 0;
 
 					ImGui::TableNextRow();
+					ProfilerStyle::RowBackground(rowIndex++);
 					ImGui::TableSetColumnIndex(0);
 					ImGui::PushID(1000 + i);
 					const bool selected = s.selectedPass == i;
@@ -836,8 +847,8 @@ namespace
 					ImGui::TableSetColumnIndex(ColFrameBegin);
 					ImGui::Text("%.2f", Ms(ps.frameBegin.Avg()));
 					ImGui::TableSetColumnIndex(ColShare);
-					if (!skipped && ps.gpuFrames > 0 && graphAvg > 0.0)
-						ImGui::Text("%.1f%%", ps.gpu.Avg() / graphAvg * 100.0);
+					if (!skipped && ps.gpuFrames > 0)
+						ProfilerStyle::ShareBar(ps.gpu.Avg(), graphAvg);
 				}
 			}
 			ImGui::TreePop();

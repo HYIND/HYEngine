@@ -1,4 +1,5 @@
 #include "LogicProfilerPanel.h"
+#include "ProfilerStyle.h"
 #include "EditorApp.h"
 #include "ECSCore/World.h"
 #include "ECSCore/LogicProfiler.h"
@@ -22,9 +23,9 @@ namespace
 	constexpr size_t kPhaseCount = size_t(LogicSystemPhase::Count);
 	constexpr size_t kSectionCount = size_t(LogicRenderSection::Count);
 
-	const ImVec4 kRed(0.86f, 0.27f, 0.23f, 1.0f);
-	const ImVec4 kYellow(0.85f, 0.70f, 0.20f, 1.0f);
-	const ImVec4 kGreen(0.36f, 0.75f, 0.45f, 1.0f);
+	const ImVec4& kRed = ProfilerStyle::kRed;
+	const ImVec4& kYellow = ProfilerStyle::kYellow;
+	const ImVec4& kGreen = ProfilerStyle::kGreen;
 
 	double Ms(double us) { return us / 1000.0; }
 
@@ -478,6 +479,10 @@ namespace
 		ImGui::TableSetupColumn("占比", ImGuiTableColumnFlags_WidthStretch, 1.2f);
 		ImGui::TableHeadersRow();
 
+		// 行背景按绘制顺序递增取色。这张表和下面的 RenderSystem 表各用一个计数器，
+		// 共用会让两张表的颜色串位。
+		int rowIndex = 0;
+
 		const double workAvg = agg.work.Avg();
 		auto msCell = [](int column, double us, bool dim) {
 			ImGui::TableSetColumnIndex(column);
@@ -490,17 +495,11 @@ namespace
 			};
 		auto shareCell = [&](double avg) {
 			ImGui::TableSetColumnIndex(ColShare);
-			if (workAvg <= 0.0 || avg <= 0.0)
-				return;
-			const float frac = float(std::clamp(avg / workAvg, 0.0, 1.0));
-			char text[32];
-			std::snprintf(text, sizeof(text), "%.1f%%", frac * 100.0f);
-			ImGui::PushStyleColor(ImGuiCol_PlotHistogram, frac > 0.5f ? kRed : (frac > 0.2f ? kYellow : kGreen));
-			ImGui::ProgressBar(frac, ImVec2(-1.0f, 0.0f), text);
-			ImGui::PopStyleColor();
+			ProfilerStyle::ShareBar(avg, workAvg);
 			};
 		auto plainRow = [&](const char* name, const Stat& st, const char* tip) {
 			ImGui::TableNextRow();
+			ProfilerStyle::RowBackground(rowIndex++);
 			ImGui::TableSetColumnIndex(ColName);
 			ImGui::TextUnformatted(name);
 			if (tip && ImGui::IsItemHovered())
@@ -512,6 +511,7 @@ namespace
 
 		// tick 总耗时
 		ImGui::TableNextRow();
+		ProfilerStyle::RowBackground(rowIndex++);
 		ImGui::TableSetColumnIndex(ColName);
 		ImGui::TextUnformatted("逻辑 tick 总耗时");
 		msCell(ColAvg, agg.work.Avg(), false);
@@ -534,6 +534,7 @@ namespace
 				continue;
 
 			ImGui::TableNextRow();
+			ProfilerStyle::RowBackground(rowIndex++);
 			ImGui::PushID(int(i));
 			ImGui::TableSetColumnIndex(ColOrder);
 			ImGui::TextDisabled("%d", int(i));
@@ -598,8 +599,12 @@ namespace
 		ImGui::TableSetupColumn("占整段", ImGuiTableColumnFlags_WidthStretch, 1.4f);
 		ImGui::TableHeadersRow();
 
+		// 与上面 System 表各自独立计数
+		int rowIndex = 0;
+
 		auto row = [&](const char* name, const Stat& st, bool share) {
 			ImGui::TableNextRow();
+			ProfilerStyle::RowBackground(rowIndex++);
 			ImGui::TableSetColumnIndex(ColName);
 			if (st.max == 0)
 				ImGui::TextDisabled("%s", name);
@@ -612,16 +617,10 @@ namespace
 			ImGui::TableSetColumnIndex(ColMax);
 			ImGui::Text("%.3f", Ms(double(st.max)));
 			ImGui::TableSetColumnIndex(ColShare);
-			if (share && collectAvg > 0.0 && st.Avg() > 0.0)
-			{
-				// 并行段可能接近整段（就是它在拖），超过 100% 不会发生：单段不会比整段长
-				const float frac = float(std::clamp(st.Avg() / collectAvg, 0.0, 1.0));
-				char text[32];
-				std::snprintf(text, sizeof(text), "%.1f%%", frac * 100.0f);
-				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, frac > 0.8f ? kRed : (frac > 0.4f ? kYellow : kGreen));
-				ImGui::ProgressBar(frac, ImVec2(-1.0f, 0.0f), text);
-				ImGui::PopStyleColor();
-			}
+			// 并行段可能接近整段（就是它在拖），所以分界放宽到 40% / 80%：
+			// 单段不会比整段长，超 100% 不会发生
+			if (share)
+				ProfilerStyle::ShareBar(st.Avg(), collectAvg, 0.4f, 0.8f);
 			};
 
 		row("收集整段（墙钟）", agg.collect, false);
