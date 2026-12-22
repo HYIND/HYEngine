@@ -54,12 +54,18 @@ void SkinnedPass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer> cmd,
 
 	auto& skinnedRenderData = state.objects.sceneSkinnedRenderData;
 	if (!_skinningShader.IsValid() || (skinnedRenderData.opaqueOneSideItems.empty() && skinnedRenderData.opaqueTwoSideItems.empty()
-		&& skinnedRenderData.transparentOneSideItems.empty() && skinnedRenderData.transparentTwoSideItems.empty()))
+		&& skinnedRenderData.transparentOneSideItems.empty() && skinnedRenderData.transparentTwoSideItems.empty()
+		&& skinnedRenderData.opaqueOneSideFPItems.empty() && skinnedRenderData.opaqueTwoSideFPItems.empty()
+		&& skinnedRenderData.transparentOneSideFPItems.empty() && skinnedRenderData.transparentTwoSideFPItems.empty()))
 	{
 		state.indirectCommands.skinnedMesh_OneSideCommand.clear();
 		state.indirectCommands.skinnedMesh_TwoSideCommand.clear();
 		state.indirectCommands.transparentMesh_SkinnedOneSideCommand.clear();
 		state.indirectCommands.transparentMesh_SkinnedTwoSideCommand.clear();
+		state.indirectCommands.skinnedMesh_OneSideFPCommand.clear();
+		state.indirectCommands.skinnedMesh_TwoSideFPCommand.clear();
+		state.indirectCommands.transparentMesh_SkinnedOneSideFPCommand.clear();
+		state.indirectCommands.transparentMesh_SkinnedTwoSideFPCommand.clear();
 		if (state.curFrameSkinnedData)state.curFrameSkinnedData->poses.clear();
 		state.indirectCommands.skinnedMesh_PaletteBuffer.reset();
 		state.indirectCommands.ssbo_SkinnedMesh_TransformAndMaterialIndices.reset();
@@ -72,18 +78,31 @@ void SkinnedPass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer> cmd,
 	std::vector<IndirectDrawCommand> skinnedMesh_TwoSideCommand;
 	std::vector<IndirectDrawCommand> transparentMesh_SkinnedOneSideCommand;
 	std::vector<IndirectDrawCommand> transparentMesh_SkinnedTwoSideCommand;
+	std::vector<IndirectDrawCommand> skinnedMesh_OneSideFPCommand;
+	std::vector<IndirectDrawCommand> skinnedMesh_TwoSideFPCommand;
+	std::vector<IndirectDrawCommand> transparentMesh_SkinnedOneSideFPCommand;
+	std::vector<IndirectDrawCommand> transparentMesh_SkinnedTwoSideFPCommand;
 
-	using DataType = std::tuple<std::vector<SceneSkinnedRenderData::SkinnedMeshItem>&, std::vector<IndirectDrawCommand>&>;
+	const glm::mat4 identity(1.0f);
+	const glm::mat4& fpTransform = state.camera.firstPersonTransform;
+	const glm::mat4& prevFpTransform = state.camera.prevFirstPersonTransform;
+
+	using DataType = std::tuple<std::vector<SceneSkinnedRenderData::SkinnedMeshItem>&, std::vector<IndirectDrawCommand>&, const glm::mat4&, const glm::mat4&>;
 	std::vector<DataType> data = {
-		DataType{skinnedRenderData.opaqueOneSideItems, skinnedMesh_OneSideCommand } ,
-		DataType{skinnedRenderData.opaqueTwoSideItems,skinnedMesh_TwoSideCommand} ,
-		DataType{skinnedRenderData.transparentOneSideItems,transparentMesh_SkinnedOneSideCommand} ,
-		DataType{skinnedRenderData.transparentTwoSideItems,transparentMesh_SkinnedTwoSideCommand}
+		DataType{skinnedRenderData.opaqueOneSideItems, skinnedMesh_OneSideCommand, identity, identity },
+		DataType{skinnedRenderData.opaqueTwoSideItems, skinnedMesh_TwoSideCommand, identity, identity },
+		DataType{skinnedRenderData.transparentOneSideItems, transparentMesh_SkinnedOneSideCommand, identity, identity },
+		DataType{skinnedRenderData.transparentTwoSideItems, transparentMesh_SkinnedTwoSideCommand, identity, identity },
+		DataType{skinnedRenderData.opaqueOneSideFPItems, skinnedMesh_OneSideFPCommand, fpTransform, prevFpTransform },
+		DataType{skinnedRenderData.opaqueTwoSideFPItems, skinnedMesh_TwoSideFPCommand, fpTransform, prevFpTransform },
+		DataType{skinnedRenderData.transparentOneSideFPItems, transparentMesh_SkinnedOneSideFPCommand, fpTransform, prevFpTransform },
+		DataType{skinnedRenderData.transparentTwoSideFPItems, transparentMesh_SkinnedTwoSideFPCommand, fpTransform, prevFpTransform }
 	};
 
 	std::vector<VKRenderContext::BoneMatrices> paletteMatrices;
 	std::vector<SkinningDispatch> dispatches;
 	std::vector<TransAndMaterialIndex> skinnedMesh_TransformAndMaterialIndices;
+	std::vector<glm::mat4> skinnedMesh_PrevModels;
 	std::vector<SkinnedMotionData> skinnedMotionDatas;
 	uint32_t outputVertexOffset = 0;
 	uint32_t commandStartOffset = 0;
@@ -91,10 +110,11 @@ void SkinnedPass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer> cmd,
 	auto* frameHistory = state.curFrameSkinnedData.get();
 	const auto* prevFrameHistory = state.preFrameSkinnedData ? state.preFrameSkinnedData.get() : nullptr;
 
-	for (auto& [items, commands] : data)
+	for (auto& [items, commands, modelTransform, prevModelTransform] : data)
 	{
-		commands = AnlysisSkinnedIndirectCommands(items, paletteMatrices, dispatches, skinnedMesh_TransformAndMaterialIndices, skinnedMotionDatas,
-			commandStartOffset, outputVertexOffset, frameHistory, prevFrameHistory);
+		commands = AnlysisSkinnedIndirectCommands(items, paletteMatrices, dispatches, skinnedMesh_TransformAndMaterialIndices,
+			skinnedMesh_PrevModels, skinnedMotionDatas,
+			commandStartOffset, outputVertexOffset, frameHistory, prevFrameHistory, modelTransform, prevModelTransform);
 		commandStartOffset += commands.size();
 	}
 
@@ -130,7 +150,7 @@ void SkinnedPass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer> cmd,
 		{
 			const auto& source = skinnedMesh_TransformAndMaterialIndices[i];
 			geometryRenderData[i].curTransform = source.model;
-			geometryRenderData[i].prevTransform = source.model;
+			geometryRenderData[i].prevTransform = skinnedMesh_PrevModels[i];
 			geometryRenderData[i].materialIndex = source.materialIndex;
 			geometryRenderData[i].entityId = source.entityId;
 		}
@@ -171,6 +191,10 @@ void SkinnedPass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer> cmd,
 	state.indirectCommands.skinnedMesh_TwoSideCommand = std::move(skinnedMesh_TwoSideCommand);
 	state.indirectCommands.transparentMesh_SkinnedOneSideCommand = std::move(transparentMesh_SkinnedOneSideCommand);
 	state.indirectCommands.transparentMesh_SkinnedTwoSideCommand = std::move(transparentMesh_SkinnedTwoSideCommand);
+	state.indirectCommands.skinnedMesh_OneSideFPCommand = std::move(skinnedMesh_OneSideFPCommand);
+	state.indirectCommands.skinnedMesh_TwoSideFPCommand = std::move(skinnedMesh_TwoSideFPCommand);
+	state.indirectCommands.transparentMesh_SkinnedOneSideFPCommand = std::move(transparentMesh_SkinnedOneSideFPCommand);
+	state.indirectCommands.transparentMesh_SkinnedTwoSideFPCommand = std::move(transparentMesh_SkinnedTwoSideFPCommand);
 }
 
 std::vector<IndirectDrawCommand> SkinnedPass::AnlysisSkinnedIndirectCommands(
@@ -178,16 +202,20 @@ std::vector<IndirectDrawCommand> SkinnedPass::AnlysisSkinnedIndirectCommands(
 	std::vector<VKRenderContext::BoneMatrices>& paletteMatrices,
 	std::vector<SkinningDispatch>& dispatches,
 	std::vector<TransAndMaterialIndex>& skinnedMesh_TransformAndMaterialIndices,
+	std::vector<glm::mat4>& prevModels,
 	std::vector<SkinnedMotionData>& motionDatas,
 	uint32_t commandStartOffset,
 	uint32_t& outputVertexOffset,
 	FrameHistoryData* frameHistory,
-	const FrameHistoryData* prevFrameHistory
+	const FrameHistoryData* prevFrameHistory,
+	const glm::mat4& modelTransform,
+	const glm::mat4& prevModelTransform
 )
 {
 	auto indirectManager = IndirectDrawManager::Instance();
 	std::vector<IndirectDrawCommand> commands(items.size());
 	skinnedMesh_TransformAndMaterialIndices.resize(commandStartOffset + items.size());
+	prevModels.resize(commandStartOffset + items.size());
 	motionDatas.resize(commandStartOffset + items.size());
 
 	SpinLock mutex;
@@ -213,9 +241,10 @@ std::vector<IndirectDrawCommand> SkinnedPass::AnlysisSkinnedIndirectCommands(
 					command.firstInstance = transformIndex;
 
 					auto& transformAndMaterial = skinnedMesh_TransformAndMaterialIndices[transformIndex];
-					transformAndMaterial.model = item.transform;
+					transformAndMaterial.model = modelTransform * item.transform;
 					transformAndMaterial.materialIndex = 0;
 					transformAndMaterial.entityId = item.entityId;
+					prevModels[transformIndex] = prevModelTransform * item.prevTransform;
 
 					const auto& mesh = item.meshinfo.mesh;
 					const auto& material = item.meshinfo.material;

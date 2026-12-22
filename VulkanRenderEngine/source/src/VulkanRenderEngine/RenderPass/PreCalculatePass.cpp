@@ -38,6 +38,23 @@ void PreCalculatePass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer>
 		state.indirectCommands.ssbo_StaticMesh_GeometryRenderData = std::make_shared<StorageBlock>();
 	state.indirectCommands.ssbo_StaticMesh_GeometryRenderData->WriteDataAsync(cmd, staticMesh_GeometryRenderData.data(), staticMesh_GeometryRenderData.size() * sizeof(GeometryRenderData));
 
+	// First-person overlay
+	{
+		auto& scene = state.objects.sceneStaticRenderData;
+		std::vector<GeometryRenderData> fpGeometryRenderData;
+		AnlysisFPIndirectCommands(
+			state.camera.firstPersonTransform,
+			state.camera.prevFirstPersonTransform,
+			scene.opaqueOneSideFPItems, scene.opaqueTwoSideFPItems,
+			state.indirectCommands.staticMesh_OneSideFPCommand,
+			state.indirectCommands.staticMesh_TwoSideFPCommand,
+			fpGeometryRenderData);
+
+		if (!state.indirectCommands.ssbo_StaticMeshFP_GeometryRenderData)
+			state.indirectCommands.ssbo_StaticMeshFP_GeometryRenderData = std::make_shared<StorageBlock>();
+		state.indirectCommands.ssbo_StaticMeshFP_GeometryRenderData->WriteDataAsync(cmd, fpGeometryRenderData.data(), fpGeometryRenderData.size() * sizeof(GeometryRenderData));
+	}
+
 	// 不透明 GPU 压缩绘制：把全局源命令（CPU vector，上面 AnlysisIndirectCommands 已经填好）
 	// 也镜像一份到 GPU，供 HZBPass::GetOpaqueOcclusionCulling 的压缩 compute shader 读取
 	auto& oneSideCommands = state.indirectCommands.staticMesh_OneSideCommand;
@@ -117,6 +134,21 @@ void PreCalculatePass::Execute(const std::shared_ptr<VKWrapper::VKCommandBuffer>
 		if (!state.indirectCommands.ssbo_TransparentMesh_TwoSideSourceCommand)
 			state.indirectCommands.ssbo_TransparentMesh_TwoSideSourceCommand = std::make_shared<StorageBlock>();
 		state.indirectCommands.ssbo_TransparentMesh_TwoSideSourceCommand->WriteDataAsync(cmd, transparentTwoSideCommands.data(), transparentTwoSideCommands.size() * sizeof(IndirectDrawCommand));
+
+		// Static transparent first-person overlay (OIT path only)
+		auto& scene = state.objects.sceneStaticRenderData;
+		std::vector<GeometryRenderData> fpTransparentGeometryRenderData;
+		AnlysisFPIndirectCommands(
+			state.camera.firstPersonTransform,
+			state.camera.prevFirstPersonTransform,
+			scene.transparentOneSideFPItems, scene.transparentTwoSideFPItems,
+			state.indirectCommands.transparentMesh_OneSideFPCommand,
+			state.indirectCommands.transparentMesh_TwoSideFPCommand,
+			fpTransparentGeometryRenderData);
+
+		if (!state.indirectCommands.ssbo_TransparentMeshFP_GeometryRenderData)
+			state.indirectCommands.ssbo_TransparentMeshFP_GeometryRenderData = std::make_shared<StorageBlock>();
+		state.indirectCommands.ssbo_TransparentMeshFP_GeometryRenderData->WriteDataAsync(cmd, fpTransparentGeometryRenderData.data(), fpTransparentGeometryRenderData.size() * sizeof(GeometryRenderData));
 	}
 }
 
@@ -205,7 +237,6 @@ void PreCalculatePass::AnlysisTransparentIndirectCommands(RenderState& state, st
 		startInedx += items.size();
 	}
 }
-
 
 void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<TransAndMaterialIndex>& staticMesh_TransformAndMaterialIndices,
 	std::vector<AABB>& worldAABBs, std::vector<GeometryRenderData>& geometryRenderData)
@@ -299,6 +330,80 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 			});
 
 		startInedx += items.size();
+	}
+}
+
+void PreCalculatePass::AnlysisFPIndirectCommands(
+	const glm::mat4& firstPersonTransform,
+	const glm::mat4& prevFirstPersonTransform,
+	std::vector<SceneStaticRenderData::StaticMeshItem>& oneSideItems,
+	std::vector<SceneStaticRenderData::StaticMeshItem>& twoSideItems,
+	std::vector<IndirectDrawCommand>& oneSideCommands,
+	std::vector<IndirectDrawCommand>& twoSideCommands,
+	std::vector<GeometryRenderData>& geometryRenderData)
+{
+	auto indirectManager = IndirectDrawManager::Instance();
+
+	struct ProcessDatas {
+		std::vector<SceneStaticRenderData::StaticMeshItem>& items;
+		std::vector<IndirectDrawCommand>& commands;
+	};
+	std::vector<ProcessDatas> processDatas = {
+		{ oneSideItems, oneSideCommands },
+		{ twoSideItems, twoSideCommands }
+	};
+
+	size_t totalCount = 0;
+	for (auto& data : processDatas)
+		totalCount += data.items.size();
+
+	geometryRenderData.resize(totalCount);
+
+	size_t startIndex = 0;
+	for (auto& data : processDatas)
+	{
+		auto& items = data.items;
+		auto& commands = data.commands;
+
+		commands.resize(items.size());
+		if (items.empty())
+			continue;
+
+		using SharedLockType = IndirectDrawManager::SharedLockType;
+		indirectManager->WithSharedLock(
+			{ SharedLockType::Mesh, SharedLockType::Material },
+			[&]()
+			{
+				std::for_each(std::execution::par_unseq, items.begin(), items.end(),
+					[&](const SceneStaticRenderData::StaticMeshItem& item) -> void
+					{
+						size_t index = &item - items.data();
+						const size_t globalIndex = startIndex + index;
+						auto& command = commands[index];
+						command = IndirectDrawCommand{};
+
+						auto& geoData = geometryRenderData[globalIndex];
+						geoData.curTransform = firstPersonTransform * item.transform;
+						geoData.prevTransform = prevFirstPersonTransform * item.prevTransform;
+						geoData.entityId = item.entityId;
+
+						uint64_t materialIndex = 0;
+						if (indirectManager->GetMaterialIndex_LockFree(*item.meshinfo.material, materialIndex))
+							geoData.materialIndex = uint32_t(materialIndex);
+
+						IndirectDrawMeta meta;
+						if (indirectManager->GetIndirectDrawMeta_LockFree(*item.DrawMesh(), meta))
+						{
+							command.indexCount = meta.indexCount;
+							command.firstIndex = meta.firstIndex;
+							command.vertexOffset = meta.vertexOffset;
+							command.instanceCount = 1;
+							command.firstInstance = uint32_t(globalIndex);
+						}
+					});
+			});
+
+		startIndex += items.size();
 	}
 }
 

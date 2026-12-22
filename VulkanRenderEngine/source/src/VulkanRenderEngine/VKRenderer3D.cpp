@@ -94,6 +94,25 @@ namespace
 	{
 		return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 	}
+
+	void ClearColorTexture(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, const std::shared_ptr<Texture2D>& texture, const vk::ClearColorValue& clearColor)
+	{
+		if (!texture || texture->IsEmpty())
+			return;
+		auto image = texture->GetImage();
+		auto layout = texture->GetLayout(0);
+
+		if (layout != vk::ImageLayout::eTransferDstOptimal && layout != vk::ImageLayout::eGeneral)
+			texture->TransitionLayout(cmd, &layout, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+
+		vk::ImageSubresourceRange range;
+		range.setAspectMask(vk::ImageAspectFlagBits::eColor)
+			.setBaseArrayLayer(0)
+			.setLayerCount(1)
+			.setBaseMipLevel(0)
+			.setLevelCount(1);
+		cmd->clearColorImage(image, layout, clearColor, range);
+	}
 }
 
 VKRenderer3D::VKRenderer3D()
@@ -1357,25 +1376,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 		P.ForEach([&](RenderPassBase& pass) { pass.OnResize(width, height); });
 }
 
-void VKRenderer3D::ClearColorTexture(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, const std::shared_ptr<Texture2D>& texture, const vk::ClearColorValue& clearColor)
-{
-	if (!texture || texture->IsEmpty())
-		return;
-	auto image = texture->GetImage();
-	auto layout = texture->GetLayout(0);
-
-	if (layout != vk::ImageLayout::eTransferDstOptimal && layout != vk::ImageLayout::eGeneral)
-		texture->TransitionLayout(cmd, &layout, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
-
-	vk::ImageSubresourceRange range;
-	range.setAspectMask(vk::ImageAspectFlagBits::eColor)
-		.setBaseArrayLayer(0)
-		.setLayerCount(1)
-		.setBaseMipLevel(0)
-		.setLevelCount(1);
-	cmd->clearColorImage(image, layout, clearColor, range);
-}
-
 void VKRenderer3D::OnDispatch(FrameJob& job, const FrameJob* prev, uint32_t stageIndex)
 {
 	auto data = std::make_shared<Frame3DData>();
@@ -1589,6 +1589,13 @@ void VKRenderer3D::ResolveFrameHistory(RenderState& state, Frame3DData& data)
 	_cameraCache = data.cameraCurData;
 	_cameraCacheValid = true;
 
+	// 第一人称变形同样按帧缓存：首帧没有上一帧就退化为当前值（零相机运动）
+	state.camera.prevFirstPersonTransform = _firstPersonTransformCacheValid
+		? _firstPersonTransformCache
+		: state.camera.firstPersonTransform;
+	_firstPersonTransformCache = state.camera.firstPersonTransform;
+	_firstPersonTransformCacheValid = true;
+
 	// 蒙皮重投影历史在构建 FrameData 时已经挂好（cur/preFrameSkinnedData），这里不用再管。
 
 	auto& staticRenderData = state.objects.sceneStaticRenderData;
@@ -1639,19 +1646,35 @@ void VKRenderer3D::ResolveFrameHistory(RenderState& state, Frame3DData& data)
 	resolve(staticRenderData.opaqueTwoSideItems);
 	resolve(staticRenderData.transparentOneSideItems);
 	resolve(staticRenderData.transparentTwoSideItems);
+	resolve(staticRenderData.opaqueOneSideFPItems);
+	resolve(staticRenderData.opaqueTwoSideFPItems);
+	resolve(staticRenderData.transparentOneSideFPItems);
+	resolve(staticRenderData.transparentTwoSideFPItems);
 	resolve(skinnedRenderData.opaqueOneSideItems);
 	resolve(skinnedRenderData.opaqueTwoSideItems);
 	resolve(skinnedRenderData.transparentOneSideItems);
 	resolve(skinnedRenderData.transparentTwoSideItems);
+	resolve(skinnedRenderData.opaqueOneSideFPItems);
+	resolve(skinnedRenderData.opaqueTwoSideFPItems);
+	resolve(skinnedRenderData.transparentOneSideFPItems);
+	resolve(skinnedRenderData.transparentTwoSideFPItems);
 
 	commit(staticRenderData.opaqueOneSideItems);
 	commit(staticRenderData.opaqueTwoSideItems);
 	commit(staticRenderData.transparentOneSideItems);
 	commit(staticRenderData.transparentTwoSideItems);
+	commit(staticRenderData.opaqueOneSideFPItems);
+	commit(staticRenderData.opaqueTwoSideFPItems);
+	commit(staticRenderData.transparentOneSideFPItems);
+	commit(staticRenderData.transparentTwoSideFPItems);
 	commit(skinnedRenderData.opaqueOneSideItems);
 	commit(skinnedRenderData.opaqueTwoSideItems);
 	commit(skinnedRenderData.transparentOneSideItems);
 	commit(skinnedRenderData.transparentTwoSideItems);
+	commit(skinnedRenderData.opaqueOneSideFPItems);
+	commit(skinnedRenderData.opaqueTwoSideFPItems);
+	commit(skinnedRenderData.transparentOneSideFPItems);
+	commit(skinnedRenderData.transparentTwoSideFPItems);
 }
 
 void VKRenderer3D::SetupRenderState(RenderState& state, const Frame3DData& data)
@@ -1945,106 +1968,118 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 	// 每张图各读一遍，30 张图就是 30 遍大对象遍历，缓存全废 —— 这是光源一多就慢的主因。
 	// 两个正反面列表各跑一遍：各自的阴影 lod 表独立（oneSideItemLodLevels / twoSideItemLodLevels）
 	auto updateOpaqueList = [&](std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>& items, bool twoSide)
-	{
-	std::for_each(std::execution::par_unseq, items.begin(), items.end(),
-		[&](auto& item)
 		{
-			const size_t i = size_t(&item - items.data());
-
-			auto writeLevel = [&](ShadowViewDrawData& view, uint8_t level)
-			{
-				(twoSide ? view.twoSideItemLodLevels : view.oneSideItemLodLevels)[i] = level;
-			};
-
-			AABB worldAABB;
-			if (canSelect && item.meshinfo.mesh)
-			{
-				worldAABB = item.meshinfo.mesh->GetAABB();
-				worldAABB.MakeTransform(item.transform);
-			}
-
-			const auto& lod = item.meshinfo.meshLod;
-
-			if (!worldAABB.isValid())
-			{
-				item.lodLevel = 0;
-				for (const ShadowViewGroup& group : groups)
-					for (uint32_t k = 0; k < group.count; ++k)
-						writeLevel(*viewDraws[group.first + k], 0);
-				item.shadowLodMin = 0;
-				item.shadowLodMax = 0;
-				return;
-			}
-
-			// 变换只在这里读一次，主视图和所有 shadow map 共用
-			const float errorScale = LodErrorScale(item.transform);
-
-			// 距离取 LOD0 世界包围盒到相机的**最近**距离，不是中心距离：紧贴相机的一大块地面，
-			// 中心可能在几十米外，用中心算会直接跳到最粗一级。
-			const glm::vec3 closest = glm::clamp(camPos, worldAABB.min, worldAABB.max);
-			item.lodLevel = levelOf(lod, pixelsPerWorldUnit,
-				glm::length(camPos - closest), errorScale, 1.5f);
-
-			// 阴影侧：这个 item 在本帧所有 shadow map 里用到的最细 / 最粗级。局部变量累加即可，
-			// 不必再开一遍数组、也不必再回头扫一遍 item 去写回。
-			uint8_t minLevel = 255;
-			uint8_t maxLevel = 0;
-
-			for (const ShadowViewGroup& group : groups)
-			{
-				// 正交投影没有 1/d 衰减：距离固定成 1，ppwu 就退化成"每世界单位多少 texel"，
-				// levelOf 里的 error * ppwu / 1 恰好是"误差占几个 texel"。
-				float distance = 1.0f;
-				if (!group.orthographic)
+			std::for_each(std::execution::par_unseq, items.begin(), items.end(),
+				[&](auto& item)
 				{
-					const glm::vec3 lightClosest = glm::clamp(group.lightPos, worldAABB.min, worldAABB.max);
-					distance = glm::length(group.lightPos - lightClosest);
-				}
+					const size_t i = size_t(&item - items.data());
 
-				const uint8_t level = levelOf(lod, group.ppwu, distance, errorScale, kShadowThresholdTexels);
+					auto writeLevel = [&](ShadowViewDrawData& view, uint8_t level)
+						{
+							(twoSide ? view.twoSideItemLodLevels : view.oneSideItemLodLevels)[i] = level;
+						};
 
-				for (uint32_t k = 0; k < group.count; ++k)
-					writeLevel(*viewDraws[group.first + k], level);
+					AABB worldAABB;
+					if (canSelect && item.meshinfo.mesh)
+					{
+						worldAABB = item.meshinfo.mesh->GetAABB();
+						worldAABB.MakeTransform(item.transform);
+					}
 
-				minLevel = std::min(minLevel, level);
-				maxLevel = std::max(maxLevel, level);
-			}
+					const auto& lod = item.meshinfo.meshLod;
 
-			// 没有任何 shadow view 时 min 仍是 255（相当于"阴影不需要低模"），归一成 0；
-			// 有 view 但全部选 0 级时 min 本来就是 0，不受影响。
-			item.shadowLodMin = minLevel == 255 ? uint8_t(0) : minLevel;
-			item.shadowLodMax = maxLevel;
-		});
-	};
+					if (!worldAABB.isValid())
+					{
+						item.lodLevel = 0;
+						for (const ShadowViewGroup& group : groups)
+							for (uint32_t k = 0; k < group.count; ++k)
+								writeLevel(*viewDraws[group.first + k], 0);
+						item.shadowLodMin = 0;
+						item.shadowLodMax = 0;
+						return;
+					}
+
+					// 变换只在这里读一次，主视图和所有 shadow map 共用
+					const float errorScale = LodErrorScale(item.transform);
+
+					// 距离取 LOD0 世界包围盒到相机的**最近**距离，不是中心距离：紧贴相机的一大块地面，
+					// 中心可能在几十米外，用中心算会直接跳到最粗一级。
+					const glm::vec3 closest = glm::clamp(camPos, worldAABB.min, worldAABB.max);
+					item.lodLevel = levelOf(lod, pixelsPerWorldUnit,
+						glm::length(camPos - closest), errorScale, 1.5f);
+
+					// 阴影侧：这个 item 在本帧所有 shadow map 里用到的最细 / 最粗级。局部变量累加即可，
+					// 不必再开一遍数组、也不必再回头扫一遍 item 去写回。
+					uint8_t minLevel = 255;
+					uint8_t maxLevel = 0;
+
+					for (const ShadowViewGroup& group : groups)
+					{
+						// 正交投影没有 1/d 衰减：距离固定成 1，ppwu 就退化成"每世界单位多少 texel"，
+						// levelOf 里的 error * ppwu / 1 恰好是"误差占几个 texel"。
+						float distance = 1.0f;
+						if (!group.orthographic)
+						{
+							const glm::vec3 lightClosest = glm::clamp(group.lightPos, worldAABB.min, worldAABB.max);
+							distance = glm::length(group.lightPos - lightClosest);
+						}
+
+						const uint8_t level = levelOf(lod, group.ppwu, distance, errorScale, kShadowThresholdTexels);
+
+						for (uint32_t k = 0; k < group.count; ++k)
+							writeLevel(*viewDraws[group.first + k], level);
+
+						minLevel = std::min(minLevel, level);
+						maxLevel = std::max(maxLevel, level);
+					}
+
+					// 没有任何 shadow view 时 min 仍是 255（相当于"阴影不需要低模"），归一成 0；
+					// 有 view 但全部选 0 级时 min 本来就是 0，不受影响。
+					item.shadowLodMin = minLevel == 255 ? uint8_t(0) : minLevel;
+					item.shadowLodMax = maxLevel;
+				});
+		};
 	updateOpaqueList(opaqueOneSideItems, false);
 	updateOpaqueList(opaqueTwoSideItems, true);
 
-	// 透明物体不投阴影，只做主视图选级，不用碰任何 shadow view
-	auto updateTransparentList = [&](std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>& items)
-	{
-	std::for_each(std::execution::par_unseq, items.begin(), items.end(),
-		[&](auto& item)
+	// 只做主视图选级、不碰 shadow view 的列表：普通透明物体，以及全部第一人称叠加层列表（FP 不投影）。
+	// extraTransform 为第一人称变换（普通透明传单位阵），模型矩阵统一用变换后的空间算包围盒和误差。
+	auto updateMainViewList = [&](std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>& items, const glm::mat4& extraTransform)
 		{
-			AABB worldAABB;
-			if (canSelect && item.meshinfo.mesh)
-			{
-				worldAABB = item.meshinfo.mesh->GetAABB();
-				worldAABB.MakeTransform(item.transform);
-			}
+			std::for_each(std::execution::par_unseq, items.begin(), items.end(),
+				[&](auto& item)
+				{
+					const glm::mat4 model = extraTransform * item.transform;
 
-			if (!worldAABB.isValid())
-			{
-				item.lodLevel = 0;
-				return;
-			}
+					AABB worldAABB;
+					if (canSelect && item.meshinfo.mesh)
+					{
+						worldAABB = item.meshinfo.mesh->GetAABB();
+						worldAABB.MakeTransform(model);
+					}
 
-			const glm::vec3 closest = glm::clamp(camPos, worldAABB.min, worldAABB.max);
-			item.lodLevel = levelOf(item.meshinfo.meshLod, pixelsPerWorldUnit,
-				glm::length(camPos - closest), LodErrorScale(item.transform), 1.5f);
-		});
-	};
-	updateTransparentList(transparentOneSideItems);
-	updateTransparentList(transparentTwoSideItems);
+					if (!worldAABB.isValid())
+					{
+						item.lodLevel = 0;
+						return;
+					}
+
+					const glm::vec3 closest = glm::clamp(camPos, worldAABB.min, worldAABB.max);
+					const float errorScale = LodErrorScale(model);
+					item.lodLevel = levelOf(item.meshinfo.meshLod, pixelsPerWorldUnit,
+						glm::length(camPos - closest), errorScale, 1.5f);
+				});
+		};
+	const glm::mat4 identity(1.0f);
+	updateMainViewList(transparentOneSideItems, identity);
+	updateMainViewList(transparentTwoSideItems, identity);
+
+	// 第一人称叠加层：四份静态列表都不投阴影，只选主视图 LOD；AABB/误差用 firstPersonTransform * transform
+	const glm::mat4& firstPersonTransform = state.camera.firstPersonTransform;
+	updateMainViewList(sceneStatic.opaqueOneSideFPItems, firstPersonTransform);
+	updateMainViewList(sceneStatic.opaqueTwoSideFPItems, firstPersonTransform);
+	updateMainViewList(sceneStatic.transparentOneSideFPItems, firstPersonTransform);
+	updateMainViewList(sceneStatic.transparentTwoSideFPItems, firstPersonTransform);
 }
 
 void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
@@ -2119,10 +2154,18 @@ void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
 		updateMesh(state->objects.sceneStaticRenderData.opaqueTwoSideItems);
 		updateMesh(state->objects.sceneStaticRenderData.transparentOneSideItems);
 		updateMesh(state->objects.sceneStaticRenderData.transparentTwoSideItems);
+		updateMesh(state->objects.sceneStaticRenderData.opaqueOneSideFPItems);
+		updateMesh(state->objects.sceneStaticRenderData.opaqueTwoSideFPItems);
+		updateMesh(state->objects.sceneStaticRenderData.transparentOneSideFPItems);
+		updateMesh(state->objects.sceneStaticRenderData.transparentTwoSideFPItems);
 		updateMesh(state->objects.sceneSkinnedRenderData.opaqueOneSideItems);
 		updateMesh(state->objects.sceneSkinnedRenderData.opaqueTwoSideItems);
 		updateMesh(state->objects.sceneSkinnedRenderData.transparentOneSideItems);
 		updateMesh(state->objects.sceneSkinnedRenderData.transparentTwoSideItems);
+		updateMesh(state->objects.sceneSkinnedRenderData.opaqueOneSideFPItems);
+		updateMesh(state->objects.sceneSkinnedRenderData.opaqueTwoSideFPItems);
+		updateMesh(state->objects.sceneSkinnedRenderData.transparentOneSideFPItems);
+		updateMesh(state->objects.sceneSkinnedRenderData.transparentTwoSideFPItems);
 
 		// 粒子用到的材质 / 自定义模型：按批次登记（一个批次内渲染参数相同，不用逐粒子看）
 		auto updateParticleRenderInfo = [&](const ParticleRenderInfo& renderInfo)

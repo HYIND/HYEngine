@@ -1651,6 +1651,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
             return Json{
                 { "enabled", renderModel.visible },
                 { "overlayTarget", renderModel.overlayTarget },
+                { "attachToCamera", renderModel.attachToCamera },
                 { "trans", EncodeMat4(renderModel.trans) },
                 { "modelGuid", std::move(modelGuid) },
                 { "materials", std::move(materials) }
@@ -1676,6 +1677,13 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 if (!data["overlayTarget"].is_number_unsigned())
                     return false;
                 renderModel.overlayTarget = data["overlayTarget"].get<uint32_t>();
+            }
+            renderModel.attachToCamera = false;
+            if (data.contains("attachToCamera"))
+            {
+                if (!data["attachToCamera"].is_boolean())
+                    return false;
+                renderModel.attachToCamera = data["attachToCamera"].get<bool>();
             }
             renderModel.materialOverrideGUIDs.clear();
             renderModel.materialOverrideProperties.clear();
@@ -1783,6 +1791,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
             return Json{
                 { "enabled", renderModel.visible },
                 { "overlayTarget", renderModel.overlayTarget },
+                { "attachToCamera", renderModel.attachToCamera },
                 { "trans", EncodeMat4(renderModel.trans) },
                 { "modelGuid", std::move(modelGuid) },
                 { "materials", std::move(materials) }
@@ -1808,6 +1817,13 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 if (!data["overlayTarget"].is_number_unsigned())
                     return false;
                 renderModel.overlayTarget = data["overlayTarget"].get<uint32_t>();
+            }
+            renderModel.attachToCamera = false;
+            if (data.contains("attachToCamera"))
+            {
+                if (!data["attachToCamera"].is_boolean())
+                    return false;
+                renderModel.attachToCamera = data["attachToCamera"].get<bool>();
             }
 
             renderModel.materialOverrideGUIDs.clear();

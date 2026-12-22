@@ -26,7 +26,8 @@ namespace Render
 			{
 				ProcessStaticModel(
 					state.objects.sceneStaticRenderData,
-					std::static_pointer_cast<StaticModelRenderData>(context->data)
+					std::static_pointer_cast<StaticModelRenderData>(context->data),
+					state.camera.enableOverlay
 				);
 				break;
 			}
@@ -34,7 +35,8 @@ namespace Render
 			{
 				ProcessSkinnedModel(
 					state.objects.sceneSkinnedRenderData,
-					std::static_pointer_cast<SkinnedModelRenderData>(context->data)
+					std::static_pointer_cast<SkinnedModelRenderData>(context->data),
+					state.camera.enableOverlay
 				);
 				break;
 			}
@@ -114,12 +116,19 @@ namespace Render
 
 	void RenderFrameDataAnalysisHelp::ProcessStaticModel(
 		SceneStaticRenderData& renderData,
-		const std::shared_ptr<StaticModelRenderData>& data
+		const std::shared_ptr<StaticModelRenderData>& data,
+		RenderOverlay enableOverlay
 	)
 	{
 		using MeshItem = SceneStaticRenderData::StaticMeshItem;
 
 		if (!data || !data->model)
+			return;
+
+		// overlayTarget 决定进普通视图还是第一人称叠加层（可同时命中，进两份列表）；
+		// 相机 enableOverlay 关掉的层直接不产出，等价于该层不画
+		const RenderOverlay target = data->overlayTarget & enableOverlay;
+		if (target == 0)
 			return;
 
 		auto& transform = data->transform;
@@ -144,31 +153,42 @@ namespace Render
 
 			const bool twoSided = info.material->GetTwoSided();
 			const bool isTransprant = (mode == AlphaMode::Blend);
-			if (isTransprant) {
-				if (twoSided)
-					renderData.transparentTwoSideItems.push_back(item);
-				else
-					renderData.transparentOneSideItems.push_back(item);
-			}
-			else
+
+			auto pushToLists = [&](bool firstPerson)
 			{
-				if (twoSided)
-					renderData.opaqueTwoSideItems.push_back(item);
+				std::vector<MeshItem>* list = nullptr;
+				if (isTransprant)
+					list = twoSided
+						? (firstPerson ? &renderData.transparentTwoSideFPItems : &renderData.transparentTwoSideItems)
+						: (firstPerson ? &renderData.transparentOneSideFPItems : &renderData.transparentOneSideItems);
 				else
-					renderData.opaqueOneSideItems.push_back(item);
-			}
+					list = twoSided
+						? (firstPerson ? &renderData.opaqueTwoSideFPItems : &renderData.opaqueTwoSideItems)
+						: (firstPerson ? &renderData.opaqueOneSideFPItems : &renderData.opaqueOneSideItems);
+				list->push_back(item);
+			};
+
+			if ((target & RenderOverlayDef::SceneView) != 0)
+				pushToLists(false);
+			if ((target & RenderOverlayDef::FirstPersonView) != 0)
+				pushToLists(true);
 		}
 
 	}
 
 	void RenderFrameDataAnalysisHelp::ProcessSkinnedModel(
 		SceneSkinnedRenderData& renderData,
-		const std::shared_ptr<SkinnedModelRenderData>& data
+		const std::shared_ptr<SkinnedModelRenderData>& data,
+		RenderOverlay enableOverlay
 	)
 	{
 		using SkinnedMeshItem = SceneSkinnedRenderData::SkinnedMeshItem;
 
 		if (!data || !data->model)
+			return;
+
+		const RenderOverlay target = data->overlayTarget & enableOverlay;
+		if (target == 0)
 			return;
 
 		auto& transform = data->transform;
@@ -195,22 +215,28 @@ namespace Render
 			item.meshinfo = info;
 			item.palette = (meshIndex < data->palettes.size()) ? data->palettes[meshIndex] : nullptr;
 			item.poseHistory = data->poseHistory;
-			bool isTransprant = (mode == AlphaMode::Blend);
-			if (isTransprant) {
-				auto& material = item.meshinfo.material;
-				if (material->GetTwoSided())
-					renderData.transparentTwoSideItems.push_back(item);
-				else
-					renderData.transparentOneSideItems.push_back(item);
-			}
-			else
+
+			const bool isTransprant = (mode == AlphaMode::Blend);
+			const bool twoSided = item.meshinfo.material->GetTwoSided();
+
+			auto pushToLists = [&](bool firstPerson)
 			{
-				auto& material = item.meshinfo.material;
-				if (material->GetTwoSided())
-					renderData.opaqueTwoSideItems.push_back(item);
+				std::vector<SkinnedMeshItem>* list = nullptr;
+				if (isTransprant)
+					list = twoSided
+						? (firstPerson ? &renderData.transparentTwoSideFPItems : &renderData.transparentTwoSideItems)
+						: (firstPerson ? &renderData.transparentOneSideFPItems : &renderData.transparentOneSideItems);
 				else
-					renderData.opaqueOneSideItems.push_back(item);
-			}
+					list = twoSided
+						? (firstPerson ? &renderData.opaqueTwoSideFPItems : &renderData.opaqueTwoSideItems)
+						: (firstPerson ? &renderData.opaqueOneSideFPItems : &renderData.opaqueOneSideItems);
+				list->push_back(item);
+			};
+
+			if ((target & RenderOverlayDef::SceneView) != 0)
+				pushToLists(false);
+			if ((target & RenderOverlayDef::FirstPersonView) != 0)
+				pushToLists(true);
 
 		}
 	}

@@ -213,10 +213,8 @@ struct RenderState
 		float fov = 80.f;
 		Frustum frustum;
 
-		// 第一人称叠加层（UE Morph 方案）：世界相机投影 / 视图不变，overlayTarget 命中 FirstPersonView 的图元在顶点阶段变形。
-		// firstPersonTransform = inverse(view) * S * view（世界空间，见 CameraHelper::GetFirstPersonTransform），
-		// 可直接右乘到模型矩阵；fov / scale 是规整后的生效值。
 		glm::mat4 firstPersonTransform = glm::mat4(1.0f);
+		glm::mat4 prevFirstPersonTransform = glm::mat4(1.0f);
 		float firstPersonFov = 0.f;
 		float firstPersonScale = 1.f;
 
@@ -267,6 +265,13 @@ struct RenderState
 		std::vector<IndirectDrawCommand> staticMesh_OneSideCommand;
 		std::vector<IndirectDrawCommand> staticMesh_TwoSideCommand;
 
+		// 第一人称叠加层：不做 HZB / 遮挡剔除，PreCalculate 直接产出全量 CPU 命令，
+		// 各 Pass 上传后 drawIndexedIndirect（一次普通 indirect，不是 IndirectCount）。
+		// 静态 FP 用独立几何数据 SSBO（模型矩阵已乘 firstPersonTransform）；蒙皮 FP 共用普通蒙皮的那份。
+		std::vector<IndirectDrawCommand> staticMesh_OneSideFPCommand;
+		std::vector<IndirectDrawCommand> staticMesh_TwoSideFPCommand;
+		std::shared_ptr<StorageBlock> ssbo_StaticMeshFP_GeometryRenderData;
+
 		// 阴影命令不再放在这里：每张 shadow map 一份，挂在对应光源的 Info 结构上
 		// （ShadowViewDrawData::oneSide / twoSide），由 PreCalculatePass 直接填好。
 		std::shared_ptr<StorageBlock> ssbo_StaticMesh_TransformAndMaterialIndices;
@@ -284,6 +289,12 @@ struct RenderState
 		// Sorted 模式完全不用这一组（Sorted 走 CPU 回读 + 全局排序逐物体绘制，见 sortedTransparentCullItems）
 		std::vector<IndirectDrawCommand> transparentMesh_OneSideCommand;
 		std::vector<IndirectDrawCommand> transparentMesh_TwoSideCommand;
+
+		// 静态半透明第一人称叠加层（仅 OIT 路径；Sorted 走 CPU 排序，和其他透明混排）
+		std::vector<IndirectDrawCommand> transparentMesh_OneSideFPCommand;
+		std::vector<IndirectDrawCommand> transparentMesh_TwoSideFPCommand;
+		std::shared_ptr<StorageBlock> ssbo_TransparentMeshFP_GeometryRenderData;
+
 		std::shared_ptr<StorageBlock> ssbo_TransparentMesh_WorldAABB;
 		std::shared_ptr<StorageBlock> ssbo_TransparentMesh_GeometryRenderData;
 		std::shared_ptr<StorageBlock> ssbo_TransparentMesh_OneSideSourceCommand;
@@ -297,6 +308,12 @@ struct RenderState
 		std::vector<IndirectDrawCommand> skinnedMesh_TwoSideCommand;
 		std::vector<IndirectDrawCommand> transparentMesh_SkinnedOneSideCommand;
 		std::vector<IndirectDrawCommand> transparentMesh_SkinnedTwoSideCommand;
+
+		// 蒙皮第一人称叠加层：命令独立一份，GeometryRenderData / palette / motion 与普通蒙皮共用
+		std::vector<IndirectDrawCommand> skinnedMesh_OneSideFPCommand;
+		std::vector<IndirectDrawCommand> skinnedMesh_TwoSideFPCommand;
+		std::vector<IndirectDrawCommand> transparentMesh_SkinnedOneSideFPCommand;
+		std::vector<IndirectDrawCommand> transparentMesh_SkinnedTwoSideFPCommand;
 		std::shared_ptr<StorageBlock> skinnedMesh_PaletteBuffer;
 		std::shared_ptr<StorageBlock> ssbo_SkinnedMesh_TransformAndMaterialIndices;
 		std::shared_ptr<StorageBlock> ssbo_SkinnedMesh_GeometryRenderData;

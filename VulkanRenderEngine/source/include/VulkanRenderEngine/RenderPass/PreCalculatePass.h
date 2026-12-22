@@ -29,6 +29,18 @@ private:
 	// transparentOneSideItems / transparentTwoSideItems，只在 OIT 模式下调用
 	void AnlysisTransparentIndirectCommands(RenderState& state, std::vector<AABB>& worldAABBs, std::vector<GeometryRenderData>& geometryRenderData);
 
+	// 第一人称叠加层专用：不做 HZB / 遮挡剔除，只产出全量 CPU 命令和几何数据（模型矩阵乘 firstPersonTransform）。
+	// oneSide / twoSide 共用一份 geometryRenderData，firstInstance 按 oneSide 在前、twoSide 在后连续编号。
+	// prevFirstPersonTransform 是上一帧的变形矩阵，prevModel = prevFirstPersonTransform * item.prevTransform。
+	void AnlysisFPIndirectCommands(
+		const glm::mat4& firstPersonTransform,
+		const glm::mat4& prevFirstPersonTransform,
+		std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>& oneSideItems,
+		std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>& twoSideItems,
+		std::vector<IndirectDrawCommand>& oneSideCommands,
+		std::vector<IndirectDrawCommand>& twoSideCommands,
+		std::vector<GeometryRenderData>& geometryRenderData);
+
 	// 给一张 shadow map 拼命令块：以主视图命令为模板整条照抄（firstInstance / instanceCount
 	// 必须保留，它们指向共享的 per-instance SSBO），只把三个几何字段换成该 view 自己的选级结果。
 	// 级来自 ShadowViewDrawData::oneSideItemLodLevels / twoSideItemLodLevels，由

@@ -68,7 +68,7 @@ namespace
 	using SkinnedItems = std::vector<VKRenderObjectData::SceneSkinnedRenderData::SkinnedMeshItem>;
 
 	// 静态网格：挑出选中的条目，追加到 data / commands（firstInstance 指向 data 里的下标）
-	void CollectStatic(const StaticItems& items, const EditorSelection& selection, IndirectDrawManager& indirectManager,
+	void CollectStatic(const StaticItems& items, const glm::mat4& viewTransform, const EditorSelection& selection, IndirectDrawManager& indirectManager,
 		std::vector<GeometryRenderData>& data, std::vector<IndirectDrawCommand>& commands)
 	{
 		for (const auto& item : items)
@@ -85,8 +85,8 @@ namespace
 				continue;
 
 			GeometryRenderData renderData;
-			renderData.curTransform = item.transform;
-			renderData.prevTransform = item.prevTransform;
+			renderData.curTransform = viewTransform * item.transform;
+			renderData.prevTransform = viewTransform * item.prevTransform;
 			renderData.entityId = item.entityId;
 			uint64_t materialIndex = 0;
 			if (indirectManager.GetMaterialIndex_LockFree(*material, materialIndex))
@@ -160,13 +160,19 @@ void EditorSelectionMaskPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, 
 		using SharedLockType = IndirectDrawManager::SharedLockType;
 		indirectManager->WithSharedLock({ SharedLockType::Mesh, SharedLockType::Material }, [&]()
 			{
-				CollectStatic(state.objects.sceneStaticRenderData.opaqueOneSideItems, selection, *indirectManager, staticData, staticCommands);
-				CollectStatic(state.objects.sceneStaticRenderData.opaqueTwoSideItems, selection, *indirectManager, staticData, staticCommands);
+				const glm::mat4 identity(1.0f);
+				const glm::mat4& fpTransform = state.camera.firstPersonTransform;
+				CollectStatic(state.objects.sceneStaticRenderData.opaqueOneSideItems, identity, selection, *indirectManager, staticData, staticCommands);
+				CollectStatic(state.objects.sceneStaticRenderData.opaqueTwoSideItems, identity, selection, *indirectManager, staticData, staticCommands);
+				CollectStatic(state.objects.sceneStaticRenderData.opaqueOneSideFPItems, fpTransform, selection, *indirectManager, staticData, staticCommands);
+				CollectStatic(state.objects.sceneStaticRenderData.opaqueTwoSideFPItems, fpTransform, selection, *indirectManager, staticData, staticCommands);
 				staticOpaqueCount = staticCommands.size();
 				if (withTransparent)
 				{
-					CollectStatic(state.objects.sceneStaticRenderData.transparentOneSideItems, selection, *indirectManager, staticData, staticCommands);
-					CollectStatic(state.objects.sceneStaticRenderData.transparentTwoSideItems, selection, *indirectManager, staticData, staticCommands);
+					CollectStatic(state.objects.sceneStaticRenderData.transparentOneSideItems, identity, selection, *indirectManager, staticData, staticCommands);
+					CollectStatic(state.objects.sceneStaticRenderData.transparentTwoSideItems, identity, selection, *indirectManager, staticData, staticCommands);
+					CollectStatic(state.objects.sceneStaticRenderData.transparentOneSideFPItems, fpTransform, selection, *indirectManager, staticData, staticCommands);
+					CollectStatic(state.objects.sceneStaticRenderData.transparentTwoSideFPItems, fpTransform, selection, *indirectManager, staticData, staticCommands);
 				}
 			});
 	}
@@ -184,11 +190,15 @@ void EditorSelectionMaskPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, 
 		const auto& skinned = state.objects.sceneSkinnedRenderData;
 		CollectSkinned(skinned.opaqueOneSideItems, indirect.skinnedMesh_OneSideCommand, selection, skinnedCommands);
 		CollectSkinned(skinned.opaqueTwoSideItems, indirect.skinnedMesh_TwoSideCommand, selection, skinnedCommands);
+		CollectSkinned(skinned.opaqueOneSideFPItems, indirect.skinnedMesh_OneSideFPCommand, selection, skinnedCommands);
+		CollectSkinned(skinned.opaqueTwoSideFPItems, indirect.skinnedMesh_TwoSideFPCommand, selection, skinnedCommands);
 		skinnedOpaqueCount = skinnedCommands.size();
 		if (withTransparent)
 		{
 			CollectSkinned(skinned.transparentOneSideItems, indirect.transparentMesh_SkinnedOneSideCommand, selection, skinnedCommands);
 			CollectSkinned(skinned.transparentTwoSideItems, indirect.transparentMesh_SkinnedTwoSideCommand, selection, skinnedCommands);
+			CollectSkinned(skinned.transparentOneSideFPItems, indirect.transparentMesh_SkinnedOneSideFPCommand, selection, skinnedCommands);
+			CollectSkinned(skinned.transparentTwoSideFPItems, indirect.transparentMesh_SkinnedTwoSideFPCommand, selection, skinnedCommands);
 		}
 	}
 	const size_t skinnedTransparentCount = skinnedCommands.size() - skinnedOpaqueCount;

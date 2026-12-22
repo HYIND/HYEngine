@@ -33,11 +33,14 @@ private:
 		std::vector<VKRenderContext::BoneMatrices>& paletteMatrices,
 		std::vector<SkinningDispatch>& dispatches,
 		std::vector<TransAndMaterialIndex>& skinnedMesh_TransformAndMaterialIndices,
+		std::vector<glm::mat4>& prevModels,			// 与 TransformAndMaterialIndices 一一对应的上一帧模型矩阵（仅本 Pass 内部用，不传给 shader）
 		std::vector<SkinnedMotionData>& motionDatas,
 		uint32_t commandStartOffset,
 		uint32_t& outputVertexOffset,
 		FrameHistoryData* frameHistory,				// 本帧：登记每个 pose 的骨架规模与网格顶点区间
-		const FrameHistoryData* prevFrameHistory	// 上一帧：查重投影来源
+		const FrameHistoryData* prevFrameHistory,	// 上一帧：查重投影来源
+		const glm::mat4& modelTransform,			// 普通列表传单位阵；第一人称叠加层传 firstPersonTransform
+		const glm::mat4& prevModelTransform			// 上一帧的 modelTransform（普通列表单位阵；第一人称传 prevFirstPersonTransform）
 	);
 
 private:

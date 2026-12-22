@@ -16,11 +16,13 @@ namespace Render
 	private:
 		static void ProcessStaticModel(
 			VKRenderObjectData::SceneStaticRenderData& renderData,
-			const std::shared_ptr<VKRenderContext::StaticModelRenderData>& data
+			const std::shared_ptr<VKRenderContext::StaticModelRenderData>& data,
+			RenderOverlay enableOverlay
 		);
 		static void ProcessSkinnedModel(
 			VKRenderObjectData::SceneSkinnedRenderData& renderData,
-			const std::shared_ptr<VKRenderContext::SkinnedModelRenderData>& data
+			const std::shared_ptr<VKRenderContext::SkinnedModelRenderData>& data,
+			RenderOverlay enableOverlay
 		);
 	};
 

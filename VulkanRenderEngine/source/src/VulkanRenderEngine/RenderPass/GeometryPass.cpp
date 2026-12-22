@@ -292,22 +292,18 @@ void GeometryPass::RenderTransparentEntityIdsSorted(RenderGraph::FrameDataRegist
 		using SharedLockType = IndirectDrawManager::SharedLockType;
 		indirectManager->WithSharedLock({ SharedLockType::Mesh, SharedLockType::Material }, [&]()
 			{
-				for (const auto& ref : scene.sortedTransparentCullItems)
+				auto appendStaticItem = [&](const VKRenderObjectData::SceneStaticRenderData::StaticMeshItem& item, const glm::mat4& model, const glm::mat4& prevModel)
 				{
-					const auto& items = ref.twoSide ? scene.transparentTwoSideItems : scene.transparentOneSideItems;
-					if (ref.index >= items.size())
-						continue;
-					const auto& item = items[ref.index];
 					if (item.entityId == UINT32_MAX || !item.meshinfo.mesh || !item.meshinfo.material)
-						continue;
+						return;
 
 					IndirectDrawMeta meta;
 					if (!indirectManager->GetIndirectDrawMeta_LockFree(*item.DrawMesh(), meta))
-						continue;
+						return;
 
 					GeometryRenderData data;
-					data.curTransform = item.transform;
-					data.prevTransform = item.prevTransform;
+					data.curTransform = model;
+					data.prevTransform = prevModel;
 					data.entityId = item.entityId;
 					uint64_t materialIndex = 0;
 					if (indirectManager->GetMaterialIndex_LockFree(*item.meshinfo.material, materialIndex))
@@ -323,7 +319,23 @@ void GeometryPass::RenderTransparentEntityIdsSorted(RenderGraph::FrameDataRegist
 					staticTwoSided.push_back(item.meshinfo.material->GetTwoSided());
 					staticData.push_back(data);
 					staticCommands.push_back(command);
+				};
+
+				for (const auto& ref : scene.sortedTransparentCullItems)
+				{
+					const auto& items = ref.twoSide ? scene.transparentTwoSideItems : scene.transparentOneSideItems;
+					if (ref.index >= items.size())
+						continue;
+					const auto& item = items[ref.index];
+					appendStaticItem(item, item.transform, item.prevTransform);
 				}
+
+				// First-person overlay static transparent: no HZB, add all with firstPersonTransform
+				const glm::mat4& fpTransform = state.camera.firstPersonTransform;
+				for (const auto& item : scene.transparentOneSideFPItems)
+					appendStaticItem(item, fpTransform * item.transform, fpTransform * item.prevTransform);
+				for (const auto& item : scene.transparentTwoSideFPItems)
+					appendStaticItem(item, fpTransform * item.transform, fpTransform * item.prevTransform);
 			});
 	}
 
@@ -333,8 +345,11 @@ void GeometryPass::RenderTransparentEntityIdsSorted(RenderGraph::FrameDataRegist
 	auto& indirect = state.indirectCommands;
 	const auto& skinnedOneSideCommands = indirect.transparentMesh_SkinnedOneSideCommand;
 	const auto& skinnedTwoSideCommands = indirect.transparentMesh_SkinnedTwoSideCommand;
+	const auto& skinnedOneSideFPCommands = indirect.transparentMesh_SkinnedOneSideFPCommand;
+	const auto& skinnedTwoSideFPCommands = indirect.transparentMesh_SkinnedTwoSideFPCommand;
 	const auto& skinnedVertices = state.curFrameSkinnedData ? state.curFrameSkinnedData->skinnedMesh_VertexBuffer : nullptr;
-	const bool drawSkinned = (!skinnedOneSideCommands.empty() || !skinnedTwoSideCommands.empty()) && skinnedVertices && skinnedVertices->buffer
+	const bool drawSkinned = (!skinnedOneSideCommands.empty() || !skinnedTwoSideCommands.empty()
+		|| !skinnedOneSideFPCommands.empty() || !skinnedTwoSideFPCommands.empty()) && skinnedVertices && skinnedVertices->buffer
 		&& indirect.ssbo_SkinnedMesh_GeometryRenderData && indirect.ssbo_SkinnedMesh_MotionData
 		&& _transparentIdSkinnedShader && _transparentIdSkinnedShader->IsValid();
 	const bool drawStatic = !staticCommands.empty();
@@ -350,6 +365,8 @@ void GeometryPass::RenderTransparentEntityIdsSorted(RenderGraph::FrameDataRegist
 	}
 	std::shared_ptr<IndirectBufferBlock> skinnedOneSideCommandBlock;
 	std::shared_ptr<IndirectBufferBlock> skinnedTwoSideCommandBlock;
+	std::shared_ptr<IndirectBufferBlock> skinnedOneSideFPCommandBlock;
+	std::shared_ptr<IndirectBufferBlock> skinnedTwoSideFPCommandBlock;
 	if (drawSkinned)
 	{
 		if (!skinnedOneSideCommands.empty())
@@ -363,6 +380,18 @@ void GeometryPass::RenderTransparentEntityIdsSorted(RenderGraph::FrameDataRegist
 			skinnedTwoSideCommandBlock = registry.GetIndirectBlock("geometry_transparentId_skinnedTwoSideCommands");
 			skinnedTwoSideCommandBlock->WriteDataAsync(cmd, skinnedTwoSideCommands.data(), skinnedTwoSideCommands.size() * sizeof(IndirectDrawCommand));
 			skinnedTwoSideCommandBlock->Barrier(cmd, BufferUsage::TransferWrite);
+		}
+		if (!skinnedOneSideFPCommands.empty())
+		{
+			skinnedOneSideFPCommandBlock = registry.GetIndirectBlock("geometry_transparentId_skinnedOneSideFPCommands");
+			skinnedOneSideFPCommandBlock->WriteDataAsync(cmd, skinnedOneSideFPCommands.data(), skinnedOneSideFPCommands.size() * sizeof(IndirectDrawCommand));
+			skinnedOneSideFPCommandBlock->Barrier(cmd, BufferUsage::TransferWrite);
+		}
+		if (!skinnedTwoSideFPCommands.empty())
+		{
+			skinnedTwoSideFPCommandBlock = registry.GetIndirectBlock("geometry_transparentId_skinnedTwoSideFPCommands");
+			skinnedTwoSideFPCommandBlock->WriteDataAsync(cmd, skinnedTwoSideFPCommands.data(), skinnedTwoSideFPCommands.size() * sizeof(IndirectDrawCommand));
+			skinnedTwoSideFPCommandBlock->Barrier(cmd, BufferUsage::TransferWrite);
 		}
 	}
 
@@ -429,6 +458,16 @@ void GeometryPass::RenderTransparentEntityIdsSorted(RenderGraph::FrameDataRegist
 			cmd->setCullMode(vk::CullModeFlagBits::eNone);
 			cmd->drawIndexedIndirect(skinnedTwoSideCommandBlock, uint32_t(skinnedTwoSideCommands.size()));
 		}
+		if (!skinnedOneSideFPCommands.empty())
+		{
+			cmd->setCullMode(vk::CullModeFlagBits::eBack);
+			cmd->drawIndexedIndirect(skinnedOneSideFPCommandBlock, uint32_t(skinnedOneSideFPCommands.size()));
+		}
+		if (!skinnedTwoSideFPCommands.empty())
+		{
+			cmd->setCullMode(vk::CullModeFlagBits::eNone);
+			cmd->drawIndexedIndirect(skinnedTwoSideFPCommandBlock, uint32_t(skinnedTwoSideFPCommands.size()));
+		}
 	}
 
 	cmd->endRendering();
@@ -448,19 +487,46 @@ void GeometryPass::RenderTransparentEntityIdsOit(RenderGraph::FrameDataRegistry&
 	const bool staticReady = _transparentIdStaticShader && _transparentIdStaticShader->IsValid()
 		&& indirect.ssbo_TransparentMesh_GeometryRenderData && (oneSideCount > 0 || twoSideCount > 0);
 
+	const size_t fpOneSideCount = indirect.transparentMesh_OneSideFPCommand.size();
+	const size_t fpTwoSideCount = indirect.transparentMesh_TwoSideFPCommand.size();
+	const bool staticFPReady = _transparentIdStaticShader && _transparentIdStaticShader->IsValid()
+		&& indirect.ssbo_TransparentMeshFP_GeometryRenderData && (fpOneSideCount > 0 || fpTwoSideCount > 0);
+
 	// ── 蒙皮透明网格：和 Sorted 路径一样按正反面分两组，SkinnedPass 已经生成命令和 GeometryRenderData ──
 	const auto& skinnedOneSideCommands = indirect.transparentMesh_SkinnedOneSideCommand;
 	const auto& skinnedTwoSideCommands = indirect.transparentMesh_SkinnedTwoSideCommand;
+	const auto& skinnedOneSideFPCommands = indirect.transparentMesh_SkinnedOneSideFPCommand;
+	const auto& skinnedTwoSideFPCommands = indirect.transparentMesh_SkinnedTwoSideFPCommand;
 	const auto& skinnedVertices = state.curFrameSkinnedData ? state.curFrameSkinnedData->skinnedMesh_VertexBuffer : nullptr;
-	const bool drawSkinned = (!skinnedOneSideCommands.empty() || !skinnedTwoSideCommands.empty()) && skinnedVertices && skinnedVertices->buffer
+	const bool drawSkinned = (!skinnedOneSideCommands.empty() || !skinnedTwoSideCommands.empty()
+		|| !skinnedOneSideFPCommands.empty() || !skinnedTwoSideFPCommands.empty()) && skinnedVertices && skinnedVertices->buffer
 		&& indirect.ssbo_SkinnedMesh_GeometryRenderData && indirect.ssbo_SkinnedMesh_MotionData
 		&& _transparentIdSkinnedShader && _transparentIdSkinnedShader->IsValid();
 
-	if (!staticReady && !drawSkinned)
+	if (!staticReady && !staticFPReady && !drawSkinned)
 		return;
 
 	std::shared_ptr<IndirectBufferBlock> skinnedOneSideCommandBlock;
 	std::shared_ptr<IndirectBufferBlock> skinnedTwoSideCommandBlock;
+	std::shared_ptr<IndirectBufferBlock> skinnedOneSideFPCommandBlock;
+	std::shared_ptr<IndirectBufferBlock> skinnedTwoSideFPCommandBlock;
+	std::shared_ptr<IndirectBufferBlock> fpOneSideCommandBlock;
+	std::shared_ptr<IndirectBufferBlock> fpTwoSideCommandBlock;
+	if (staticFPReady)
+	{
+		if (fpOneSideCount > 0)
+		{
+			fpOneSideCommandBlock = registry.GetIndirectBlock("geometry_transparentId_fpOneSideCommands");
+			fpOneSideCommandBlock->WriteDataAsync(cmd, indirect.transparentMesh_OneSideFPCommand.data(), fpOneSideCount * sizeof(IndirectDrawCommand));
+			fpOneSideCommandBlock->Barrier(cmd, BufferUsage::TransferWrite);
+		}
+		if (fpTwoSideCount > 0)
+		{
+			fpTwoSideCommandBlock = registry.GetIndirectBlock("geometry_transparentId_fpTwoSideCommands");
+			fpTwoSideCommandBlock->WriteDataAsync(cmd, indirect.transparentMesh_TwoSideFPCommand.data(), fpTwoSideCount * sizeof(IndirectDrawCommand));
+			fpTwoSideCommandBlock->Barrier(cmd, BufferUsage::TransferWrite);
+		}
+	}
 	if (drawSkinned)
 	{
 		if (!skinnedOneSideCommands.empty())
@@ -474,6 +540,18 @@ void GeometryPass::RenderTransparentEntityIdsOit(RenderGraph::FrameDataRegistry&
 			skinnedTwoSideCommandBlock = registry.GetIndirectBlock("geometry_transparentId_skinnedTwoSideCommands");
 			skinnedTwoSideCommandBlock->WriteDataAsync(cmd, skinnedTwoSideCommands.data(), skinnedTwoSideCommands.size() * sizeof(IndirectDrawCommand));
 			skinnedTwoSideCommandBlock->Barrier(cmd, BufferUsage::TransferWrite);
+		}
+		if (!skinnedOneSideFPCommands.empty())
+		{
+			skinnedOneSideFPCommandBlock = registry.GetIndirectBlock("geometry_transparentId_skinnedOneSideFPCommands");
+			skinnedOneSideFPCommandBlock->WriteDataAsync(cmd, skinnedOneSideFPCommands.data(), skinnedOneSideFPCommands.size() * sizeof(IndirectDrawCommand));
+			skinnedOneSideFPCommandBlock->Barrier(cmd, BufferUsage::TransferWrite);
+		}
+		if (!skinnedTwoSideFPCommands.empty())
+		{
+			skinnedTwoSideFPCommandBlock = registry.GetIndirectBlock("geometry_transparentId_skinnedTwoSideFPCommands");
+			skinnedTwoSideFPCommandBlock->WriteDataAsync(cmd, skinnedTwoSideFPCommands.data(), skinnedTwoSideFPCommands.size() * sizeof(IndirectDrawCommand));
+			skinnedTwoSideFPCommandBlock->Barrier(cmd, BufferUsage::TransferWrite);
 		}
 	}
 
@@ -511,6 +589,30 @@ void GeometryPass::RenderTransparentEntityIdsOit(RenderGraph::FrameDataRegistry&
 		}
 	}
 
+	if (staticFPReady)
+	{
+		GraphicsBindingRecord binding;
+		binding.SetBindlessMaterialTexture(materialSSBO, BindlessTextureManager::Instance());
+		binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);
+		binding.SetStorageBlock(indirect.ssbo_TransparentMeshFP_GeometryRenderData, 2);
+		_transparentIdStaticShader->Bind(cmd, binding);
+		cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
+		cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
+
+		if (fpOneSideCount > 0)
+		{
+			fpOneSideCommandBlock->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::IndirectRead);
+			cmd->setCullMode(vk::CullModeFlagBits::eBack);
+			cmd->drawIndexedIndirect(fpOneSideCommandBlock, uint32_t(fpOneSideCount));
+		}
+		if (fpTwoSideCount > 0)
+		{
+			fpTwoSideCommandBlock->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::IndirectRead);
+			cmd->setCullMode(vk::CullModeFlagBits::eNone);
+			cmd->drawIndexedIndirect(fpTwoSideCommandBlock, uint32_t(fpTwoSideCount));
+		}
+	}
+
 	if (drawSkinned)
 	{
 		std::shared_ptr<StorageBlock> prevSkinnedVertices;
@@ -543,6 +645,16 @@ void GeometryPass::RenderTransparentEntityIdsOit(RenderGraph::FrameDataRegistry&
 			cmd->setCullMode(vk::CullModeFlagBits::eNone);
 			cmd->drawIndexedIndirect(skinnedTwoSideCommandBlock, uint32_t(skinnedTwoSideCommands.size()));
 		}
+		if (!skinnedOneSideFPCommands.empty())
+		{
+			cmd->setCullMode(vk::CullModeFlagBits::eBack);
+			cmd->drawIndexedIndirect(skinnedOneSideFPCommandBlock, uint32_t(skinnedOneSideFPCommands.size()));
+		}
+		if (!skinnedTwoSideFPCommands.empty())
+		{
+			cmd->setCullMode(vk::CullModeFlagBits::eNone);
+			cmd->drawIndexedIndirect(skinnedTwoSideFPCommandBlock, uint32_t(skinnedTwoSideFPCommands.size()));
+		}
 	}
 
 	cmd->endRendering();
@@ -550,33 +662,6 @@ void GeometryPass::RenderTransparentEntityIdsOit(RenderGraph::FrameDataRegistry&
 
 void GeometryPass::FrameEnd(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {}
-
-void GBufferHistoryCopyPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)
-{
-	auto gPosition = ctx.GetInput(0);
-	auto gNormal = ctx.GetInput(1);
-	auto gEntityId = ctx.GetInput(2);	// 可选：没开编辑器实体 ID 功能、或节点没声明这个 Input 时为空
-	auto gDepthStencil = ctx.GetFrameLocal(0);
-
-	auto gPositionHistory = ctx.GetPersitent(0);
-	auto gNormalHistory = ctx.GetPersitent(1);
-	auto gDepthStencilHistory = ctx.GetPersitent(2);
-	auto gEntityIdHistory = ctx.GetPersitent(3);	// 与 gEntityId 配对，没声明时为空
-
-	auto cmd = cmdCtx.GetCmd();
-	if (!cmd)
-		return;
-
-	// CopyTextureAsync 自己把源 / 目标切到 TransferSrc / TransferDst；下一帧读历史的 Pass 按各自声明的布局再切回去
-	Texture2D::CopyTextureAsync(cmd, gPosition, gPositionHistory);
-	Texture2D::CopyTextureAsync(cmd, gNormal, gNormalHistory);
-	Texture2D::CopyTextureAsync(cmd, gDepthStencil, gDepthStencilHistory);
-	if (gEntityId && gEntityIdHistory)
-		Texture2D::CopyTextureAsync(cmd, gEntityId, gEntityIdHistory);
-
-	if (cmd->IsRecording())
-		cmd->SubmitToQueue();
-}
 
 void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry& registry, const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state, DynamicRenderInfo& renderInfo, DynamicViewport& viewPort)
 {
@@ -587,7 +672,14 @@ void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry&
 	const size_t twoSideCommandCount = indirectCommands.staticMesh_TwoSideCommand.size();
 	bool hasStaticMeshes = (oneSideCommandCount > 0 || twoSideCommandCount > 0)
 		&& indirectCommands.ssbo_StaticMesh_GeometryRenderData;
-	bool hasSkinnedMeshes = !indirectCommands.skinnedMesh_OneSideCommand.empty() || !indirectCommands.skinnedMesh_TwoSideCommand.empty();
+
+	// First-person overlay: same full-command draw, no HZB compaction
+	const size_t fpOneSideCommandCount = indirectCommands.staticMesh_OneSideFPCommand.size();
+	const size_t fpTwoSideCommandCount = indirectCommands.staticMesh_TwoSideFPCommand.size();
+	bool hasStaticFP = (fpOneSideCommandCount > 0 || fpTwoSideCommandCount > 0)
+		&& indirectCommands.ssbo_StaticMeshFP_GeometryRenderData;
+	bool hasSkinnedMeshes = !indirectCommands.skinnedMesh_OneSideCommand.empty() || !indirectCommands.skinnedMesh_TwoSideCommand.empty()
+		|| !indirectCommands.skinnedMesh_OneSideFPCommand.empty() || !indirectCommands.skinnedMesh_TwoSideFPCommand.empty();
 
 	// 没有可绘制的网格时也要走一遍 beginRendering：GBuffer / 深度只靠 loadOp = eClear 清空，
 	// 直接返回的话它们保留上一帧（或纹理池里别的资源）的内容，光照 / SSAO / 天空 / 间接光都会读到残影
@@ -597,7 +689,7 @@ void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry&
 		cmd->endRendering();
 		};
 
-	if (!hasStaticMeshes && (!hasSkinnedMeshes
+	if (!hasStaticMeshes && !hasStaticFP && (!hasSkinnedMeshes
 		|| !state.curFrameSkinnedData
 		|| !state.curFrameSkinnedData->skinnedMesh_VertexBuffer
 		|| !state.curFrameSkinnedData->skinnedMesh_VertexBuffer->buffer))
@@ -620,12 +712,27 @@ void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry&
 
 	auto skinnedOneSideCommandBuffer = registry.GetIndirectBlock("skinnedOneSideGeometryCommandBuffer");
 	auto skinnedTwoSideCommandBuffer = registry.GetIndirectBlock("skinnedTwoSideGeometryCommandBuffer");
+	auto skinnedOneSideFPCommandBuffer = registry.GetIndirectBlock("skinnedOneSideFPGeometryCommandBuffer");
+	auto skinnedTwoSideFPCommandBuffer = registry.GetIndirectBlock("skinnedTwoSideFPGeometryCommandBuffer");
+	auto fpOneSideCommandBuffer = registry.GetIndirectBlock("fpOneSideGeometryCommandBuffer");
+	auto fpTwoSideCommandBuffer = registry.GetIndirectBlock("fpTwoSideGeometryCommandBuffer");
+	if (hasStaticFP)
+	{
+		if (!indirectCommands.staticMesh_OneSideFPCommand.empty())
+			fpOneSideCommandBuffer->WriteDataAsync(cmd, indirectCommands.staticMesh_OneSideFPCommand.data(), indirectCommands.staticMesh_OneSideFPCommand.size() * sizeof(IndirectDrawCommand));
+		if (!indirectCommands.staticMesh_TwoSideFPCommand.empty())
+			fpTwoSideCommandBuffer->WriteDataAsync(cmd, indirectCommands.staticMesh_TwoSideFPCommand.data(), indirectCommands.staticMesh_TwoSideFPCommand.size() * sizeof(IndirectDrawCommand));
+	}
 	if (hasSkinnedMeshes)
 	{
 		if (!indirectCommands.skinnedMesh_OneSideCommand.empty())
 			skinnedOneSideCommandBuffer->WriteDataAsync(cmd, indirectCommands.skinnedMesh_OneSideCommand.data(), indirectCommands.skinnedMesh_OneSideCommand.size() * sizeof(IndirectDrawCommand));
 		if (!indirectCommands.skinnedMesh_TwoSideCommand.empty())
 			skinnedTwoSideCommandBuffer->WriteDataAsync(cmd, indirectCommands.skinnedMesh_TwoSideCommand.data(), indirectCommands.skinnedMesh_TwoSideCommand.size() * sizeof(IndirectDrawCommand));
+		if (!indirectCommands.skinnedMesh_OneSideFPCommand.empty())
+			skinnedOneSideFPCommandBuffer->WriteDataAsync(cmd, indirectCommands.skinnedMesh_OneSideFPCommand.data(), indirectCommands.skinnedMesh_OneSideFPCommand.size() * sizeof(IndirectDrawCommand));
+		if (!indirectCommands.skinnedMesh_TwoSideFPCommand.empty())
+			skinnedTwoSideFPCommandBuffer->WriteDataAsync(cmd, indirectCommands.skinnedMesh_TwoSideFPCommand.data(), indirectCommands.skinnedMesh_TwoSideFPCommand.size() * sizeof(IndirectDrawCommand));
 	}
 
 	cmd->setDynamicViewport(viewPort);
@@ -648,6 +755,33 @@ void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry&
 		cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
 		cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
 		cmd->drawIndexedIndirectCount(indirectCommands.ssbo_StaticMesh_TwoSideCompactedCommand, indirectCommands.ssbo_StaticMesh_TwoSideDrawCount, uint32_t(twoSideCommandCount));
+	}
+
+	// 第一人称叠加层静态不透明：全量命令直接 drawIndexedIndirect，绑独立 GeometryRenderData（模型已乘 firstPersonTransform）
+	if (hasStaticFP)
+	{
+		GraphicsBindingRecord fpBinding;
+		fpBinding.SetStorageBlock(indirectCommands.ssbo_StaticMeshFP_GeometryRenderData, 2);
+		fpBinding.SetBindlessMaterialTexture(indirectManager->GetMaterialSSBO(), BindlessTextureManager::Instance());
+		fpBinding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);
+		shader->Bind(cmd, fpBinding);
+
+		if (fpOneSideCommandCount > 0)
+		{
+			fpOneSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::IndirectRead);
+			cmd->setCullMode(vk::CullModeFlagBits::eBack);
+			cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
+			cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
+			cmd->drawIndexedIndirect(fpOneSideCommandBuffer, fpOneSideCommandCount);
+		}
+		if (fpTwoSideCommandCount > 0)
+		{
+			fpTwoSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::IndirectRead);
+			cmd->setCullMode(vk::CullModeFlagBits::eNone);
+			cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
+			cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
+			cmd->drawIndexedIndirect(fpTwoSideCommandBuffer, fpTwoSideCommandCount);
+		}
 	}
 
 	if (hasSkinnedMeshes)
@@ -696,7 +830,52 @@ void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry&
 			cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
 			cmd->drawIndexedIndirect(skinnedTwoSideCommandBuffer, indirectCommands.skinnedMesh_TwoSideCommand.size());
 		}
+
+		// 第一人称叠加层蒙皮不透明（GeometryRenderData 里模型已乘 firstPersonTransform）
+		if (!indirectCommands.skinnedMesh_OneSideFPCommand.empty())
+		{
+			skinnedOneSideFPCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::IndirectRead);
+			cmd->setCullMode(vk::CullModeFlagBits::eBack);
+			cmd->bindVertexBuffers(curSkinnedVertices->buffer);
+			cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
+			cmd->drawIndexedIndirect(skinnedOneSideFPCommandBuffer, indirectCommands.skinnedMesh_OneSideFPCommand.size());
+		}
+
+		if (!indirectCommands.skinnedMesh_TwoSideFPCommand.empty())
+		{
+			skinnedTwoSideFPCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::IndirectRead);
+			cmd->setCullMode(vk::CullModeFlagBits::eNone);
+			cmd->bindVertexBuffers(curSkinnedVertices->buffer);
+			cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
+			cmd->drawIndexedIndirect(skinnedTwoSideFPCommandBuffer, indirectCommands.skinnedMesh_TwoSideFPCommand.size());
+		}
 	}
 
 	cmd->endRendering();
+}
+
+void GBufferHistoryCopyPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)
+{
+	auto gPosition = ctx.GetInput(0);
+	auto gNormal = ctx.GetInput(1);
+	auto gEntityId = ctx.GetInput(2);	// 可选：没开编辑器实体 ID 功能、或节点没声明这个 Input 时为空
+	auto gDepthStencil = ctx.GetFrameLocal(0);
+
+	auto gPositionHistory = ctx.GetPersitent(0);
+	auto gNormalHistory = ctx.GetPersitent(1);
+	auto gDepthStencilHistory = ctx.GetPersitent(2);
+	auto gEntityIdHistory = ctx.GetPersitent(3);	// 与 gEntityId 配对，没声明时为空
+
+	auto cmd = cmdCtx.GetCmd();
+	if (!cmd)
+		return;
+
+	Texture2D::CopyTextureAsync(cmd, gPosition, gPositionHistory);
+	Texture2D::CopyTextureAsync(cmd, gNormal, gNormalHistory);
+	Texture2D::CopyTextureAsync(cmd, gDepthStencil, gDepthStencilHistory);
+	if (gEntityId && gEntityIdHistory)
+		Texture2D::CopyTextureAsync(cmd, gEntityId, gEntityIdHistory);
+
+	if (cmd->IsRecording())
+		cmd->SubmitToQueue();
 }

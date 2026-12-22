@@ -129,18 +129,10 @@ private:
 	void UpdateShadowAtlas(RenderState& state);
 	void UpdateLODLevels(RenderState& state);
 
-	static void ClearColorTexture(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, const std::shared_ptr<Texture2D>& texture, const vk::ClearColorValue& clearColor);
-
-	//void RenderFirstPersonLayer(RenderState& state);
-
 private:
 	uint32_t scr_width;
 	uint32_t scr_height;
 	uint32_t _targetCount = 1;  // 中间目标份数 = 最大在途帧数，由流水线在 OnResize 时给
-
-
-	//// FirstPersonLayer
-	//std::unique_ptr<FirstPersonPass> _firstPersonPass;
 
 	std::unique_ptr<PreCalculatePass> _preCalculatePass;
 	std::unique_ptr<SkinnedPass> _skinnedPass;
@@ -155,6 +147,10 @@ private:
 	// 上一张真正提交渲染的帧的相机数据
 	camera_compData _cameraCache{};
 	bool _cameraCacheValid = false;
+
+	// 上一张画过场景的帧的 firstPersonTransform（运动矢量的 prevModel 用）
+	glm::mat4 _firstPersonTransformCache{ 1.0f };
+	bool _firstPersonTransformCacheValid = false;
 
 	std::unique_ptr<RenderGraph::Graph> _sceneRenderGraph;
 

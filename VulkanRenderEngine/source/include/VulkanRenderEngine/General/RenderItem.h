@@ -19,6 +19,7 @@ namespace VKRenderObjectData
 	{
 		uint32_t index = 0;
 		bool twoSide = false;
+		bool firstPerson = false;	// true：指向 transparent*FPItems 之一
 	};
 
 	struct SceneStaticRenderData
@@ -43,6 +44,12 @@ namespace VKRenderObjectData
 		std::vector<StaticMeshItem> transparentOneSideItems;
 		std::vector<StaticMeshItem> transparentTwoSideItems;
 
+		// 第一人称叠加层：和上面四份一一平行的独立列表。item.transform 仍是世界空间，
+		std::vector<StaticMeshItem> opaqueOneSideFPItems;
+		std::vector<StaticMeshItem> opaqueTwoSideFPItems;
+		std::vector<StaticMeshItem> transparentOneSideFPItems;
+		std::vector<StaticMeshItem> transparentTwoSideFPItems;
+
 		// Sorted 半透明：HZB 视锥 + 遮挡剔除后的候选，元素指向上面两个 transparent*Items 之一
 		std::vector<StaticMeshItemRef> sortedTransparentCullItems;
 
@@ -63,5 +70,11 @@ namespace VKRenderObjectData
 		std::vector<SkinnedMeshItem> opaqueTwoSideItems;
 		std::vector<SkinnedMeshItem> transparentOneSideItems;
 		std::vector<SkinnedMeshItem> transparentTwoSideItems;
+
+		// 第一人称叠加层：和静态网格一样是四份平行列表，item.transform 仍是世界空间
+		std::vector<SkinnedMeshItem> opaqueOneSideFPItems;
+		std::vector<SkinnedMeshItem> opaqueTwoSideFPItems;
+		std::vector<SkinnedMeshItem> transparentOneSideFPItems;
+		std::vector<SkinnedMeshItem> transparentTwoSideFPItems;
 	};
 }

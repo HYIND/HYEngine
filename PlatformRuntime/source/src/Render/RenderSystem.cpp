@@ -664,6 +664,44 @@ void RenderSystem::ProcessDebugLines(std::shared_ptr<Render::Render2DFrameData> 
 	framebuffer->hasContent = true;
 }
 
+namespace
+{
+	// attachToCamera：模型的 Transform 按相机局部空间解释（位置 x=右 / y=上 / z=前），
+	// 世界矩阵 = 相机位姿（位置 + 与 view 一致的朝向）* 局部变换 * 模型附加矩阵。
+	// 相机位姿每帧从主相机实体取，所以模型自动跟随相机平移 / 转向，不需要场景层级。
+	glm::mat4 BuildModelWorldTransform(
+		const Transform& transform,
+		const glm::mat4& extraTransform,
+		bool attachToCamera,
+		Entity maincamera
+	)
+	{
+		if (!attachToCamera || !maincamera || !maincamera.hasComponents<Transform, CameraComponent>())
+			return transform.GetMatrix() * extraTransform;
+
+		const auto& cameraTransform = maincamera.getComponent<Transform>();
+		const auto& cameraComponent = maincamera.getComponent<CameraComponent>();
+
+		glm::vec3 front = cameraTransform.GetDirection();
+		glm::vec3 up = cameraComponent.worldUp;
+		glm::vec3 right;
+		CameraHelper::SanitizeBasis(front, up, right);
+
+		const glm::vec3 local = transform.position;
+		const glm::vec3 worldPosition = cameraTransform.position
+			+ right * local.x + up * local.y + front * local.z;
+
+		// Transform 的 +Z 是朝向；先对齐相机朝向，再叠加模型局部旋转
+		const glm::quat cameraRotation = glm::quatLookAt(-front, up);
+		const glm::quat worldRotation = cameraRotation * transform.rotation;
+
+		return glm::translate(glm::mat4(1.0f), worldPosition)
+			* glm::toMat4(worldRotation)
+			* glm::scale(glm::mat4(1.0f), transform.scale)
+			* extraTransform;
+	}
+}
+
 void RenderSystem::ProcessStaticModel(std::shared_ptr<Render3DFrameData> framebuffer, Entity maincamera)
 {
 	auto view = m_world->getViewWith<Transform, RenderStaticModel>();
@@ -675,7 +713,7 @@ void RenderSystem::ProcessStaticModel(std::shared_ptr<Render3DFrameData> framebu
 
 		auto renderdata = std::make_shared<VKRenderContext::StaticModelRenderData>();
 
-		renderdata->transform = transform.GetMatrix() * renderModel.trans;
+		renderdata->transform = BuildModelWorldTransform(transform, renderModel.trans, renderModel.attachToCamera, maincamera);
 		renderdata->transformHistory = renderModel.transformHistory;
 		renderdata->entityId = entity.getId();
 		renderdata->overlayTarget = renderModel.overlayTarget;
@@ -719,7 +757,7 @@ void RenderSystem::ProcessSkinnedModel(std::shared_ptr<Render::Render3DFrameData
 
 		auto renderdata = std::make_shared<VKRenderContext::SkinnedModelRenderData>();
 
-		renderdata->transform = transform.GetMatrix() * renderModel.trans;
+		renderdata->transform = BuildModelWorldTransform(transform, renderModel.trans, renderModel.attachToCamera, maincamera);
 		renderdata->transformHistory = renderModel.transformHistory;
 		renderdata->entityId = entity.getId();
 		renderdata->overlayTarget = renderModel.overlayTarget;

@@ -158,6 +158,8 @@ RenderStateBuilder& RenderStateBuilder::SetFirstPerson(const glm::mat4& firstPer
 		context = std::make_shared<RenderState>();
 
 	context->camera.firstPersonTransform = firstPersonTransform;
+	// 默认上一帧等于当前帧（零相机运动）；真正跨帧的上一帧由 VKRenderer3D::ResolveFrameHistory 填入
+	context->camera.prevFirstPersonTransform = firstPersonTransform;
 	context->camera.firstPersonFov = firstPersonFov;
 	context->camera.firstPersonScale = firstPersonScale;
 	return *this;

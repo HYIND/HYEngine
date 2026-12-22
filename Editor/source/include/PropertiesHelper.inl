@@ -2672,7 +2672,8 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 
 	// 模型信息表与下面的 Render Overlay 表共用同一标签列宽，数值列才对得齐
 	const float labelWidth = std::max(ImGui::CalcTextSize(modelLabel).x,
-		std::max(ImGui::CalcTextSize("Visible").x, ImGui::CalcTextSize("First Person View").x)) + style.ItemSpacing.x;
+		std::max(ImGui::CalcTextSize("Visible").x,
+			std::max(ImGui::CalcTextSize("First Person View").x, ImGui::CalcTextSize("Attach To Camera").x))) + style.ItemSpacing.x;
 
 	// ======================== 模型 ========================
 	{
@@ -2741,6 +2742,11 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("第一人称叠加层：顶点阶段按相机的 First Person FOV / Scale 变形，拉近相机避免穿模");
 			}
+
+			beginInfoRow("Attach To Camera");
+			anyChanged |= ImGui::Checkbox("##AttachToCamera", &comp.attachToCamera);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("Transform 按相机局部空间解释：位置 x=右 / y=上 / z=前，旋转叠加在相机朝向之后，每帧跟随主相机。\n用于第一人称枪械 / 手臂；编辑器 Gizmo 仍显示在实体的局部位置");
 			ImGui::EndTable();
 		}
 		ImGui::TreePop();

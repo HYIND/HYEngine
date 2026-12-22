@@ -148,8 +148,12 @@ bool TransparentPass::HasDrawableItems(RenderState& state) const
 	const auto& scene = state.objects.sceneStaticRenderData;
 	return !scene.transparentOneSideItems.empty()
 		|| !scene.transparentTwoSideItems.empty()
+		|| !scene.transparentOneSideFPItems.empty()
+		|| !scene.transparentTwoSideFPItems.empty()
 		|| !state.objects.sceneSkinnedRenderData.transparentOneSideItems.empty()
-		|| !state.objects.sceneSkinnedRenderData.transparentTwoSideItems.empty();
+		|| !state.objects.sceneSkinnedRenderData.transparentTwoSideItems.empty()
+		|| !state.objects.sceneSkinnedRenderData.transparentOneSideFPItems.empty()
+		|| !state.objects.sceneSkinnedRenderData.transparentTwoSideFPItems.empty();
 }
 
 void TransparentPass::PrepareSortedItems(RenderState& state)
@@ -164,17 +168,27 @@ void TransparentPass::PrepareSortedItems(RenderState& state)
 
 	// 蒙皮半透明物体不参与遮挡剔除，全量都是候选（和 static 的 cullIndex 性质不同：
 	// static 已经过视锥+遮挡剔除，skinned 还没有，这里直接拿 SceneSkinnedRenderData 的全量列表）
-	auto& skinnedOneSideItems = state.objects.sceneSkinnedRenderData.transparentOneSideItems;
-	auto& skinnedTwoSideItems = state.objects.sceneSkinnedRenderData.transparentTwoSideItems;
+	auto& skinned = state.objects.sceneSkinnedRenderData;
+	auto& skinnedOneSideItems = skinned.transparentOneSideItems;
+	auto& skinnedTwoSideItems = skinned.transparentTwoSideItems;
 	auto& skinnedOneSideCommands = state.indirectCommands.transparentMesh_SkinnedOneSideCommand;
 	auto& skinnedTwoSideCommands = state.indirectCommands.transparentMesh_SkinnedTwoSideCommand;
+	auto& skinnedFPOneSideItems = skinned.transparentOneSideFPItems;
+	auto& skinnedFPTwoSideItems = skinned.transparentTwoSideFPItems;
+	auto& skinnedFPOneSideCommands = state.indirectCommands.transparentMesh_SkinnedOneSideFPCommand;
+	auto& skinnedFPTwoSideCommands = state.indirectCommands.transparentMesh_SkinnedTwoSideFPCommand;
 
+	// 普通 static 依赖 HZB 剔除结果；FP static 不做剔除，全量直接进候选
 	const bool hasStatic = (!oneSideItems.empty() || !twoSideItems.empty()) && !cullItems.empty();
-	const bool hasSkinned = !skinnedOneSideItems.empty() || !skinnedTwoSideItems.empty();
-	if (!hasStatic && !hasSkinned)
+	const bool hasStaticFP = !scene.transparentOneSideFPItems.empty() || !scene.transparentTwoSideFPItems.empty();
+	const bool hasSkinned = !skinnedOneSideItems.empty() || !skinnedTwoSideItems.empty()
+		|| !skinnedFPOneSideItems.empty() || !skinnedFPTwoSideItems.empty();
+	if (!hasStatic && !hasStaticFP && !hasSkinned)
 		return;
 
 	const glm::mat4& view = state.camera.view;
+	const glm::mat4& firstPersonTransform = state.camera.firstPersonTransform;
+	const glm::mat4& prevFirstPersonTransform = state.camera.prevFirstPersonTransform;
 
 	// 视空间 z 就是深度：view * center 之后取 -z，越大越远
 	auto ViewDepthOfPoint = [&](const glm::vec3& worldPos) -> float
@@ -182,19 +196,20 @@ void TransparentPass::PrepareSortedItems(RenderState& state)
 			glm::vec3 viewCenter = glm::vec3(view * glm::vec4(worldPos, 1.0f));
 			return -viewCenter.z;
 		};
-	// static：用 AABB 中心（StaticMesh 有 GetAABB()，精度更高）
-	auto ViewDepthOfStatic = [&](const VKRenderObjectData::Item& item, const std::shared_ptr<StaticMesh>& mesh) -> float
+	// static：用 AABB 中心（StaticMesh 有 GetAABB()，精度更高）；model 已是按视图层换算后的模型矩阵
+	auto ViewDepthOfStatic = [&](const VKRenderObjectData::Item& item, const std::shared_ptr<StaticMesh>& mesh, const glm::mat4& model) -> float
 		{
 			if (!mesh) return 0.f;
 			AABB aabb = mesh->GetAABB();
-			aabb.MakeTransform(item.transform);
+			aabb.MakeTransform(model);
 			glm::vec3 center = (aabb.min + aabb.max) * 0.5f;
 			return ViewDepthOfPoint(center);
 		};
-	// skinned：SkinnedMesh 没有 GetAABB()，用 transform 的平移分量估算（排序键不要求精确边界）
-	auto ViewDepthOfSkinned = [&](const VKRenderObjectData::Item& item) -> float
+	// skinned：SkinnedMesh 没有 GetAABB()，用 model 的平移分量估算（排序键不要求精确边界）
+	auto ViewDepthOfSkinned = [&](const VKRenderObjectData::Item& item, bool firstPerson) -> float
 		{
-			return ViewDepthOfPoint(glm::vec3(item.transform[3]));
+			const glm::mat4 model = firstPerson ? firstPersonTransform * item.transform : item.transform;
+			return ViewDepthOfPoint(glm::vec3(model[3]));
 		};
 
 	// 统一的候选条目：static 用紧凑重编号（本函数结尾重新生成 firstInstance），skinned 直接
@@ -207,28 +222,42 @@ void TransparentPass::PrepareSortedItems(RenderState& state)
 	// 等合并排序完成后再统一重新编号（static 的 firstInstance 依赖它在 _renderData 里的最终位置）──
 	// staticMeshIndices 并行于 candidates 里 isSkinned==false 的部分，记录候选来自哪个列表的哪一项
 	std::vector<VKRenderObjectData::StaticMeshItemRef> staticMeshIndices;
-	if (hasStatic)
-	{
-		candidates.reserve(candidates.size() + cullItems.size());
-		staticMeshIndices.reserve(cullItems.size());
-		for (const auto& ref : cullItems)
+	auto staticListOf = [&](const VKRenderObjectData::StaticMeshItemRef& ref) -> const std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>&
 		{
-			const auto& items = ref.twoSide ? twoSideItems : oneSideItems;
+			if (ref.firstPerson)
+				return ref.twoSide ? scene.transparentTwoSideFPItems : scene.transparentOneSideFPItems;
+			return ref.twoSide ? twoSideItems : oneSideItems;
+		};
+	auto collectStaticCandidate = [&](const VKRenderObjectData::StaticMeshItemRef& ref)
+		{
+			const auto& items = staticListOf(ref);
 			if (ref.index >= items.size())
-				continue;
+				return;
 			const auto& item = items[ref.index];
+			const glm::mat4 model = ref.firstPerson ? firstPersonTransform * item.transform : item.transform;
 			SortedEntry entry;
 			entry.isSkinned = false;
 			entry.isTwoSided = item.meshinfo.material && item.meshinfo.material->GetTwoSided();
-			candidates.push_back(Candidate{ ViewDepthOfStatic(item, item.meshinfo.mesh), entry });
+			candidates.push_back(Candidate{ ViewDepthOfStatic(item, item.meshinfo.mesh, model), entry });
 			staticMeshIndices.push_back(ref);
-		}
+		};
+	if (hasStatic)
+	{
+		for (const auto& ref : cullItems)
+			collectStaticCandidate(ref);
+	}
+	if (hasStaticFP)
+	{
+		for (uint32_t i = 0; i < uint32_t(scene.transparentOneSideFPItems.size()); ++i)
+			collectStaticCandidate(VKRenderObjectData::StaticMeshItemRef{ i, false, true });
+		for (uint32_t i = 0; i < uint32_t(scene.transparentTwoSideFPItems.size()); ++i)
+			collectStaticCandidate(VKRenderObjectData::StaticMeshItemRef{ i, true, true });
 	}
 
 	// ── skinned 候选：直接用 SkinnedPass 产出的 command（含正确 firstInstance），
 	// 跳过 instanceCount==0 的（mesh/material 缺失，SkinnedPass 已经判过） ──
 	auto collectSkinned = [&](std::vector<VKRenderObjectData::SceneSkinnedRenderData::SkinnedMeshItem>& skinnedItems,
-		std::vector<IndirectDrawCommand>& skinnedCommands, bool isTwoSided)
+		std::vector<IndirectDrawCommand>& skinnedCommands, bool isTwoSided, bool firstPerson)
 		{
 			const size_t count = std::min(skinnedItems.size(), skinnedCommands.size());
 			for (size_t i = 0; i < count; i++)
@@ -239,13 +268,15 @@ void TransparentPass::PrepareSortedItems(RenderState& state)
 				entry.isSkinned = true;
 				entry.isTwoSided = isTwoSided;
 				entry.command = skinnedCommands[i];
-				candidates.push_back(Candidate{ ViewDepthOfSkinned(skinnedItems[i]), entry });
+				candidates.push_back(Candidate{ ViewDepthOfSkinned(skinnedItems[i], firstPerson), entry });
 			}
 		};
 	if (hasSkinned)
 	{
-		collectSkinned(skinnedOneSideItems, skinnedOneSideCommands, false);
-		collectSkinned(skinnedTwoSideItems, skinnedTwoSideCommands, true);
+		collectSkinned(skinnedOneSideItems, skinnedOneSideCommands, false, false);
+		collectSkinned(skinnedTwoSideItems, skinnedTwoSideCommands, true, false);
+		collectSkinned(skinnedFPOneSideItems, skinnedFPOneSideCommands, false, true);
+		collectSkinned(skinnedFPTwoSideItems, skinnedFPTwoSideCommands, true, true);
 	}
 
 	// ── 按全局深度整体排序（由远到近），static 和 skinned 混在一起比较，保证跨来源交错正确 ──
@@ -277,12 +308,13 @@ void TransparentPass::PrepareSortedItems(RenderState& state)
 				// cullIndex.size() 个（因为我们先 push static 再 push skinned），所以 candidateIdx
 				// 直接就是 staticMeshIndices 的下标（当 candidateIdx < staticMeshIndices.size()）
 				const auto ref = staticMeshIndices[candidateIdx];
-				const auto& items = ref.twoSide ? twoSideItems : oneSideItems;
+				const auto& items = staticListOf(ref);
 				const auto& item = items[ref.index];
 
 				GeometryRenderData data;
-				data.curTransform = item.transform;
-				data.prevTransform = item.prevTransform;
+				data.curTransform = ref.firstPerson ? firstPersonTransform * item.transform : item.transform;
+				data.prevTransform = ref.firstPerson ? prevFirstPersonTransform * item.prevTransform : item.prevTransform;
+				data.entityId = item.entityId;
 
 				uint64_t materialIndex = 0;
 				if (item.meshinfo.material && indirectManager->GetMaterialIndex_LockFree(*item.meshinfo.material, materialIndex))
@@ -332,7 +364,9 @@ void TransparentPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGr
 		// 直接看全局（未剔除）命令数作为“这个场景有没有半透明物体”的判断，和不透明路径一致
 		auto& indirect = state.indirectCommands;
 		if (indirect.transparentMesh_OneSideCommand.empty() && indirect.transparentMesh_TwoSideCommand.empty()
-			&& indirect.transparentMesh_SkinnedOneSideCommand.empty() && indirect.transparentMesh_SkinnedTwoSideCommand.empty())
+			&& indirect.transparentMesh_OneSideFPCommand.empty() && indirect.transparentMesh_TwoSideFPCommand.empty()
+			&& indirect.transparentMesh_SkinnedOneSideCommand.empty() && indirect.transparentMesh_SkinnedTwoSideCommand.empty()
+			&& indirect.transparentMesh_SkinnedOneSideFPCommand.empty() && indirect.transparentMesh_SkinnedTwoSideFPCommand.empty())
 			return;
 		ExecuteOit(cmdCtx, registry, ctx, state);
 		break;
@@ -488,34 +522,63 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 		const size_t twoSideCount = indirect.transparentMesh_TwoSideCommand.size();
 		const bool hasStatic = (oneSideCount > 0 || twoSideCount > 0) && indirect.ssbo_TransparentMesh_GeometryRenderData;
 
+		// 第一人称叠加层静态半透明：全量 CPU 命令直接 drawIndexedIndirect，绑独立 GeometryRenderData
+		const size_t fpOneSideCount = indirect.transparentMesh_OneSideFPCommand.size();
+		const size_t fpTwoSideCount = indirect.transparentMesh_TwoSideFPCommand.size();
+		const bool hasStaticFP = (fpOneSideCount > 0 || fpTwoSideCount > 0) && indirect.ssbo_TransparentMeshFP_GeometryRenderData;
+
 		// 蒙皮网格：按正反面分两组（和不透明蒙皮一样），OIT 的混合顺序无关，各自一次
 		// indirect 批量绘制即可，不需要像 Sorted 那样和 static 合并排序
 		auto& skinnedOneSideCommands = state.indirectCommands.transparentMesh_SkinnedOneSideCommand;
 		auto& skinnedTwoSideCommands = state.indirectCommands.transparentMesh_SkinnedTwoSideCommand;
-		bool hasSkinned = (!skinnedOneSideCommands.empty() || !skinnedTwoSideCommands.empty())
+		auto& skinnedOneSideFPCommands = state.indirectCommands.transparentMesh_SkinnedOneSideFPCommand;
+		auto& skinnedTwoSideFPCommands = state.indirectCommands.transparentMesh_SkinnedTwoSideFPCommand;
+		bool hasSkinned = (!skinnedOneSideCommands.empty() || !skinnedTwoSideCommands.empty()
+			|| !skinnedOneSideFPCommands.empty() || !skinnedTwoSideFPCommands.empty())
 			&& state.curFrameSkinnedData
 			&& state.curFrameSkinnedData->skinnedMesh_VertexBuffer
 			&& state.curFrameSkinnedData->skinnedMesh_VertexBuffer->buffer
 			&& state.indirectCommands.ssbo_SkinnedMesh_GeometryRenderData;
 
+		std::shared_ptr<IndirectBufferBlock> fpOneSideCommandBuffer;
+		std::shared_ptr<IndirectBufferBlock> fpTwoSideCommandBuffer;
+		if (hasStaticFP)
+		{
+			if (fpOneSideCount > 0)
+			{
+				uint32_t size = uint32_t(fpOneSideCount) * sizeof(IndirectDrawCommand);
+				fpOneSideCommandBuffer = std::make_shared<IndirectBufferBlock>(size);
+				fpOneSideCommandBuffer->WriteDataAsync(cmd, indirect.transparentMesh_OneSideFPCommand.data(), size);
+				fpOneSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
+			}
+			if (fpTwoSideCount > 0)
+			{
+				uint32_t size = uint32_t(fpTwoSideCount) * sizeof(IndirectDrawCommand);
+				fpTwoSideCommandBuffer = std::make_shared<IndirectBufferBlock>(size);
+				fpTwoSideCommandBuffer->WriteDataAsync(cmd, indirect.transparentMesh_TwoSideFPCommand.data(), size);
+				fpTwoSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
+			}
+		}
+
 		std::shared_ptr<IndirectBufferBlock> skinnedOneSideCommandBuffer;
 		std::shared_ptr<IndirectBufferBlock> skinnedTwoSideCommandBuffer;
+		std::shared_ptr<IndirectBufferBlock> skinnedOneSideFPCommandBuffer;
+		std::shared_ptr<IndirectBufferBlock> skinnedTwoSideFPCommandBuffer;
 		if (hasSkinned)
 		{
-			if (!skinnedOneSideCommands.empty())
+			auto uploadCommands = [&](const std::vector<IndirectDrawCommand>& commands, std::shared_ptr<IndirectBufferBlock>& out)
 			{
-				uint32_t size = uint32_t(skinnedOneSideCommands.size()) * sizeof(IndirectDrawCommand);
-				skinnedOneSideCommandBuffer = std::make_shared<IndirectBufferBlock>(size);
-				skinnedOneSideCommandBuffer->WriteDataAsync(cmd, skinnedOneSideCommands.data(), size);
-				skinnedOneSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
-			}
-			if (!skinnedTwoSideCommands.empty())
-			{
-				uint32_t size = uint32_t(skinnedTwoSideCommands.size()) * sizeof(IndirectDrawCommand);
-				skinnedTwoSideCommandBuffer = std::make_shared<IndirectBufferBlock>(size);
-				skinnedTwoSideCommandBuffer->WriteDataAsync(cmd, skinnedTwoSideCommands.data(), size);
-				skinnedTwoSideCommandBuffer->Barrier(cmd, BufferUsage::TransferWrite);
-			}
+				if (commands.empty())
+					return;
+				uint32_t size = uint32_t(commands.size()) * sizeof(IndirectDrawCommand);
+				out = std::make_shared<IndirectBufferBlock>(size);
+				out->WriteDataAsync(cmd, commands.data(), size);
+				out->Barrier(cmd, BufferUsage::TransferWrite);
+			};
+			uploadCommands(skinnedOneSideCommands, skinnedOneSideCommandBuffer);
+			uploadCommands(skinnedTwoSideCommands, skinnedTwoSideCommandBuffer);
+			uploadCommands(skinnedOneSideFPCommands, skinnedOneSideFPCommandBuffer);
+			uploadCommands(skinnedTwoSideFPCommands, skinnedTwoSideFPCommandBuffer);
 		}
 
 		DynamicRenderInfo oitInfo;
@@ -566,6 +629,28 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 			}
 		}
 
+		// 第一人称叠加层静态网格
+		if (hasStaticFP)
+		{
+			GraphicsBindingRecord binding = sharedBinding;
+			binding.SetStorageBlock(indirect.ssbo_TransparentMeshFP_GeometryRenderData, 2);
+			_oitShader->Bind(cmd, binding);
+
+			cmd->bindVertexBuffers(indirectManager->GetVertexBlock());
+			cmd->bindIndexBuffer(indirectManager->GetIndexBlock());
+
+			if (fpOneSideCount > 0)
+			{
+				cmd->setCullMode(vk::CullModeFlagBits::eBack);
+				cmd->drawIndexedIndirect(fpOneSideCommandBuffer, uint32_t(fpOneSideCount));
+			}
+			if (fpTwoSideCount > 0)
+			{
+				cmd->setCullMode(vk::CullModeFlagBits::eNone);
+				cmd->drawIndexedIndirect(fpTwoSideCommandBuffer, uint32_t(fpTwoSideCount));
+			}
+		}
+
 		// 蒙皮网格
 		if (hasSkinned)
 		{
@@ -584,6 +669,16 @@ void TransparentPass::ExecuteOit(RenderGraph::PassFrameCmdContext& cmdCtx, Rende
 			{
 				cmd->setCullMode(vk::CullModeFlagBits::eNone);
 				cmd->drawIndexedIndirect(skinnedTwoSideCommandBuffer, skinnedTwoSideCommands.size());
+			}
+			if (!skinnedOneSideFPCommands.empty())
+			{
+				cmd->setCullMode(vk::CullModeFlagBits::eBack);
+				cmd->drawIndexedIndirect(skinnedOneSideFPCommandBuffer, skinnedOneSideFPCommands.size());
+			}
+			if (!skinnedTwoSideFPCommands.empty())
+			{
+				cmd->setCullMode(vk::CullModeFlagBits::eNone);
+				cmd->drawIndexedIndirect(skinnedTwoSideFPCommandBuffer, skinnedTwoSideFPCommands.size());
 			}
 		}
 
