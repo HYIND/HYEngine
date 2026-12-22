@@ -678,6 +678,7 @@ void RenderSystem::ProcessStaticModel(std::shared_ptr<Render3DFrameData> framebu
 		renderdata->transform = transform.GetMatrix() * renderModel.trans;
 		renderdata->transformHistory = renderModel.transformHistory;
 		renderdata->entityId = entity.getId();
+		renderdata->overlayTarget = renderModel.overlayTarget;
 
 		renderdata->model = renderModel.model;
 
@@ -721,6 +722,7 @@ void RenderSystem::ProcessSkinnedModel(std::shared_ptr<Render::Render3DFrameData
 		renderdata->transform = transform.GetMatrix() * renderModel.trans;
 		renderdata->transformHistory = renderModel.transformHistory;
 		renderdata->entityId = entity.getId();
+		renderdata->overlayTarget = renderModel.overlayTarget;
 		renderdata->model = renderModel.model;
 
 		if (entity.hasComponent<SkeletonPose>())
@@ -1021,6 +1023,9 @@ void RenderSystem::SyncGLCamera(std::shared_ptr<Render3DFrameData> framebuffer, 
 	framebuffer->nearPlane = camCom.nearPlane;
 	framebuffer->farPlane = camCom.farPlane;
 	framebuffer->fov = camCom.fov;
+	framebuffer->firstPersonFov = camCom.firstPersonFov;
+	framebuffer->firstPersonScale = camCom.firstPersonScale;
+	framebuffer->enableOverlay = camCom.enableOverlay;
 
 	//static int64_t lastPrintTime = 0.0f;
 	//int64_t currentTime = Tool::GetTimestampMilliseconds();

@@ -64,7 +64,7 @@ namespace
 		return pipeline;
 	}
 
-	using StaticItems = std::vector<VKRenderObjectData::SceneStaticRenderData::MeshItem>;
+	using StaticItems = std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>;
 	using SkinnedItems = std::vector<VKRenderObjectData::SceneSkinnedRenderData::SkinnedMeshItem>;
 
 	// 静态网格：挑出选中的条目，追加到 data / commands（firstInstance 指向 data 里的下标）
@@ -160,10 +160,14 @@ void EditorSelectionMaskPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, 
 		using SharedLockType = IndirectDrawManager::SharedLockType;
 		indirectManager->WithSharedLock({ SharedLockType::Mesh, SharedLockType::Material }, [&]()
 			{
-				CollectStatic(state.objects.sceneStaticRenderData.opaqueItems, selection, *indirectManager, staticData, staticCommands);
+				CollectStatic(state.objects.sceneStaticRenderData.opaqueOneSideItems, selection, *indirectManager, staticData, staticCommands);
+				CollectStatic(state.objects.sceneStaticRenderData.opaqueTwoSideItems, selection, *indirectManager, staticData, staticCommands);
 				staticOpaqueCount = staticCommands.size();
 				if (withTransparent)
-					CollectStatic(state.objects.sceneStaticRenderData.transparentItems, selection, *indirectManager, staticData, staticCommands);
+				{
+					CollectStatic(state.objects.sceneStaticRenderData.transparentOneSideItems, selection, *indirectManager, staticData, staticCommands);
+					CollectStatic(state.objects.sceneStaticRenderData.transparentTwoSideItems, selection, *indirectManager, staticData, staticCommands);
+				}
 			});
 	}
 	const size_t staticTransparentCount = staticCommands.size() - staticOpaqueCount;

@@ -9,6 +9,7 @@
 #include "VulkanRenderEngine/Base/Effect.h"
 #include "VulkanRenderEngine/Base/Particle.h"
 #include "Helper/TripleBuffer.h"
+#include "CommonData/RenderOverlay.h"
 
 namespace VKRenderContext
 {
@@ -29,6 +30,7 @@ namespace VKRenderContext
 		glm::mat4 transform;
 		std::shared_ptr<TransformHistory> transformHistory;
 		uint32_t entityId = UINT32_MAX;	// 所属实体（编辑器：写进实体 ID 缓冲，做拾取 / 选中显示）
+		RenderOverlay overlayTarget = RenderOverlayDef::SceneView;
 	};
 
 	struct BaseLightData :public BaseRenderData

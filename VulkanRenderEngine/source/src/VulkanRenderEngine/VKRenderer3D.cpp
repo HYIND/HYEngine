@@ -1635,15 +1635,19 @@ void VKRenderer3D::ResolveFrameHistory(RenderState& state, Frame3DData& data)
 			}
 		};
 
-	resolve(staticRenderData.opaqueItems);
-	resolve(staticRenderData.transparentItems);
+	resolve(staticRenderData.opaqueOneSideItems);
+	resolve(staticRenderData.opaqueTwoSideItems);
+	resolve(staticRenderData.transparentOneSideItems);
+	resolve(staticRenderData.transparentTwoSideItems);
 	resolve(skinnedRenderData.opaqueOneSideItems);
 	resolve(skinnedRenderData.opaqueTwoSideItems);
 	resolve(skinnedRenderData.transparentOneSideItems);
 	resolve(skinnedRenderData.transparentTwoSideItems);
 
-	commit(staticRenderData.opaqueItems);
-	commit(staticRenderData.transparentItems);
+	commit(staticRenderData.opaqueOneSideItems);
+	commit(staticRenderData.opaqueTwoSideItems);
+	commit(staticRenderData.transparentOneSideItems);
+	commit(staticRenderData.transparentTwoSideItems);
 	commit(skinnedRenderData.opaqueOneSideItems);
 	commit(skinnedRenderData.opaqueTwoSideItems);
 	commit(skinnedRenderData.transparentOneSideItems);
@@ -1819,8 +1823,11 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 
 	const glm::vec3 camPos = state.camera.position;
 
-	auto& opaqueItems = state.objects.sceneStaticRenderData.opaqueItems;
-	auto& transparentItems = state.objects.sceneStaticRenderData.transparentItems;
+	auto& sceneStatic = state.objects.sceneStaticRenderData;
+	auto& opaqueOneSideItems = sceneStatic.opaqueOneSideItems;
+	auto& opaqueTwoSideItems = sceneStatic.opaqueTwoSideItems;
+	auto& transparentOneSideItems = sceneStatic.transparentOneSideItems;
+	auto& transparentTwoSideItems = sceneStatic.transparentTwoSideItems;
 
 	// 主视图和阴影共用同一条选级公式，只有 ppwu、距离、阈值不同
 	auto levelOf = [](const std::shared_ptr<StaticMeshLOD>& lod, float ppwu, float distance,
@@ -1859,7 +1866,8 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 				continue;
 			}
 
-			cascade.shadowDraw.itemLodLevels.resize(opaqueItems.size());
+			cascade.shadowDraw.oneSideItemLodLevels.resize(opaqueOneSideItems.size());
+			cascade.shadowDraw.twoSideItemLodLevels.resize(opaqueTwoSideItems.size());
 
 			// 每级的 tile 和 radius 都不同 → ppwu 不同 → 不能合并，一级一组
 			groups.push_back({ uint32_t(viewDraws.size()), 1, glm::vec3(0.0f),
@@ -1880,7 +1888,8 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 		// radians(angle * 2)，所以这里 tan(半角) 才是投影的半宽比例。
 		const float halfAngle = glm::radians(std::max(light.GetOuterCutOffAngle(), 0.5f));
 
-		info->shadowDraw.itemLodLevels.resize(opaqueItems.size());
+		info->shadowDraw.oneSideItemLodLevels.resize(opaqueOneSideItems.size());
+		info->shadowDraw.twoSideItemLodLevels.resize(opaqueTwoSideItems.size());
 		groups.push_back({ uint32_t(viewDraws.size()), 1, light.GetPosition(),
 			float(tile) / (2.0f * std::tan(halfAngle)), false });
 		viewDraws.push_back(&info->shadowDraw);
@@ -1900,7 +1909,8 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 			if (!info->atlas->enable[face])
 				continue;
 
-			info->shadowDraw[face].itemLodLevels.resize(opaqueItems.size());
+			info->shadowDraw[face].oneSideItemLodLevels.resize(opaqueOneSideItems.size());
+			info->shadowDraw[face].twoSideItemLodLevels.resize(opaqueTwoSideItems.size());
 			viewDraws.push_back(&info->shadowDraw[face]);
 		}
 
@@ -1921,7 +1931,8 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 		// radians(angle)，所以这里要用半角。
 		const float coneAngle = glm::radians(std::max(light.GetShadowConeAngle(), 1.0f));
 
-		info->shadowDraw.itemLodLevels.resize(opaqueItems.size());
+		info->shadowDraw.oneSideItemLodLevels.resize(opaqueOneSideItems.size());
+		info->shadowDraw.twoSideItemLodLevels.resize(opaqueTwoSideItems.size());
 		groups.push_back({ uint32_t(viewDraws.size()), 1, light.GetPosition(),
 			float(tile) / (2.0f * std::tan(coneAngle * 0.5f)), false });
 		viewDraws.push_back(&info->shadowDraw);
@@ -1932,10 +1943,18 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 	//
 	// item 在**外层**、shadow map 在**内层**。反过来的话每个 item 的 transform / meshinfo 要被
 	// 每张图各读一遍，30 张图就是 30 遍大对象遍历，缓存全废 —— 这是光源一多就慢的主因。
-	std::for_each(std::execution::par_unseq, opaqueItems.begin(), opaqueItems.end(),
+	// 两个正反面列表各跑一遍：各自的阴影 lod 表独立（oneSideItemLodLevels / twoSideItemLodLevels）
+	auto updateOpaqueList = [&](std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>& items, bool twoSide)
+	{
+	std::for_each(std::execution::par_unseq, items.begin(), items.end(),
 		[&](auto& item)
 		{
-			const size_t i = size_t(&item - opaqueItems.data());
+			const size_t i = size_t(&item - items.data());
+
+			auto writeLevel = [&](ShadowViewDrawData& view, uint8_t level)
+			{
+				(twoSide ? view.twoSideItemLodLevels : view.oneSideItemLodLevels)[i] = level;
+			};
 
 			AABB worldAABB;
 			if (canSelect && item.meshinfo.mesh)
@@ -1951,7 +1970,7 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 				item.lodLevel = 0;
 				for (const ShadowViewGroup& group : groups)
 					for (uint32_t k = 0; k < group.count; ++k)
-						viewDraws[group.first + k]->itemLodLevels[i] = 0;
+						writeLevel(*viewDraws[group.first + k], 0);
 				item.shadowLodMin = 0;
 				item.shadowLodMax = 0;
 				return;
@@ -1985,7 +2004,7 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 				const uint8_t level = levelOf(lod, group.ppwu, distance, errorScale, kShadowThresholdTexels);
 
 				for (uint32_t k = 0; k < group.count; ++k)
-					viewDraws[group.first + k]->itemLodLevels[i] = level;
+					writeLevel(*viewDraws[group.first + k], level);
 
 				minLevel = std::min(minLevel, level);
 				maxLevel = std::max(maxLevel, level);
@@ -1996,9 +2015,14 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 			item.shadowLodMin = minLevel == 255 ? uint8_t(0) : minLevel;
 			item.shadowLodMax = maxLevel;
 		});
+	};
+	updateOpaqueList(opaqueOneSideItems, false);
+	updateOpaqueList(opaqueTwoSideItems, true);
 
 	// 透明物体不投阴影，只做主视图选级，不用碰任何 shadow view
-	std::for_each(std::execution::par_unseq, transparentItems.begin(), transparentItems.end(),
+	auto updateTransparentList = [&](std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>& items)
+	{
+	std::for_each(std::execution::par_unseq, items.begin(), items.end(),
 		[&](auto& item)
 		{
 			AABB worldAABB;
@@ -2018,6 +2042,9 @@ void VKRenderer3D::UpdateLODLevels(RenderState& state)
 			item.lodLevel = levelOf(item.meshinfo.meshLod, pixelsPerWorldUnit,
 				glm::length(camPos - closest), LodErrorScale(item.transform), 1.5f);
 		});
+	};
+	updateTransparentList(transparentOneSideItems);
+	updateTransparentList(transparentTwoSideItems);
 }
 
 void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
@@ -2088,8 +2115,10 @@ void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
 				}
 			};
 
-		updateMesh(state->objects.sceneStaticRenderData.opaqueItems);
-		updateMesh(state->objects.sceneStaticRenderData.transparentItems);
+		updateMesh(state->objects.sceneStaticRenderData.opaqueOneSideItems);
+		updateMesh(state->objects.sceneStaticRenderData.opaqueTwoSideItems);
+		updateMesh(state->objects.sceneStaticRenderData.transparentOneSideItems);
+		updateMesh(state->objects.sceneStaticRenderData.transparentTwoSideItems);
 		updateMesh(state->objects.sceneSkinnedRenderData.opaqueOneSideItems);
 		updateMesh(state->objects.sceneSkinnedRenderData.opaqueTwoSideItems);
 		updateMesh(state->objects.sceneSkinnedRenderData.transparentOneSideItems);

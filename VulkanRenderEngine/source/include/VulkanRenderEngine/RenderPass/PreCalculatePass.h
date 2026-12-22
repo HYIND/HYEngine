@@ -25,12 +25,13 @@ private:
 	void AnlysisIndirectCommands(RenderState& state, std::vector<TransAndMaterialIndex>& staticMesh_TransformAndMaterialIndices,
 		std::vector<AABB>& worldAABBs, std::vector<GeometryRenderData>& geometryRenderData);
 
-	// 半透明 OIT 专用：和 AnlysisIndirectCommands 同样的分组/全局索引逻辑，数据源是 transparentItems，
-	// 按材质 GetTwoSided() 分组（transparentItems_renderIndex，首次调用时懒建），只在 OIT 模式下调用
+	// 半透明 OIT 专用：和 AnlysisIndirectCommands 同样的全局索引逻辑，数据源是
+	// transparentOneSideItems / transparentTwoSideItems，只在 OIT 模式下调用
 	void AnlysisTransparentIndirectCommands(RenderState& state, std::vector<AABB>& worldAABBs, std::vector<GeometryRenderData>& geometryRenderData);
 
 	// 给一张 shadow map 拼命令块：以主视图命令为模板整条照抄（firstInstance / instanceCount
 	// 必须保留，它们指向共享的 per-instance SSBO），只把三个几何字段换成该 view 自己的选级结果。
-	// 级来自 ShadowViewDrawData::itemLodLevels，由 VKRenderer3D::UpdateLODLevels 预先算好，这里只查表。
+	// 级来自 ShadowViewDrawData::oneSideItemLodLevels / twoSideItemLodLevels，由
+	// VKRenderer3D::UpdateLODLevels 预先算好，这里只查表。
 	void FillShadowViewCommands(RenderState& state, ShadowViewDrawData& view);
 };

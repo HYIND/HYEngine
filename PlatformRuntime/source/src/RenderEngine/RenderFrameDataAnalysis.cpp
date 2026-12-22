@@ -117,7 +117,7 @@ namespace Render
 		const std::shared_ptr<StaticModelRenderData>& data
 	)
 	{
-		using MeshItem = SceneStaticRenderData::MeshItem;
+		using MeshItem = SceneStaticRenderData::StaticMeshItem;
 
 		if (!data || !data->model)
 			return;
@@ -142,18 +142,20 @@ namespace Render
 			item.entityId = data->entityId;
 			item.meshinfo = info;
 
-			bool isTransprant = (mode == AlphaMode::Blend);
+			const bool twoSided = info.material->GetTwoSided();
+			const bool isTransprant = (mode == AlphaMode::Blend);
 			if (isTransprant) {
-				renderData.transparentItems.push_back(item);
+				if (twoSided)
+					renderData.transparentTwoSideItems.push_back(item);
+				else
+					renderData.transparentOneSideItems.push_back(item);
 			}
 			else
 			{
-				renderData.opaqueItems.push_back(item);
-				auto& material = item.meshinfo.material;
-				if (material->GetTwoSided())
-					renderData.opaqueItems_renderIndex.twoSideIndex.push_back(renderData.opaqueItems.size() - 1);
+				if (twoSided)
+					renderData.opaqueTwoSideItems.push_back(item);
 				else
-					renderData.opaqueItems_renderIndex.oneSideIndex.push_back(renderData.opaqueItems.size() - 1);
+					renderData.opaqueOneSideItems.push_back(item);
 			}
 		}
 

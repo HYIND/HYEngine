@@ -9,6 +9,7 @@
 #include "VulkanRenderEngine/General/DDGIVolumeDesc.h"
 #include "UI/UiTypes.h"
 #include "Render/Image2DSource.h"
+#include "CommonData/RenderOverlay.h"
 
 namespace Render
 {
@@ -31,6 +32,11 @@ namespace Render
 		float nearPlane = 0.1f;
 		float farPlane = 500.f;
 		float fov = 80.f;
+
+		// 第一人称叠加层：世界相机仍用上面的 fov / projection；overlayTarget 含 FirstPersonView 的图元按这两个参数变形
+		float firstPersonFov = 0.0f;	// <= 0 表示与 fov 相同
+		float firstPersonScale = 1.0f;	// 拉近系数，(0,1]，1 = 不拉近
+		RenderOverlay enableOverlay = RenderOverlayDef::AllViews;
 
 		void reset();
 	};

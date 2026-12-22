@@ -4,6 +4,7 @@
 #include "SpinLock.h"
 #include <algorithm>
 
+using VKRenderObjectData::SceneStaticRenderData;
 
 PreCalculatePass::PreCalculatePass()
 {}
@@ -123,48 +124,38 @@ void PreCalculatePass::AnlysisTransparentIndirectCommands(RenderState& state, st
 {
 	auto indirectManager = IndirectDrawManager::Instance();
 
-	auto& items = state.objects.sceneStaticRenderData.transparentItems;
-	auto& renderIndex = state.objects.sceneStaticRenderData.transparentItems_renderIndex;
+	auto& scene = state.objects.sceneStaticRenderData;
 
 	auto& oneSideCommands = state.indirectCommands.transparentMesh_OneSideCommand;
 	auto& twoSideCommands = state.indirectCommands.transparentMesh_TwoSideCommand;
 
-	// 懒建分组：和 opaqueItems_renderIndex 的懒建逻辑一致，首次（或 items 结构变化后）按材质
-	// GetTwoSided() 分到 oneSide/twoSide；非首次调用保留已有分组（items 下标不变时分组天然稳定）
-	if (renderIndex.oneSideIndex.empty() && renderIndex.twoSideIndex.empty() && !items.empty())
-	{
-		for (size_t i = 0; i < items.size(); i++)
-		{
-			if (items[i].meshinfo.material && items[i].meshinfo.material->GetTwoSided())
-				renderIndex.twoSideIndex.push_back(i);
-			else
-				renderIndex.oneSideIndex.push_back(i);
-		}
-	}
-
 	struct ProcessDatas {
-		std::vector<size_t>& sideIndex;
+		std::vector<SceneStaticRenderData::StaticMeshItem>& items;
 		std::vector<IndirectDrawCommand>& commands;
 	};
 	std::vector<ProcessDatas> processDatas = {
-		{ renderIndex.oneSideIndex, oneSideCommands },
-		{ renderIndex.twoSideIndex, twoSideCommands }
+		{ scene.transparentOneSideItems, oneSideCommands },
+		{ scene.transparentTwoSideItems, twoSideCommands }
 	};
+
+	size_t totalCount = 0;
+	for (auto& data : processDatas)
+		totalCount += data.items.size();
+
+	worldAABBs.resize(totalCount);
+	geometryRenderData.resize(totalCount);
 
 	size_t startInedx = 0;
 
-	worldAABBs.resize(renderIndex.oneSideIndex.size() + renderIndex.twoSideIndex.size());
-	geometryRenderData.resize(renderIndex.oneSideIndex.size() + renderIndex.twoSideIndex.size());
-
 	for (auto& data : processDatas)
 	{
-		auto& sideIndex = data.sideIndex;
+		auto& items = data.items;
 		auto& commands = data.commands;
 
-		if (sideIndex.empty())
+		if (items.empty())
 			continue;
 
-		commands.resize(sideIndex.size());
+		commands.resize(items.size());
 
 		using SharedLockType = IndirectDrawManager::SharedLockType;
 
@@ -172,12 +163,11 @@ void PreCalculatePass::AnlysisTransparentIndirectCommands(RenderState& state, st
 			{ SharedLockType::Mesh, SharedLockType::Material },
 			[&]()
 			{
-				std::for_each(std::execution::par_unseq, sideIndex.begin(), sideIndex.end(),
-					[&](const size_t& meshIndex)-> void
+				std::for_each(std::execution::par_unseq, items.begin(), items.end(),
+					[&](const SceneStaticRenderData::StaticMeshItem& item)-> void
 					{
-						size_t index = &meshIndex - sideIndex.data();
+						size_t index = &item - items.data();
 
-						auto& item = items[meshIndex];
 						auto& material = item.meshinfo.material;
 						auto& sourceMesh = item.meshinfo.mesh;		// AABB 恒用 LOD0
 
@@ -212,7 +202,7 @@ void PreCalculatePass::AnlysisTransparentIndirectCommands(RenderState& state, st
 					});
 			});
 
-		startInedx += sideIndex.size();
+		startInedx += items.size();
 	}
 }
 
@@ -222,42 +212,39 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 {
 	auto indirectManager = IndirectDrawManager::Instance();
 
-	auto& items = state.objects.sceneStaticRenderData.opaqueItems;
-	auto& renderIndex = state.objects.sceneStaticRenderData.opaqueItems_renderIndex;
+	auto& scene = state.objects.sceneStaticRenderData;
 
 	auto& oneSideCommands = state.indirectCommands.staticMesh_OneSideCommand;
 	auto& twoSideCommands = state.indirectCommands.staticMesh_TwoSideCommand;
 
-	if (renderIndex.oneSideIndex.empty() && renderIndex.twoSideIndex.empty() && !items.empty())
-	{
-		renderIndex.oneSideIndex.resize(items.size());
-		std::iota(renderIndex.oneSideIndex.begin(), renderIndex.oneSideIndex.end(), 0);
-	}
-
 	struct ProcessDatas {
-		std::vector<size_t>& sideIndex;
+		std::vector<SceneStaticRenderData::StaticMeshItem>& items;
 		std::vector<IndirectDrawCommand>& commands;
 	};
 	std::vector<ProcessDatas> processDatas = {
-		{ renderIndex.oneSideIndex, oneSideCommands},
-		{ renderIndex.twoSideIndex, twoSideCommands}
+		{ scene.opaqueOneSideItems, oneSideCommands },
+		{ scene.opaqueTwoSideItems, twoSideCommands }
 	};
+
+	size_t totalCount = 0;
+	for (auto& data : processDatas)
+		totalCount += data.items.size();
+
+	staticMesh_TransformAndMaterialIndices.resize(totalCount);
+	worldAABBs.resize(totalCount);
+	geometryRenderData.resize(totalCount);
 
 	size_t startInedx = 0;
 
-	staticMesh_TransformAndMaterialIndices.resize(renderIndex.oneSideIndex.size() + renderIndex.twoSideIndex.size());
-	worldAABBs.resize(renderIndex.oneSideIndex.size() + renderIndex.twoSideIndex.size());
-	geometryRenderData.resize(renderIndex.oneSideIndex.size() + renderIndex.twoSideIndex.size());
-
 	for (auto& data : processDatas)
 	{
-		auto& sideIndex = data.sideIndex;
+		auto& items = data.items;
 		auto& commands = data.commands;
 
-		if (sideIndex.empty())
+		if (items.empty())
 			continue;
 
-		commands.resize(sideIndex.size());
+		commands.resize(items.size());
 
 		using SharedLockType = IndirectDrawManager::SharedLockType;
 
@@ -265,12 +252,11 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 			{ SharedLockType::Mesh, SharedLockType::Material },
 			[&]()
 			{
-				std::for_each(std::execution::par_unseq, sideIndex.begin(), sideIndex.end(),
-					[&](const size_t& meshIndex)-> void
+				std::for_each(std::execution::par_unseq, items.begin(), items.end(),
+					[&](const SceneStaticRenderData::StaticMeshItem& item)-> void
 					{
-						size_t index = &meshIndex - sideIndex.data();
+						size_t index = &item - items.data();
 
-						auto& item = items[meshIndex];
 						auto& material = item.meshinfo.material;
 						auto& sourceMesh = item.meshinfo.mesh;	// 源 mesh（LOD0）：AABB 恒用它
 
@@ -312,7 +298,7 @@ void PreCalculatePass::AnlysisIndirectCommands(RenderState& state, std::vector<T
 					});
 			});
 
-		startInedx += sideIndex.size();
+		startInedx += items.size();
 	}
 }
 
@@ -320,12 +306,12 @@ void PreCalculatePass::FillShadowViewCommands(RenderState& state, ShadowViewDraw
 {
 	auto indirectManager = IndirectDrawManager::Instance();
 
-	auto& items = state.objects.sceneStaticRenderData.opaqueItems;
-	auto& renderIndex = state.objects.sceneStaticRenderData.opaqueItems_renderIndex;
+	auto& scene = state.objects.sceneStaticRenderData;
 
-	// itemLodLevels 按 opaqueItems 下标存。长度对不上说明这帧没选过级（比如级联 radius 还没
+	// lod 表按各自列表下标存。长度对不上说明这帧没选过级（比如级联 radius 还没
 	// 算出来的首帧、或者被 Clear 掉的未启用立方体面），直接留空：消费端看到空命令就不画这张图。
-	if (view.itemLodLevels.size() != items.size())
+	if (view.oneSideItemLodLevels.size() != scene.opaqueOneSideItems.size()
+		|| view.twoSideItemLodLevels.size() != scene.opaqueTwoSideItems.size())
 	{
 		view.oneSide.clear();
 		view.twoSide.clear();
@@ -333,14 +319,15 @@ void PreCalculatePass::FillShadowViewCommands(RenderState& state, ShadowViewDraw
 	}
 
 	struct Job {
-		const std::vector<size_t>& sideIndex;			// 命令下标 → opaqueItems 下标
+		const std::vector<SceneStaticRenderData::StaticMeshItem>& items;
+		const std::vector<uint8_t>& lodLevels;			// 和 items 一一对应
 		const std::vector<IndirectDrawCommand>& main;	// 主视图命令，当模板用
 		std::vector<IndirectDrawCommand>& dst;
 	};
 
 	Job jobs[2] = {
-		{ renderIndex.oneSideIndex, state.indirectCommands.staticMesh_OneSideCommand, view.oneSide },
-		{ renderIndex.twoSideIndex, state.indirectCommands.staticMesh_TwoSideCommand, view.twoSide },
+		{ scene.opaqueOneSideItems, view.oneSideItemLodLevels, state.indirectCommands.staticMesh_OneSideCommand, view.oneSide },
+		{ scene.opaqueTwoSideItems, view.twoSideItemLodLevels, state.indirectCommands.staticMesh_TwoSideCommand, view.twoSide },
 	};
 
 	// 这里不再自己加锁：调用方（Execute）已经用一次读锁把所有 view 一起罩住了 —— 本函数只是
@@ -348,19 +335,18 @@ void PreCalculatePass::FillShadowViewCommands(RenderState& state, ShadowViewDraw
 	for (Job& job : jobs)
 	{
 		// 主视图命令数必须和分组数一致，否则模板和下标对不上，宁可整份丢掉也不要错位
-		if (job.main.size() != job.sideIndex.size())
+		if (job.main.size() != job.items.size())
 		{
 			job.dst.clear();
 			continue;
 		}
 
-		job.dst.resize(job.sideIndex.size());
+		job.dst.resize(job.items.size());
 
 		// 内层串行：并行度放在 view 层（见 Execute 里的 par）。嵌套并行在 Parallel STL 里
 		// 会退化成一个线程执行内层，等于白付一次派发的开销。
-		for (size_t index = 0; index < job.sideIndex.size(); ++index)
+		for (size_t index = 0; index < job.items.size(); ++index)
 		{
-			const size_t meshIndex = job.sideIndex[index];
 
 			// 整条照抄：instanceCount / firstInstance 必须原样保留 —— firstInstance 是
 			// per-instance 数组下标，所有 shadow map 的命令靠它共用同一套
@@ -371,8 +357,8 @@ void PreCalculatePass::FillShadowViewCommands(RenderState& state, ShadowViewDraw
 			if (dst.instanceCount == 0)
 				continue;
 
-			const auto& item = items[meshIndex];
-			const uint8_t level = view.itemLodLevels[meshIndex];
+			const auto& item = job.items[index];
+			const uint8_t level = job.lodLevels[index];
 
 			// 快路径：和主视图选的同一级，抄过来的几何字段本来就是对的
 			if (level == item.lodLevel)

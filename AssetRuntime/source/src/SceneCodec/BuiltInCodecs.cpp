@@ -1122,14 +1122,15 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 { "fov", EncodeFloat(component.fov) },
                 { "nearPlane", EncodeFloat(component.nearPlane) },
                 { "farPlane", EncodeFloat(component.farPlane) },
-                { "isFirstPerson", component.isFirstPerson }
+                { "firstPersonFov", EncodeFloat(component.firstPersonFov) },
+                { "firstPersonScale", EncodeFloat(component.firstPersonScale) },
+                { "enableOverlay", component.enableOverlay }
             };
         },
         [](CameraComponent& component, const Json& data) {
             glm::vec3 wroldUp;
             float fov, nearPlane, farPlane;
             if (!data.is_object()
-                || !data.contains("isFirstPerson") || !data["isFirstPerson"].is_boolean()
                 || !data.contains("worldUp") || !DecodePhysicsVec3(data["worldUp"], wroldUp)
                 || !data.contains("fov") || !DecodeFloat(data["fov"], fov)
                 || !data.contains("nearPlane") || !DecodeFloat(data["nearPlane"], nearPlane)
@@ -1140,7 +1141,31 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
             component.fov = fov;
             component.nearPlane = nearPlane;
             component.farPlane = farPlane;
-            component.isFirstPerson = data["isFirstPerson"].get<bool>();
+
+            // 第一人称叠加层（可选字段，老场景缺省为"不启用"）
+            component.firstPersonFov = 0.0f;
+            component.firstPersonScale = 1.0f;
+            if (data.contains("firstPersonFov"))
+            {
+                float firstPersonFov = 0.0f;
+                if (!DecodeFloat(data["firstPersonFov"], firstPersonFov))
+                    return false;
+                component.firstPersonFov = firstPersonFov;
+            }
+            if (data.contains("firstPersonScale"))
+            {
+                float firstPersonScale = 1.0f;
+                if (!DecodeFloat(data["firstPersonScale"], firstPersonScale))
+                    return false;
+                component.firstPersonScale = firstPersonScale;
+            }
+            component.enableOverlay = RenderOverlayDef::AllViews;
+            if (data.contains("enableOverlay"))
+            {
+                if (!data["enableOverlay"].is_number_unsigned())
+                    return false;
+                component.enableOverlay = data["enableOverlay"].get<uint32_t>();
+            }
             return true;
         }));
 
@@ -1190,12 +1215,15 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
         "CameraFollow",
         [](const CameraFollow& follow) {
             return Json{ { "target", follow.target ? std::to_string(follow.target.getId()) : std::string{} },
-        { "offset", EncodeVec3(follow.offset) },{ "smoothSpeed", follow.smoothSpeed } };
+        { "offset", EncodeVec3(follow.offset) },{ "smoothSpeed", follow.smoothSpeed },
+        { "firstPersonControl", follow.firstPersonControl } };
         },
         [](CameraFollow& follow, const Json& data) {
             return data.is_object() && data.contains("target") && data["target"].is_string()
                 && data.contains("offset") && DecodeVec3(data["offset"], follow.offset)
-                && data.contains("smoothSpeed") && DecodeFiniteFloat(data["smoothSpeed"], follow.smoothSpeed);
+                && data.contains("smoothSpeed") && DecodeFiniteFloat(data["smoothSpeed"], follow.smoothSpeed)
+                && data.contains("firstPersonControl") && data["firstPersonControl"].is_boolean()
+                && (follow.firstPersonControl = data["firstPersonControl"].get<bool>(), true);
         },
         {}, {},
         [](CameraFollow& follow, const Json& data, const std::unordered_map<std::string, Entity>& entities) {
@@ -1622,6 +1650,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
 
             return Json{
                 { "enabled", renderModel.visible },
+                { "overlayTarget", renderModel.overlayTarget },
                 { "trans", EncodeMat4(renderModel.trans) },
                 { "modelGuid", std::move(modelGuid) },
                 { "materials", std::move(materials) }
@@ -1641,6 +1670,13 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 return false;
 
             renderModel.visible = data["enabled"].get<bool>();
+            renderModel.overlayTarget = RenderOverlayDef::SceneView;
+            if (data.contains("overlayTarget"))
+            {
+                if (!data["overlayTarget"].is_number_unsigned())
+                    return false;
+                renderModel.overlayTarget = data["overlayTarget"].get<uint32_t>();
+            }
             renderModel.materialOverrideGUIDs.clear();
             renderModel.materialOverrideProperties.clear();
             if (data.contains("materials"))
@@ -1746,6 +1782,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
 
             return Json{
                 { "enabled", renderModel.visible },
+                { "overlayTarget", renderModel.overlayTarget },
                 { "trans", EncodeMat4(renderModel.trans) },
                 { "modelGuid", std::move(modelGuid) },
                 { "materials", std::move(materials) }
@@ -1765,6 +1802,13 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 return false;
 
             renderModel.visible = data["enabled"].get<bool>();
+            renderModel.overlayTarget = RenderOverlayDef::SceneView;
+            if (data.contains("overlayTarget"))
+            {
+                if (!data["overlayTarget"].is_number_unsigned())
+                    return false;
+                renderModel.overlayTarget = data["overlayTarget"].get<uint32_t>();
+            }
 
             renderModel.materialOverrideGUIDs.clear();
             renderModel.materialOverrideProperties.clear();

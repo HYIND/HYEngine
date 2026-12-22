@@ -145,15 +145,19 @@ bool TransparentPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, Re
 
 bool TransparentPass::HasDrawableItems(RenderState& state) const
 {
-	return !state.objects.sceneStaticRenderData.transparentItems.empty()
+	const auto& scene = state.objects.sceneStaticRenderData;
+	return !scene.transparentOneSideItems.empty()
+		|| !scene.transparentTwoSideItems.empty()
 		|| !state.objects.sceneSkinnedRenderData.transparentOneSideItems.empty()
 		|| !state.objects.sceneSkinnedRenderData.transparentTwoSideItems.empty();
 }
 
 void TransparentPass::PrepareSortedItems(RenderState& state)
 {
-	auto& items = state.objects.sceneStaticRenderData.transparentItems;
-	auto& cullIndex = state.objects.sceneStaticRenderData.sorted_transparentItems_cullRenderIndex;
+	auto& scene = state.objects.sceneStaticRenderData;
+	auto& oneSideItems = scene.transparentOneSideItems;
+	auto& twoSideItems = scene.transparentTwoSideItems;
+	auto& cullItems = scene.sortedTransparentCullItems;
 
 	_sortedEntries.clear();
 	_renderData.clear();
@@ -165,7 +169,7 @@ void TransparentPass::PrepareSortedItems(RenderState& state)
 	auto& skinnedOneSideCommands = state.indirectCommands.transparentMesh_SkinnedOneSideCommand;
 	auto& skinnedTwoSideCommands = state.indirectCommands.transparentMesh_SkinnedTwoSideCommand;
 
-	const bool hasStatic = !items.empty() && !cullIndex.empty();
+	const bool hasStatic = (!oneSideItems.empty() || !twoSideItems.empty()) && !cullItems.empty();
 	const bool hasSkinned = !skinnedOneSideItems.empty() || !skinnedTwoSideItems.empty();
 	if (!hasStatic && !hasSkinned)
 		return;
@@ -199,22 +203,25 @@ void TransparentPass::PrepareSortedItems(RenderState& state)
 	struct Candidate { float depth; SortedEntry entry; };
 	std::vector<Candidate> candidates;
 
-	// ── static 候选：和原来一样先收集按 cullIndex 筛过的物体，但这里先不建紧凑命令，
+	// ── static 候选：和原来一样先收集按 cullItems 筛过的物体，但这里先不建紧凑命令，
 	// 等合并排序完成后再统一重新编号（static 的 firstInstance 依赖它在 _renderData 里的最终位置）──
-	std::vector<size_t> staticMeshIndices;	// 并行于 candidates 里 isSkinned==false 的部分，暂存 items 下标
+	// staticMeshIndices 并行于 candidates 里 isSkinned==false 的部分，记录候选来自哪个列表的哪一项
+	std::vector<VKRenderObjectData::StaticMeshItemRef> staticMeshIndices;
 	if (hasStatic)
 	{
-		candidates.reserve(candidates.size() + cullIndex.size());
-		for (size_t meshIndex : cullIndex)
+		candidates.reserve(candidates.size() + cullItems.size());
+		staticMeshIndices.reserve(cullItems.size());
+		for (const auto& ref : cullItems)
 		{
-			if (meshIndex >= items.size())
+			const auto& items = ref.twoSide ? twoSideItems : oneSideItems;
+			if (ref.index >= items.size())
 				continue;
-			auto& item = items[meshIndex];
+			const auto& item = items[ref.index];
 			SortedEntry entry;
 			entry.isSkinned = false;
 			entry.isTwoSided = item.meshinfo.material && item.meshinfo.material->GetTwoSided();
 			candidates.push_back(Candidate{ ViewDepthOfStatic(item, item.meshinfo.mesh), entry });
-			staticMeshIndices.push_back(meshIndex);
+			staticMeshIndices.push_back(ref);
 		}
 	}
 
@@ -269,8 +276,9 @@ void TransparentPass::PrepareSortedItems(RenderState& state)
 				// 但 candidateIdx 是 candidates 里的绝对下标——static 部分正好是 candidates 最前面
 				// cullIndex.size() 个（因为我们先 push static 再 push skinned），所以 candidateIdx
 				// 直接就是 staticMeshIndices 的下标（当 candidateIdx < staticMeshIndices.size()）
-				const size_t meshIndex = staticMeshIndices[candidateIdx];
-				auto& item = items[meshIndex];
+				const auto ref = staticMeshIndices[candidateIdx];
+				const auto& items = ref.twoSide ? twoSideItems : oneSideItems;
+				const auto& item = items[ref.index];
 
 				GeometryRenderData data;
 				data.curTransform = item.transform;

@@ -9,8 +9,8 @@ public:
 	virtual void postUpdate(float deltaTime) override;
 
 private:
-	void processCameraFollow(Entity& cameraEntity, Entity& targetEntity);
-	void processFreeCmaera(Entity& cameraEntity, Entity& targetEntity);
+	void ProcessCameraFollow(Entity& cameraEntity, Entity& targetEntity);
+	void ProcessFreeCmaeraFollow(Entity& cameraEntity, Entity& targetEntity);
 };
 
 HY_DECLARE_ECS_TYPE(CameraFollowSystem, "hy.engine.system.CameraFollow");

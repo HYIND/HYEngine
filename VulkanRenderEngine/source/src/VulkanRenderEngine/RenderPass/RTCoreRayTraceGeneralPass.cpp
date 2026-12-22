@@ -664,11 +664,13 @@ bool RTCoreRayTraceGeneralPass::SetupGeneralBuffer(RenderState& state)
 
 	auto device = VKCONTEXT->GetDevice();
 
-	auto& opaqueItems = state.objects.sceneStaticRenderData.opaqueItems;
+	auto& sceneStatic = state.objects.sceneStaticRenderData;
+	auto& opaqueOneSideItems = sceneStatic.opaqueOneSideItems;
+	auto& opaqueTwoSideItems = sceneStatic.opaqueTwoSideItems;
 	auto& skinnedObjects = state.objects.sceneSkinnedRenderData;
 
 	// 一次 reserve 到位：实例信息要逐字节和上一帧比较，中途扩容时元素的拷贝不保证带上填充字节
-	const size_t maxInstanceCount = opaqueItems.size() + skinnedObjects.opaqueOneSideItems.size() + skinnedObjects.opaqueTwoSideItems.size();
+	const size_t maxInstanceCount = opaqueOneSideItems.size() + opaqueTwoSideItems.size() + skinnedObjects.opaqueOneSideItems.size() + skinnedObjects.opaqueTwoSideItems.size();
 	std::vector<vk::AccelerationStructureInstanceKHR> tlasInstances;
 	std::vector<InstanceInfo> tlasInstanceInfos;
 	tlasInstances.reserve(maxInstanceCount);
@@ -677,7 +679,7 @@ bool RTCoreRayTraceGeneralPass::SetupGeneralBuffer(RenderState& state)
 	uint32_t infosIndex = 0;
 
 	std::vector<std::shared_ptr<StaticMesh>> needUpdateBlasMeshs;
-	auto getItem = [&](VKRenderObjectData::SceneStaticRenderData::MeshItem& item) -> bool {
+	auto getItem = [&](VKRenderObjectData::SceneStaticRenderData::StaticMeshItem& item) -> bool {
 		auto& meshInfo = item.meshinfo;
 		if (!meshInfo.mesh || !meshInfo.material)
 			return false;
@@ -704,8 +706,13 @@ bool RTCoreRayTraceGeneralPass::SetupGeneralBuffer(RenderState& state)
 		return true;
 		};
 
-	std::vector<VKRenderObjectData::SceneStaticRenderData::MeshItem*> matches;
-	for (auto& item : opaqueItems)
+	std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem*> matches;
+	for (auto& item : opaqueOneSideItems)
+	{
+		if (getItem(item))
+			matches.push_back(&item);
+	}
+	for (auto& item : opaqueTwoSideItems)
 	{
 		if (getItem(item))
 			matches.push_back(&item);

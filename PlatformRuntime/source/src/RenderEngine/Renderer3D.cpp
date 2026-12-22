@@ -58,6 +58,16 @@ namespace Render
         frame->projection = CameraHelper::GetPerspectiveProjectionMatrix(aspect, frame->fov, frame->nearPlane, frame->farPlane);
         frame->view = CameraHelper::GetViewMatrix(frame->position, frame->direction, frame->directionUp);
 
+        // 第一人称叠加层（UE Morph 方案）：投影矩阵保持不变，只由 (世界 fov, 第一人称 fov, scale) 算出
+        // 相机空间缩放在世界空间的等价矩阵；参数在这里规整好写回 frame，后续 PreCalculate/几何 pass 直接用。
+        float firstPersonFov = frame->firstPersonFov;
+        float firstPersonScale = frame->firstPersonScale;
+        CameraHelper::SanitizeFirstPerson(frame->fov, firstPersonFov, firstPersonScale);
+        const glm::mat4 firstPersonTransform =
+            CameraHelper::GetFirstPersonTransform(frame->view, frame->fov, firstPersonFov, firstPersonScale);
+        frame->firstPersonFov = firstPersonFov;
+        frame->firstPersonScale = firstPersonScale;
+
         // 给 UI（Gizmo/拾取）留一份快照，免得它也去读这份三缓冲
         {
             std::lock_guard lock(m_cameraMutex);
@@ -72,6 +82,8 @@ namespace Render
             .SetCamera(frame->projection, frame->view,
                 frame->position, frame->direction, frame->directionUp, frame->directionRight,
                 frame->nearPlane, frame->farPlane, frame->fov)
+            .SetFirstPerson(firstPersonTransform, firstPersonFov, firstPersonScale)
+            .SetOverlayMask(frame->enableOverlay)
             .Build();
         // 渲染性能统计：窗口开着时才挂 profile，记帧数据解析与入队时刻
         std::shared_ptr<RenderFrameProfile> profile;

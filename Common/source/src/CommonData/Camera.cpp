@@ -88,6 +88,48 @@ glm::mat4 CameraHelper::GetPerspectiveProjectionMatrix(uint32_t width, uint32_t 
 	return GetPerspectiveProjectionMatrix(height > 0 ? (float)width / (float)height : 0.f, fov, nearPlane, farPlane);
 }
 
+void CameraHelper::SanitizeFirstPerson(float worldFovDeg, float& firstPersonFovDeg, float& firstPersonScale)
+{
+	if (!std::isfinite(firstPersonScale) || firstPersonScale <= 0.f)
+		firstPersonScale = 1.f;
+	firstPersonScale = std::min(firstPersonScale, 1.f);
+
+	const bool worldValid = std::isfinite(worldFovDeg) && worldFovDeg > 0.01f && worldFovDeg < 179.f;
+	if (!std::isfinite(firstPersonFovDeg) || firstPersonFovDeg <= 0.01f || firstPersonFovDeg >= 179.f)
+		firstPersonFovDeg = worldValid ? worldFovDeg : 0.f;
+}
+
+glm::mat4 CameraHelper::GetFirstPersonTransform(const glm::mat4& view, float worldFovDeg, float firstPersonFovDeg, float firstPersonScale)
+{
+	float fpFov = firstPersonFovDeg;
+	float scale = firstPersonScale;
+	SanitizeFirstPerson(worldFovDeg, fpFov, scale);
+
+	// 世界 FOV 本身非法时不做变形（投影矩阵那边会先被 SanitizeProjection 修）
+	if (!(std::isfinite(worldFovDeg) && worldFovDeg > 0.01f && worldFovDeg < 179.f) || !(fpFov > 0.01f && fpFov < 179.f))
+		return glm::mat4(1.0f);
+
+	const float worldHalfTan = std::tan(glm::radians(worldFovDeg) * 0.5f);
+	const float fpHalfTan = std::tan(glm::radians(fpFov) * 0.5f);
+	if (!(fpHalfTan > 1e-6f) || !(worldHalfTan > 1e-6f))
+		return glm::mat4(1.0f);
+
+	const float fovRatio = worldHalfTan / fpHalfTan;
+	const float xy = scale * fovRatio;
+
+	if (std::abs(xy - 1.f) < 1e-5f && std::abs(scale - 1.f) < 1e-5f)
+		return glm::mat4(1.0f);
+
+	// 相机相对空间（glm::lookAt：前方 -Z；scale<1 时 z' = scale*z 让点更靠近相机且深度范围压缩）
+	glm::mat4 s(1.0f);
+	s[0][0] = xy;
+	s[1][1] = xy;
+	s[2][2] = scale;
+
+	// 投影不变，只把相机空间的缩放搬到世界空间
+	return glm::inverse(view) * s * view;
+}
+
 glm::mat4 CameraHelper::GetViewMatrix(const glm::vec3& position, const glm::vec3 cameraFront, const glm::vec3 worldUp)
 {
 	glm::vec3 front = cameraFront;

@@ -426,6 +426,7 @@ namespace rfl {
             EntityID targetID;
             glm::vec3 offset = glm::vec3(-1.0f, 3.0f, -3.0f);
             float smoothSpeed = 5.0f;
+            bool firstPersonControl = true;
         };
 
         using SrcType = CameraFollow;
@@ -435,13 +436,15 @@ namespace rfl {
             return Data{
                 .targetID = src.target.getId(),
                 .offset = src.offset,
-                .smoothSpeed = src.smoothSpeed
+                .smoothSpeed = src.smoothSpeed,
+                .firstPersonControl = src.firstPersonControl
             };
         }
 
         static void modify(SrcType& src, const ReflType& ref) noexcept {
             src.offset = ref.offset;
             src.smoothSpeed = ref.smoothSpeed;
+            src.firstPersonControl = ref.firstPersonControl;
         }
     };
 

@@ -18,6 +18,9 @@ void Render3DFrameData::reset()
 	nearPlane = 0.1f;
 	farPlane = 500.f;
 	fov = 80.f;
+	firstPersonFov = 0.0f;
+	firstPersonScale = 1.0f;
+	enableOverlay = RenderOverlayDef::AllViews;
 }
 
 void RenderUIFrameData::reset()

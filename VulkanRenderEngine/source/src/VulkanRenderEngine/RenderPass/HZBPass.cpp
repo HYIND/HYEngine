@@ -9,7 +9,7 @@ struct LevelData {
 	uint32_t outputLevel;
 };
 
-void RadixSortByMaterial(std::vector<uint32_t>& indices, const std::vector<VKRenderObjectData::SceneStaticRenderData::MeshItem>& meshes)
+void RadixSortByMaterial(std::vector<uint32_t>& indices, const std::vector<VKRenderObjectData::SceneStaticRenderData::StaticMeshItem>& meshes)
 {
 	size_t n = indices.size();
 	if (n <= 1) return;
@@ -168,7 +168,13 @@ void HZBPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& 
 	Frustum& frustum = state.camera.frustum;
 
 	{
-		auto& opaqueMeshes = state.objects.sceneStaticRenderData.opaqueItems;
+		auto& scene = state.objects.sceneStaticRenderData;
+		using StaticMeshItem = VKRenderObjectData::SceneStaticRenderData::StaticMeshItem;
+
+		// 两个正反面列表按 oneSide 在前、twoSide 在后的顺序拼成一条扁平序列：
+		// 扁平下标 < oneSideCount 落在 opaqueOneSideItems，否则落在 opaqueTwoSideItems
+		const size_t oneSideCount = scene.opaqueOneSideItems.size();
+		const size_t totalCount = oneSideCount + scene.opaqueTwoSideItems.size();
 
 		// 不用 vector<bool>：它按位压缩，相邻元素共用一个字，下面 par_unseq 并发写不同下标也会互相覆盖（数据竞争）。
 		// uint8_t 每个元素是独立的字节，并发写各自的下标没有问题
@@ -178,37 +184,48 @@ void HZBPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& 
 		std::vector<glm::mat4> opaqueFrustumObjectTransforms;
 		std::vector<int> opaqueFrustumOcclusionCullResult;
 
-
-		if (!opaqueMeshes.empty())
+		if (totalCount > 0)
 		{
-			opaqueFrustumCullResult.resize(opaqueMeshes.size(), false);
-			opaqueFrustumObjectMeshaabbs.resize(opaqueMeshes.size());
+			opaqueFrustumCullResult.resize(totalCount, 0);
+			opaqueFrustumObjectMeshaabbs.resize(totalCount);
 
-			std::for_each(std::execution::par_unseq, opaqueMeshes.begin(), opaqueMeshes.end(),
-				[&](VKRenderObjectData::SceneStaticRenderData::MeshItem& item)
-				{
-					uint32_t meshIndex = &item - opaqueMeshes.data();
+			auto cullList = [&](const std::vector<StaticMeshItem>& items, size_t base)
+			{
+				std::for_each(std::execution::par_unseq, items.begin(), items.end(),
+					[&](const StaticMeshItem& item)
+					{
+						uint32_t meshIndex = uint32_t(&item - items.data() + base);
 
-					AABB aabbworld = item.meshinfo.mesh->GetAABB();
-					aabbworld.MakeTransform(item.transform);
+						AABB aabbworld = item.meshinfo.mesh->GetAABB();
+						aabbworld.MakeTransform(item.transform);
 
-					opaqueFrustumObjectMeshaabbs[meshIndex] = aabbworld;
-					opaqueFrustumCullResult[meshIndex] = !frustum.IsAABBOnFrustum(aabbworld);
-				});
+						opaqueFrustumObjectMeshaabbs[meshIndex] = aabbworld;
+						opaqueFrustumCullResult[meshIndex] = !frustum.IsAABBOnFrustum(aabbworld);
+					});
+			};
+			cullList(scene.opaqueOneSideItems, 0);
+			cullList(scene.opaqueTwoSideItems, oneSideCount);
 		}
 
-		opaqueFrustumObjectIndex.reserve(opaqueMeshes.size());
-		opaqueFrustumObjectTransforms.reserve(opaqueMeshes.size());
+		auto opaqueItemAt = [&](uint32_t flatIndex) -> const StaticMeshItem&
+		{
+			return flatIndex < oneSideCount
+				? scene.opaqueOneSideItems[flatIndex]
+				: scene.opaqueTwoSideItems[flatIndex - oneSideCount];
+		};
+
+		opaqueFrustumObjectIndex.reserve(totalCount);
+		opaqueFrustumObjectTransforms.reserve(totalCount);
 		size_t writePos = 0;
-		for (int i = 0; i < opaqueMeshes.size(); i++)
+		for (size_t i = 0; i < totalCount; i++)
 		{
 			if (opaqueFrustumCullResult[i]) continue;
 
 			if (writePos != i)
 				opaqueFrustumObjectMeshaabbs[writePos] = opaqueFrustumObjectMeshaabbs[i];
 
-			opaqueFrustumObjectIndex.push_back(i);
-			opaqueFrustumObjectTransforms.push_back(opaqueMeshes[i].transform);
+			opaqueFrustumObjectIndex.push_back(uint32_t(i));
+			opaqueFrustumObjectTransforms.push_back(opaqueItemAt(uint32_t(i)).transform);
 			writePos++;
 		}
 
@@ -230,7 +247,7 @@ void HZBPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& 
 						size_t inedx = &meshIndex - opaqueFrustumObjectIndex.data();
 						IndirectDrawCommand& command = commands[inedx];
 
-						auto& item = opaqueMeshes[meshIndex];
+						const auto& item = opaqueItemAt(meshIndex);
 
 						IndirectDrawMeta meta;
 						if (!indirectManager->GetIndirectDrawMeta_LockFree(*(item.DrawMesh()), meta))
@@ -256,38 +273,51 @@ void HZBPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& 
 
 	if (state.option.flags.drawTransparent)
 	{
-		auto& transparentMeshes = state.objects.sceneStaticRenderData.transparentItems;
+		auto& scene = state.objects.sceneStaticRenderData;
+		using StaticMeshItem = VKRenderObjectData::SceneStaticRenderData::StaticMeshItem;
+		using StaticMeshItemRef = VKRenderObjectData::StaticMeshItemRef;
 
-		std::vector<uint32_t> transparentFrustumObjectIndex;
+		const size_t oneSideCount = scene.transparentOneSideItems.size();
+		const size_t totalCount = oneSideCount + scene.transparentTwoSideItems.size();
+
+		std::vector<StaticMeshItemRef> transparentFrustumObjectIndex;
 		std::vector<AABB> transparentObjectMeshaabbs;
 
-		if (!transparentMeshes.empty())
+		if (totalCount > 0)
 		{
 			// 同上：并发写，不能用 vector<bool>
-			std::vector<uint8_t> transparentCullResult(transparentMeshes.size(), 0);
-			transparentObjectMeshaabbs.resize(transparentMeshes.size());
+			std::vector<uint8_t> transparentCullResult(totalCount, 0);
+			transparentObjectMeshaabbs.resize(totalCount);
 
-			std::for_each(std::execution::par_unseq, transparentMeshes.begin(), transparentMeshes.end(),
-				[&](VKRenderObjectData::SceneStaticRenderData::MeshItem& item)
-				{
-					uint32_t meshIndex = &item - transparentMeshes.data();
+			auto cullList = [&](const std::vector<StaticMeshItem>& items, size_t base)
+			{
+				std::for_each(std::execution::par_unseq, items.begin(), items.end(),
+					[&](const StaticMeshItem& item)
+					{
+						uint32_t meshIndex = uint32_t(&item - items.data() + base);
 
-					AABB aabbworld = item.meshinfo.mesh->GetAABB();
-					aabbworld.MakeTransform(item.transform);
+						AABB aabbworld = item.meshinfo.mesh->GetAABB();
+						aabbworld.MakeTransform(item.transform);
 
-					transparentObjectMeshaabbs[meshIndex] = aabbworld;
-					transparentCullResult[meshIndex] = !frustum.IsAABBOnFrustum(aabbworld);
-				});
+						transparentObjectMeshaabbs[meshIndex] = aabbworld;
+						transparentCullResult[meshIndex] = !frustum.IsAABBOnFrustum(aabbworld);
+					});
+			};
+			cullList(scene.transparentOneSideItems, 0);
+			cullList(scene.transparentTwoSideItems, oneSideCount);
 
 			size_t transparentWritePos = 0;
-			for (size_t i = 0; i < transparentMeshes.size(); i++)
+			for (size_t i = 0; i < totalCount; i++)
 			{
 				if (transparentCullResult[i]) continue;
 
 				if (transparentWritePos != i)
 					transparentObjectMeshaabbs[transparentWritePos] = transparentObjectMeshaabbs[i];
 
-				transparentFrustumObjectIndex.push_back(static_cast<uint32_t>(i));
+				transparentFrustumObjectIndex.push_back(StaticMeshItemRef{
+					.index = uint32_t(i < oneSideCount ? i : i - oneSideCount),
+					.twoSide = i >= oneSideCount
+				});
 				transparentWritePos++;
 			}
 
@@ -521,13 +551,6 @@ void HZBPass::GetOitTransparentOcclusionCulling(const std::shared_ptr<VKWrapper:
 	const size_t oneSideCount = indirect.transparentMesh_OneSideCommand.size();
 	const size_t twoSideCount = indirect.transparentMesh_TwoSideCommand.size();
 
-	auto& oitIndex = state.objects.sceneStaticRenderData.oit_transparentItems_cullRenderIndex;
-	// 这个 RenderIndex 不存具体下标内容（可见性和索引都在 GPU 压缩 buffer 里），只用来让
-	// TransparentPass/GeometryPass::RenderTransparentEntityIds 判断“这一组有没有候选物体”，
-	// 和不透明路径对 ssbo_StaticMesh_OneSideCompactedCommand 的用法一致
-	oitIndex.oneSideIndex.assign(oneSideCount, 0);
-	oitIndex.twoSideIndex.assign(twoSideCount, 0);
-
 	if (oneSideCount == 0 && twoSideCount == 0)
 		return;
 
@@ -542,12 +565,7 @@ void HZBPass::GetOitTransparentOcclusionCulling(const std::shared_ptr<VKWrapper:
 void HZBPass::GetTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
 {
 	if (!state.option.flags.drawTransparent)
-	{
-		state.objects.sceneStaticRenderData.sorted_transparentItems_cullRenderIndex.clear();
-		state.objects.sceneStaticRenderData.oit_transparentItems_cullRenderIndex.oneSideIndex.clear();
-		state.objects.sceneStaticRenderData.oit_transparentItems_cullRenderIndex.twoSideIndex.clear();
 		return;
-	}
 
 	if (state.option.transparentParams.mode == Scene3DRenderOption::TransparentMode::OIT)
 		GetOitTransparentOcclusionCulling(cmd, registry, HZBMap, state);
@@ -557,10 +575,10 @@ void HZBPass::GetTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VK
 
 void HZBPass::GetSortedTransparentOcclusionCulling(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderGraph::FrameDataRegistry& registry, std::shared_ptr<Texture2D>& HZBMap, RenderState& state)
 {
-	auto& transparentIndex = state.objects.sceneStaticRenderData.sorted_transparentItems_cullRenderIndex;
+	auto& transparentIndex = state.objects.sceneStaticRenderData.sortedTransparentCullItems;
 	transparentIndex.clear();
 
-	auto& transparentFrustumIndex = registry.Get<std::vector<uint32_t>>("transparentFrustumObjectIndex");
+	auto& transparentFrustumIndex = registry.Get<std::vector<VKRenderObjectData::StaticMeshItemRef>>("transparentFrustumObjectIndex");
 	if (!state.option.flags.calculateOcclusionCulling)
 	{
 		transparentIndex.assign(transparentFrustumIndex.begin(), transparentFrustumIndex.end());

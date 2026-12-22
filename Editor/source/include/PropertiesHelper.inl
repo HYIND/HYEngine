@@ -2136,10 +2136,12 @@ inline bool PropertiesHelper::DrawComponent<CameraComponent>(CameraComponent& ca
 	bool changed = false;
 	constexpr ImGuiSliderFlags kClamp = ImGuiSliderFlags_AlwaysClamp;
 	const CameraComponent defaults;
-	Entity entity = ImguiLayout::selectedEntity;
-	const bool hasFollow = entity && entity.hasComponent<CameraFollow>();
 
-	if (PanelRows::Begin("##Camera", PanelRows::LabelWidth({ "Field of View", "Near Plane", "Far Plane", "World Up", "First Person" }), true))
+	// 主表和 Render Overlay 子表共用同一标签列宽，数值列才对得齐
+	const float labelWidth = PanelRows::LabelWidth({ "Field of View", "Near Plane", "Far Plane", "World Up",
+		"First Person FOV", "First Person Scale", "Scene View", "First Person View" });
+
+	if (PanelRows::Begin("##Camera", labelWidth, true))
 	{
 		PanelRows::Row("Field of View", "垂直视场角（度）。越大看到的越多，透视变形也越明显；一般 60~90");
 		changed |= ImGui::DragFloat("##FOV", &camera.fov, 0.2f, 1.0f, 179.0f, "%.1f°", kClamp);
@@ -2185,20 +2187,67 @@ inline bool PropertiesHelper::DrawComponent<CameraComponent>(CameraComponent& ca
 			changed = true;
 		}
 
-		PanelRows::Row("First Person",
-			"第一人称跟随（配合 Camera Follow 组件）：\n"
-			"跟随目标有 Controller 时，相机放在 目标位置 + 目标旋转 × 偏移，\n"
-			"朝向跟着 Controller 的 yaw / pitch，并把目标水平转到相机朝向。\n"
-			"关掉时 Camera Follow 目前什么都不做（还没有第三人称实现）",
-			!hasFollow);
-		changed |= ImGui::Checkbox("##FirstPerson", &camera.isFirstPerson);
 		ImGui::EndTable();
+	}
+
+	if (ImGui::TreeNodeEx("Render Overlay", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
+	{
+		if (PanelRows::Begin("##CameraOverlay", labelWidth, true))
+		{
+			PanelRows::Row("First Person FOV",
+				"第一人称叠加层的垂直视场角（度）。<= 0 表示与 Field of View 相同。\n"
+				"只影响 overlayTarget 含 First Person View 的图元，世界几何仍用 Field of View");
+			changed |= ImGui::DragFloat("##FirstPersonFOV", &camera.firstPersonFov, 0.2f, 0.0f, 179.0f, "%.1f°", kClamp);
+			if (PanelRows::ResetCell("##ResetFirstPersonFOV", camera.firstPersonFov == defaults.firstPersonFov, "复位到 0（沿用 Field of View）"))
+			{
+				camera.firstPersonFov = defaults.firstPersonFov;
+				changed = true;
+			}
+
+			PanelRows::Row("First Person Scale",
+				"第一人称叠加层的拉近系数，(0, 1]：越小越贴近相机，用于避免枪械穿墙。\n"
+				"1 表示不拉近（不防穿模）");
+			changed |= ImGui::SliderFloat("##FirstPersonScale", &camera.firstPersonScale, 0.05f, 1.0f, "%.3f", kClamp);
+			if (PanelRows::ResetCell("##ResetFirstPersonScale", camera.firstPersonScale == defaults.firstPersonScale, "复位到 1"))
+			{
+				camera.firstPersonScale = defaults.firstPersonScale;
+				changed = true;
+			}
+
+			PanelRows::Row("Scene View", "本相机是否绘制世界几何（overlayTarget 含 Scene View 的图元）");
+			{
+				bool enabled = (camera.enableOverlay & RenderOverlayDef::SceneView) != 0;
+				if (ImGui::Checkbox("##EnableSceneView", &enabled))
+				{
+					if (enabled)
+						camera.enableOverlay |= RenderOverlayDef::SceneView;
+					else
+						camera.enableOverlay &= ~RenderOverlayDef::SceneView;
+					changed = true;
+				}
+			}
+
+			PanelRows::Row("First Person View", "本相机是否绘制第一人称叠加层（overlayTarget 含 First Person View 的图元）");
+			{
+				bool enabled = (camera.enableOverlay & RenderOverlayDef::FirstPersonView) != 0;
+				if (ImGui::Checkbox("##EnableFirstPersonView", &enabled))
+				{
+					if (enabled)
+						camera.enableOverlay |= RenderOverlayDef::FirstPersonView;
+					else
+						camera.enableOverlay &= ~RenderOverlayDef::FirstPersonView;
+					changed = true;
+				}
+			}
+			ImGui::EndTable();
+		}
+		ImGui::TreePop();
 	}
 
 	if (glm::length(camera.worldUp) < 1.0e-4f)
 		PanelRows::Warn("World Up 是零向量，算不出相机朝向");
-	if (!hasFollow)
-		PanelRows::Note("这个实体没有 Camera Follow 组件，First Person 不起作用");
+	if (camera.enableOverlay == 0)
+		PanelRows::Warn("Render Overlay 两个视图都没开：这台相机不会绘制任何几何");
 
 	return changed;
 }
@@ -2621,11 +2670,14 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 			ImGui::SetNextItemWidth(-FLT_MIN);
 		};
 
+	// 模型信息表与下面的 Render Overlay 表共用同一标签列宽，数值列才对得齐
+	const float labelWidth = std::max(ImGui::CalcTextSize(modelLabel).x,
+		std::max(ImGui::CalcTextSize("Visible").x, ImGui::CalcTextSize("First Person View").x)) + style.ItemSpacing.x;
+
 	// ======================== 模型 ========================
 	{
 		const AssetGUID& modelGuid = comp.model->GetAssetGUID();
 		auto modelMeta = (database && !modelGuid.empty()) ? database->GetAssetMetaByGuid(modelGuid) : nullptr;
-		const float labelWidth = std::max(ImGui::CalcTextSize(modelLabel).x, ImGui::CalcTextSize("Visible").x) + style.ItemSpacing.x;
 		if (ImGui::BeginTable("##ModelInfo", 2, ImGuiTableFlags_SizingFixedFit))
 		{
 			ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
@@ -2650,6 +2702,48 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 			anyChanged |= ImGui::Checkbox("##Visible", &comp.visible);
 			ImGui::EndTable();
 		}
+	}
+
+	// ======================== Render Overlay ========================
+	if (ImGui::TreeNodeEx("Render Overlay", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
+	{
+		if (ImGui::BeginTable("##ModelOverlay", 2, ImGuiTableFlags_SizingFixedFit))
+		{
+			ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
+			ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+
+			beginInfoRow("Scene View");
+			{
+				bool enabled = (comp.overlayTarget & RenderOverlayDef::SceneView) != 0;
+				if (ImGui::Checkbox("##OverlaySceneView", &enabled))
+				{
+					if (enabled)
+						comp.overlayTarget |= RenderOverlayDef::SceneView;
+					else
+						comp.overlayTarget &= ~RenderOverlayDef::SceneView;
+					anyChanged = true;
+				}
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("作为普通世界几何绘制（不乘第一人称变形）");
+			}
+
+			beginInfoRow("First Person View");
+			{
+				bool enabled = (comp.overlayTarget & RenderOverlayDef::FirstPersonView) != 0;
+				if (ImGui::Checkbox("##OverlayFirstPerson", &enabled))
+				{
+					if (enabled)
+						comp.overlayTarget |= RenderOverlayDef::FirstPersonView;
+					else
+						comp.overlayTarget &= ~RenderOverlayDef::FirstPersonView;
+					anyChanged = true;
+				}
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("第一人称叠加层：顶点阶段按相机的 First Person FOV / Scale 变形，拉近相机避免穿模");
+			}
+			ImGui::EndTable();
+		}
+		ImGui::TreePop();
 	}
 
 	struct MaterialEdit

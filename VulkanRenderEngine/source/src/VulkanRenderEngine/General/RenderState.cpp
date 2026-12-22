@@ -152,6 +152,26 @@ RenderStateBuilder& RenderStateBuilder::SetCamera(const glm::mat4& proj, const g
 	return *this;
 }
 
+RenderStateBuilder& RenderStateBuilder::SetFirstPerson(const glm::mat4& firstPersonTransform, float firstPersonFov, float firstPersonScale)
+{
+	if (!context)
+		context = std::make_shared<RenderState>();
+
+	context->camera.firstPersonTransform = firstPersonTransform;
+	context->camera.firstPersonFov = firstPersonFov;
+	context->camera.firstPersonScale = firstPersonScale;
+	return *this;
+}
+
+RenderStateBuilder& RenderStateBuilder::SetOverlayMask(uint32_t enableOverlay)
+{
+	if (!context)
+		context = std::make_shared<RenderState>();
+
+	context->camera.enableOverlay = enableOverlay;
+	return *this;
+}
+
 std::shared_ptr<RenderState> RenderStateBuilder::Build() {
 	if (!context)
 		context = std::make_shared<RenderState>();

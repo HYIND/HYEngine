@@ -288,16 +288,16 @@ void GeometryPass::RenderTransparentEntityIdsSorted(RenderGraph::FrameDataRegist
 	const bool staticReady = _transparentIdStaticShader && _transparentIdStaticShader->IsValid();
 	if (staticReady)
 	{
-		const auto& items = state.objects.sceneStaticRenderData.transparentItems;
-		const auto& cullIndex = state.objects.sceneStaticRenderData.sorted_transparentItems_cullRenderIndex;
+		const auto& scene = state.objects.sceneStaticRenderData;
 		using SharedLockType = IndirectDrawManager::SharedLockType;
 		indirectManager->WithSharedLock({ SharedLockType::Mesh, SharedLockType::Material }, [&]()
 			{
-				for (const size_t index : cullIndex)
+				for (const auto& ref : scene.sortedTransparentCullItems)
 				{
-					if (index >= items.size())
+					const auto& items = ref.twoSide ? scene.transparentTwoSideItems : scene.transparentOneSideItems;
+					if (ref.index >= items.size())
 						continue;
-					const auto& item = items[index];
+					const auto& item = items[ref.index];
 					if (item.entityId == UINT32_MAX || !item.meshinfo.mesh || !item.meshinfo.material)
 						continue;
 

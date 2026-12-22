@@ -80,6 +80,7 @@ struct RenderStaticModel : public Renderable
 		materialOverrideGUIDs.clear();
 		materialOverrideProperties.clear();
 		trans = glm::mat4(1.0f);
+		overlayTarget = RenderOverlayDef::SceneView;
 	}
 };
 

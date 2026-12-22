@@ -7,6 +7,7 @@
 #include "VulkanRenderEngine/Base/DynamicBlock.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
 #include "VulkanRenderEngine/General/DDGIVolumeDesc.h"
+#include "CommonData/RenderOverlay.h"
 
 struct RenderFrameProfile;	// VulkanRenderEngine/General/RenderProfiler.h
 struct EditorFrameSelection;	// VulkanRenderEngine/General/EditorViewport.h
@@ -53,20 +54,16 @@ class AtlasMap;
 // spot/area 各一张。只有按这个粒度分，每张图才能独立选级。
 struct ShadowViewDrawData
 {
-	// 每个 item 在这张 shadow map 下选中的 LOD 级，下标 = sceneStaticRenderData.opaqueItems 的下标
-	// （阴影只画不透明物体）。由 UpdateLODLevels 算一次，PreCalculatePass 填命令时只查表，
-	// 不重算 SSE —— 否则同一批 item 要被每个光源各算一遍，30 盏灯就是 30 倍的重复计算。
-	std::vector<uint8_t> itemLodLevels;
+	std::vector<uint8_t> oneSideItemLodLevels;
+	std::vector<uint8_t> twoSideItemLodLevels;
 
-	// 命令：长度分别等于主视图 oneSide / twoSide 的命令数，顺序与 firstInstance 必须和主视图
-	// 完全一致 —— 四个几何字段之外的东西都是照抄，这样所有 shadow map 才能共用同一套
-	// TransformAndMaterialIndices / WorldAABB per-instance 数据。
 	std::vector<IndirectDrawCommand> oneSide;
 	std::vector<IndirectDrawCommand> twoSide;
 
 	void Clear()
 	{
-		itemLodLevels.clear();
+		oneSideItemLodLevels.clear();
+		twoSideItemLodLevels.clear();
 		oneSide.clear();
 		twoSide.clear();
 	}
@@ -216,6 +213,16 @@ struct RenderState
 		float fov = 80.f;
 		Frustum frustum;
 
+		// 第一人称叠加层（UE Morph 方案）：世界相机投影 / 视图不变，overlayTarget 命中 FirstPersonView 的图元在顶点阶段变形。
+		// firstPersonTransform = inverse(view) * S * view（世界空间，见 CameraHelper::GetFirstPersonTransform），
+		// 可直接右乘到模型矩阵；fov / scale 是规整后的生效值。
+		glm::mat4 firstPersonTransform = glm::mat4(1.0f);
+		float firstPersonFov = 0.f;
+		float firstPersonScale = 1.f;
+
+		// 本相机启用的渲染叠加层（RenderOverlay 位掩码），与图元 overlayTarget 按位与，非零才画
+		RenderOverlay enableOverlay = RenderOverlayDef::AllViews;
+
 		std::shared_ptr<UniformBlock> curUBO;
 		std::shared_ptr<UniformBlock> prevUBO;
 	} camera;
@@ -273,8 +280,8 @@ struct RenderState
 		std::shared_ptr<IndirectBufferBlock> ssbo_StaticMesh_TwoSideDrawCount;
 
 		// 半透明 OIT 的 GPU 压缩绘制：和不透明的 ssbo_StaticMesh_* 同一套机制（全局源命令、
-		// 全局 AABB/GeometryRenderData、压缩输出、原子计数），只是数据源是 transparentItems。
-		// Sorted 模式完全不用这一组（Sorted 走 CPU 回读 + 全局排序逐物体绘制，见 sorted_transparentItems_cullRenderIndex）
+		// 全局 AABB/GeometryRenderData、压缩输出、原子计数），只是数据源是半透明列表。
+		// Sorted 模式完全不用这一组（Sorted 走 CPU 回读 + 全局排序逐物体绘制，见 sortedTransparentCullItems）
 		std::vector<IndirectDrawCommand> transparentMesh_OneSideCommand;
 		std::vector<IndirectDrawCommand> transparentMesh_TwoSideCommand;
 		std::shared_ptr<StorageBlock> ssbo_TransparentMesh_WorldAABB;
@@ -362,6 +369,8 @@ public:
 	RenderStateBuilder& SetCamera(const glm::mat4& proj, const glm::mat4& view,
 		const glm::vec3& pos, const glm::vec3& dir, const glm::vec3& dirUp, const glm::vec3& dirRight,
 		float nearP, float farP, float fov);
+	RenderStateBuilder& SetFirstPerson(const glm::mat4& firstPersonTransform, float firstPersonFov, float firstPersonScale);
+	RenderStateBuilder& SetOverlayMask(uint32_t enableOverlay);
 	std::shared_ptr<RenderState> Build();
 
 private:
