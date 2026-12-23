@@ -1,11 +1,12 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/BVHBuilder.h"
 #include "Mesh.h"
 
 
-class StaticMesh :public Mesh
+class HY_ENGINE_API StaticMesh :public Mesh
 {
 public:
 	static std::vector<vk::VertexInputAttributeDescription> GetVertexInputAttributeDescription(uint32_t baseBinding = 0, uint32_t locaitonOffset = 0);

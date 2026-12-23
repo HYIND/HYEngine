@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "RenderEngine/RenderFrameData.h"
 #include "VulkanRenderEngine/VKRenderer3D.h"
 
@@ -13,7 +14,7 @@ namespace Render
 {
     // 3D 前端：持有 3D 后端（VKRenderer3D），把场景线程写的 3D 帧数据整理成 RenderState。
     // 帧循环、帧流水线、渲染目标、帧率都在 Render::Renderer 里；这里只做 3D 自己的事。
-    class Renderer3D
+    class HY_ENGINE_API Renderer3D
     {
     public:
         Renderer3D();

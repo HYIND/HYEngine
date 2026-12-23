@@ -1,10 +1,11 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 
 // 间接光（RTGI / RTR）的联合双边上采样 + 材质重新调制：低分辨率降噪结果 → 全分辨率输出。
 // 见 shader/Filter/IndirectUpsample.comp 与 shader/Filter/IndirectDemodulation.comp。
-class IndirectUpsample
+class HY_ENGINE_API IndirectUpsample
 {
 public:
 	enum class Remodulation : uint32_t

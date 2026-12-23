@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 #include "Render/Components/LaserBeamEmitter.h"
 
-class LaserBeamSystem :public System
+class HY_ENGINE_API LaserBeamSystem :public System
 {
 public:
 	LaserBeamSystem();

@@ -1,6 +1,27 @@
-﻿#include "vkstdafx.h"
+#include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
 #include "VulkanRenderEngine/VKContext.h"
+
+vk::PipelineColorBlendAttachmentState GraphicsPipelineConfig::DefaultColorAttachmentBlend =
+		vk::PipelineColorBlendAttachmentState()
+		.setColorBlendOp(vk::BlendOp::eAdd)
+		.setAlphaBlendOp(vk::BlendOp::eAdd)
+		.setSrcColorBlendFactor(vk::BlendFactor::eSrcAlpha)
+		.setDstColorBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
+		.setSrcAlphaBlendFactor(vk::BlendFactor::eSrcAlpha)
+		.setDstAlphaBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
+		.setColorWriteMask(vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA);
+
+vk::PipelineColorBlendAttachmentState GraphicsPipelineConfig::DefaultColorAttachmentTransparentBlend =
+		vk::PipelineColorBlendAttachmentState()
+		.setColorBlendOp(vk::BlendOp::eAdd)
+		.setAlphaBlendOp(vk::BlendOp::eAdd)
+		.setSrcColorBlendFactor(vk::BlendFactor::eSrcAlpha)
+		.setDstColorBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
+		.setSrcAlphaBlendFactor(vk::BlendFactor::eSrcAlpha)
+		.setDstAlphaBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
+		.setBlendEnable(vk::True)
+		.setColorWriteMask(vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA);
 
 GraphicsPipelineConfig::GraphicsPipelineCreateInfoPack::GraphicsPipelineCreateInfoPack()
 {

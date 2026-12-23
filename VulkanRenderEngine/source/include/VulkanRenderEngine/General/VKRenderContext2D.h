@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 
 #include <climits>
@@ -23,7 +24,7 @@ namespace VKRenderContext
 
 	// 一个四边形：corner(u, v) = origin + axisX * u + axisY * v，u, v ∈ [0, 1]；(0,0) 对应 uvRect.xy
 	// pivot、尺寸、缩放、翻转、旋转都已经折算进 origin / axisX / axisY
-	struct Sprite2DDrawItem
+	struct HY_ENGINE_API Sprite2DDrawItem
 	{
 		std::shared_ptr<Texture2D> texture;		// 为空表示纯色块
 		glm::vec2 origin = glm::vec2(0.0f);
@@ -38,7 +39,7 @@ namespace VKRenderContext
 	};
 
 	// 调试线：宽度按屏幕像素算，不随相机缩放变粗变细
-	struct Line2DDrawItem
+	struct HY_ENGINE_API Line2DDrawItem
 	{
 		glm::vec2 from = glm::vec2(0.0f);
 		glm::vec2 to = glm::vec2(0.0f);
@@ -54,7 +55,7 @@ namespace VKRenderContext
 		Fill,			// 等比缩放并铺满屏幕，宽高比不同时裁掉一部分设计区域
 	};
 
-	struct Camera2DData
+	struct HY_ENGINE_API Camera2DData
 	{
 		// 没有 Camera2D 组件时的默认值：等同旧的 MapBoundary（[0,1000] x [0,600] 拉伸到整个目标）
 		glm::vec2 center = glm::vec2(500.0f, 300.0f);
@@ -82,7 +83,7 @@ namespace VKRenderContext
 	};
 
 	// 相机 + 目标尺寸 => 实际可见的世界区域与变换
-	struct View2D
+	struct HY_ENGINE_API View2D
 	{
 		glm::mat4 viewProj = glm::mat4(1.0f);		// 世界 -> 裁剪空间（Vulkan，y 朝下）
 		glm::vec2 center = glm::vec2(0.0f);

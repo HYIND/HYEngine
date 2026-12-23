@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -12,7 +13,7 @@
 
 using SkeletonNodeIndex = uint32_t;
 
-struct SkeletonNode
+struct HY_ENGINE_API SkeletonNode
 {
 	static constexpr SkeletonNodeIndex InvalidIndex = std::numeric_limits<SkeletonNodeIndex>::max();
 
@@ -24,7 +25,7 @@ struct SkeletonNode
 	glm::mat4 inverseBindTransform{ 1.0f };
 };
 
-struct Skeleton
+struct HY_ENGINE_API Skeleton
 {
 	std::vector<SkeletonNode> nodes;
 	std::unordered_map<std::string, SkeletonNodeIndex> pathToNode;
@@ -46,7 +47,7 @@ struct SkeletonIndex
 	std::unordered_map<const aiNode*, SkeletonNodeIndex> nodeIds;
 };
 
-SkeletonIndex BuildSkeletonIndex(aiNode* rootNode);
+HY_ENGINE_API SkeletonIndex BuildSkeletonIndex(aiNode* rootNode);
 
 // 单独加载一份骨架资产。骨骼名可能重复，所以蒙皮的逆绑定矩阵按 aiNode 指针取。
-std::shared_ptr<Skeleton> LoadSkeleton(const std::string& path);
+HY_ENGINE_API std::shared_ptr<Skeleton> LoadSkeleton(const std::string& path);

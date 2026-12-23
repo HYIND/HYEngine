@@ -1,10 +1,11 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "TextureGeneralDef.h"
 #include "CriticalSectionLock.h"
 
 
-class Texture3D
+class HY_ENGINE_API Texture3D
 {
 
 public:

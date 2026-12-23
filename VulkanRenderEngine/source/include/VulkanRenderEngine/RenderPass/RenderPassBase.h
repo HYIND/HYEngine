@@ -1,10 +1,11 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/RenderGraph/RenderGraphContext.h"
 #include "VulkanRenderEngine/General/RenderState.h"
 
 
-class RenderPassBase
+class HY_ENGINE_API RenderPassBase
 {
 public:
 	virtual ~RenderPassBase() = default;
@@ -23,7 +24,7 @@ protected:
 
 inline std::unique_ptr<RenderPassBase> MakeLambdaPass(std::function<void(RenderGraph::PassFrameCmdContext&, const RenderGraph::PassFrameContext&, RenderState&)> func)
 {
-	class LambdaPass : public RenderPassBase
+	class HY_ENGINE_API LambdaPass : public RenderPassBase
 	{
 	public:
 		LambdaPass(std::function<void(RenderGraph::PassFrameCmdContext&, const RenderGraph::PassFrameContext&, RenderState&)> f) : m_func(f) {}

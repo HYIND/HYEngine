@@ -1,11 +1,12 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/General/GeneralSegmentBuffer.h"
 #include "RenderPassBase.h"
 
 class RTCoreRayTraceGeneralPass;
 
-class BlasHandleManager
+class HY_ENGINE_API BlasHandleManager
 {
 	struct BlasHandleData {
 		std::weak_ptr<StaticMesh> meshWeakPtr;
@@ -87,7 +88,7 @@ private:
 	friend RTCoreRayTraceGeneralPass;
 };
 
-class RTCoreRayTraceGeneralBuffer
+class HY_ENGINE_API RTCoreRayTraceGeneralBuffer
 {
 public:
 	RTCoreRayTraceGeneralBuffer();
@@ -110,7 +111,7 @@ private:
 	friend RTCoreRayTraceGeneralPass;
 };
 
-class RTCoreRayTraceGeneralPass :public RenderPassBase
+class HY_ENGINE_API RTCoreRayTraceGeneralPass :public RenderPassBase
 {
 
 public:

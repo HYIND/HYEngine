@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 /*
  该模块为资产解析，负责将资产转化为实际的运行时内容，提供以下功能
  1、加载器，加载资产
@@ -38,7 +39,7 @@ struct AnalysisResult
 	uint32_t animationCount = 0;
 };
 
-class AssetAnalysisHelper
+class HY_ENGINE_API AssetAnalysisHelper
 {
 	//Load
 public:

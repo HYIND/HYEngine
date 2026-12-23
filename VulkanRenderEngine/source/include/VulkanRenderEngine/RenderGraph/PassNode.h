@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "RenderGraphContext.h"
 #include "ResourcePool.h"
@@ -11,7 +12,7 @@ class RenderPassBase;
 namespace RenderGraph
 {
 
-	class PassNode
+	class HY_ENGINE_API PassNode
 	{
 	public:
 		static std::string GetCurThreadPassName();

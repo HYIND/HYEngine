@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 
+#include "EngineExport.h"
 #if defined(__cpp_lib_format) && __cpp_lib_format >= 201907L
 #define SPDLOG_USE_STD_FORMAT
 #endif
@@ -12,7 +13,7 @@
 #define MAX_LOGFILE 3
 static const char log_path[] = "logs/Tanklog.txt";
 
-class Logger
+class HY_ENGINE_API Logger
 {
 public:
 	static Logger* Instance()

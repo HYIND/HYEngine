@@ -361,6 +361,19 @@ int ImGuiMain()
 	if (!vulkanContext.valid)
 		return 1;
 
+	// Editor 自己编译了一份 header_only_impl.cpp，拥有独立的 volk 函数指针表和
+	// VULKAN_HPP_DEFAULT_DISPATCHER；用引擎已创建的 instance / device 初始化这一份，
+	// 否则 Editor 侧直接调用的 vk* 函数全为空指针。DLL 内那份由 VKContext 自行初始化。
+	if (volkInitialize() != VK_SUCCESS)
+		return 1;
+
+	volkLoadInstance((VkInstance)vulkanContext.instance);
+	volkLoadDevice((VkDevice)vulkanContext.device);
+	VULKAN_HPP_DEFAULT_DISPATCHER.init();
+	VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
+	VULKAN_HPP_DEFAULT_DISPATCHER.init(vk::Instance((VkInstance)vulkanContext.instance));
+	VULKAN_HPP_DEFAULT_DISPATCHER.init(vk::Device((VkDevice)vulkanContext.device));
+
 	// 3. 创建窗口表面
 	VkSurfaceKHR surface = VK_NULL_HANDLE;
 	VkResult err = glfwCreateWindowSurface((VkInstance)vulkanContext.instance, window, g_Allocator, &surface);

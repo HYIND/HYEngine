@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 #include <memory>
 
@@ -19,7 +20,7 @@
 //
 // 更新条件：背景 cube 指针或 revision 变化才重算（大气参数 / 太阳变化推 skyCubeRevision，
 // 天空盒换图推自己的 revision），其余帧零成本。
-class SkyIBLDiffusePreCalculatePass : public RenderPassBase
+class HY_ENGINE_API SkyIBLDiffusePreCalculatePass : public RenderPassBase
 {
 public:
 	SkyIBLDiffusePreCalculatePass();

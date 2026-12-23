@@ -2,11 +2,6 @@
 #include "ECSCore/World.h"
 #include <algorithm>
 
-
-SystemEntry::SystemEntry()
-	: systemid(0), priority(0), enabled(false) {
-}
-
 SystemManager::SystemManager()
 {
 }

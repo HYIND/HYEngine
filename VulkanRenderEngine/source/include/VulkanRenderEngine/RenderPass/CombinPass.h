@@ -1,10 +1,11 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 
 constexpr uint32_t Max_Color_Buffer_Count = 10;
 
-class CombinPass
+class HY_ENGINE_API CombinPass
 {
 public:
 	CombinPass(const std::string& computerShaderPath);

@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 
 
-class AtrousGaussFilter
+class HY_ENGINE_API AtrousGaussFilter
 {
 public:
 	struct alignas(16) Params

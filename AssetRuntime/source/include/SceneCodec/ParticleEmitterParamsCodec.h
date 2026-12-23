@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 // 粒子发射器参数的 JSON 编解码：不重新实现一套序列化逻辑，而是直接借用已经注册好的
 // "engine.particle_emitter" 组件编解码器（BuiltInCodecs.cpp 里那一大段 14 类
 // Generator/Updater 的 Encode/Decode）。做法是现造一个一次性的 World + Entity，
@@ -27,7 +28,7 @@ namespace NParticleEmitterParamsCodec
 	using ResolveMaterialAssetFn = std::function<std::shared_ptr<Material>(const AssetGUID&)>;
 
 	// 成功返回编码后的 JSON；EmitterParams 本身没有校验失败的情况，总是成功。
-	Json Encode(const EmitterParams& params);
+	HY_ENGINE_API Json Encode(const EmitterParams& params);
 
 	// 从 JSON 还原 EmitterParams；json 格式不对/未注册 codec 时返回 false，out 保持不变。
 	// 传入解析回调时，会顺带把 billboardRenderer/meshRenderer 的 materialGuid/modelGuid 解析成真正的指针
@@ -40,7 +41,7 @@ namespace NParticleEmitterParamsCodec
 	// billboardRenderer->material / meshRenderer->model / meshRenderer->material。
 	// SceneCodec::Deserialize 里场景级的 ParticleEmitter 解析和这里资产级的解析共用这一份逻辑，
 	// 避免两处分别维护同一段 GUID 换指针的代码、慢慢长歪。
-	void ResolveRendererAssets(EmitterParams& params,
+	HY_ENGINE_API void ResolveRendererAssets(EmitterParams& params,
 		const ResolveModelAssetFn& resolveModelAsset,
 		const ResolveMaterialAssetFn& resolveMaterialAsset);
 }

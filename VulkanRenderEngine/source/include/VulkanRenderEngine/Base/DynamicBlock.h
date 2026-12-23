@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/VKWrapper/VmaBuffer.h"
 #include "VulkanRenderEngine/VKContext.h"
@@ -39,7 +40,7 @@ inline bool Any(BufferUsage a, BufferUsage b) {
 	return (static_cast<uint32_t>(a) & static_cast<uint32_t>(b)) != 0;
 }
 
-class DynamicBlock
+class HY_ENGINE_API DynamicBlock
 {
 
 public:

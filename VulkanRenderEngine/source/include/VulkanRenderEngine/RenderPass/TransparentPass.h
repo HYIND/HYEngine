@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
 #include "VulkanRenderEngine/Base/DynamicBlock.h"
 #include "VulkanRenderEngine/General/RenderState.h"
@@ -7,7 +8,7 @@
 
 #include "VulkanRenderEngine/General/RenderItem.h"
 
-class TransparentPass : public RenderPassBase
+class HY_ENGINE_API TransparentPass : public RenderPassBase
 {
 public:
 	TransparentPass(

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 #include <cstdio>
 #include <cmath>
@@ -32,7 +33,7 @@ struct RenderState;
 //   probeData   1 texel；xyz = 探针偏移（米），w = 已更新次数（0 = 无效）
 //   probeStats  1 texel；x = 背面命中比例，yzw = 光照突变检测统计量
 
-struct DDGIAtlasLayout
+struct HY_ENGINE_API DDGIAtlasLayout
 {
 	static constexpr uint32_t RayGridSize = 16;				// 每探针 16×16 = 256 条光线
 	static constexpr uint32_t RaysPerProbe = RayGridSize * RayGridSize;
@@ -212,7 +213,7 @@ inline uint32_t DDGISlotOf(uint32_t base, const glm::ivec3& originCell, const gl
 
 // ───────────────────────────── 每帧解析结果 ─────────────────────────────
 
-struct DDGIResolvedVolume
+struct HY_ENGINE_API DDGIResolvedVolume
 {
 	uint32_t id = 0;
 	bool cascade = false;
@@ -265,7 +266,7 @@ struct DDGIFrame
 };
 
 // 按 frameIndex 缓存解析结果：同一帧谁先调用谁计算，其余 Pass 直接取缓存（FrameBegin 并行调度，内部加锁）
-class DDGISharedState
+class HY_ENGINE_API DDGISharedState
 {
 public:
 	explicit DDGISharedState(std::shared_ptr<DDGIDebugChannel> channel);

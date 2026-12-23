@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include "CommonData/AssetGUIDDef.h"
@@ -14,7 +15,7 @@
 namespace Render2D
 {
 	// Sprite 资产里的一个命名区域。坐标是贴图像素，原点在贴图左上角
-	struct SpriteRegion
+	struct HY_ENGINE_API SpriteRegion
 	{
 		std::string name;
 		glm::vec4 rect = glm::vec4(0.0f);		// x, y, w, h；w 或 h <= 0 表示整张贴图
@@ -23,7 +24,7 @@ namespace Render2D
 	};
 
 	// 解析后的一帧
-	struct SpriteFrame
+	struct HY_ENGINE_API SpriteFrame
 	{
 		std::shared_ptr<Texture2D> texture;
 		glm::vec4 uvRect = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);	// u0, v0, u1, v1
@@ -37,9 +38,9 @@ namespace Render2D
 
 	// 2D 图像（Sprite / 动图）的贴图配置：导入配置里只取采样过滤和 sRGB，
 	// 环绕固定 ClampToEdge、不开各向异性（区域 / 帧挨在一起，否则会采到相邻的像素）
-	TextureConfig MakeImageTextureConfig(const TextureConfig& importConfig);
+	HY_ENGINE_API TextureConfig MakeImageTextureConfig(const TextureConfig& importConfig);
 	// 按 2D 图像配置加载一张图片（不生成 mip），失败返回空
-	std::shared_ptr<Texture2D> LoadImageTexture(const std::string& fullPath, const TextureConfig& importConfig, std::string* error = nullptr);
+	HY_ENGINE_API std::shared_ptr<Texture2D> LoadImageTexture(const std::string& fullPath, const TextureConfig& importConfig, std::string* error = nullptr);
 
 	// ---------- CPU 解码工具：只要像素、不建贴图的场合用（例如编辑器缩略图） ----------
 	struct ImageRGBA
@@ -49,7 +50,7 @@ namespace Render2D
 		std::vector<uint8_t> pixels;	// width * height * 4，RGBA8，非预乘 alpha
 	};
 	// 解码一张图片为 RGBA8：DDS 和引擎加载贴图一样走 DirectXTex（取第一层 mip / 第一张切片），GIF 取第一帧，其余走 stb
-	bool DecodeImageFile(const std::string& path, ImageRGBA& out, std::string* error = nullptr);
+	HY_ENGINE_API bool DecodeImageFile(const std::string& path, ImageRGBA& out, std::string* error = nullptr);
 
 	struct GifInfo
 	{
@@ -61,12 +62,12 @@ namespace Render2D
 	// delayMs 已经按和浏览器一样的规则处理过（0 / 过短的按 100ms）。回调返回 false 时中止解码
 	using GifFrameCallback = std::function<bool(const uint8_t* rgba, uint32_t width, uint32_t height, float delayMs)>;
 	// 逐帧解码 GIF（不会把所有整帧都留在内存里）。info 在第一次回调之前就已经填好（帧数是预扫描得到的）
-	bool DecodeGifFile(const std::string& path, const GifFrameCallback& onFrame, GifInfo* info = nullptr, std::string* error = nullptr);
+	HY_ENGINE_API bool DecodeGifFile(const std::string& path, const GifFrameCallback& onFrame, GifInfo* info = nullptr, std::string* error = nullptr);
 
 	// RGBA8（非预乘 alpha）缩放，dst 需要 dstW * dstH * 4 字节
-	void ResizeRGBA(const uint8_t* src, uint32_t srcW, uint32_t srcH, uint8_t* dst, uint32_t dstW, uint32_t dstH);
+	HY_ENGINE_API void ResizeRGBA(const uint8_t* src, uint32_t srcW, uint32_t srcH, uint8_t* dst, uint32_t dstW, uint32_t dstH);
 
-	class Sprite
+	class HY_ENGINE_API Sprite
 	{
 	public:
 		Sprite() = default;
@@ -95,7 +96,7 @@ namespace Render2D
 		AssetGUID _assetGUID;
 	};
 
-	class AnimatedImage
+	class HY_ENGINE_API AnimatedImage
 	{
 	public:
 		struct Frame

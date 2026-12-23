@@ -1,11 +1,12 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "glm\glm.hpp"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/Base/Light.h"
 #include "VulkanRenderEngine/General/RenderItem.h"
 
-class GlobalPostProcessPass
+class HY_ENGINE_API GlobalPostProcessPass
 {
 public:
 	GlobalPostProcessPass(const std::string& computeShaderPath);

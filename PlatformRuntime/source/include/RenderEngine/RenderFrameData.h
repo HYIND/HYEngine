@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include <vector>
 #include <variant>
 #include "glm/glm.hpp"
@@ -13,7 +14,7 @@
 
 namespace Render
 {
-	struct Render3DFrameData
+	struct HY_ENGINE_API Render3DFrameData
 	{
 		std::vector<std::shared_ptr<VKRenderContext::RenderContext>> Scene3D_Contexts;
 
@@ -45,7 +46,7 @@ namespace Render
 
 	// 场景一帧的渲染数据：3D 和 2D 放在同一个三缓冲里，一次提交、一次取走，保证两者来自同一个逻辑帧。
 	// UI 不在这里：UI 在宿主线程上画、要用最新的数据，单独走 RendererUI 的三缓冲。
-	struct RenderSceneFrameData
+	struct HY_ENGINE_API RenderSceneFrameData
 	{
 		std::shared_ptr<Render3DFrameData> scene3D = std::make_shared<Render3DFrameData>();
 		std::shared_ptr<Render2DFrameData> scene2D = std::make_shared<Render2DFrameData>();
@@ -60,7 +61,7 @@ namespace Render
 	};
 
 	// UI 这一帧要画的东西：由 RenderSystem 从 UIViewRuntime 收集，按 layer 排好序。
-	struct RenderUIFrameData
+	struct HY_ENGINE_API RenderUIFrameData
 	{
 		struct View
 		{

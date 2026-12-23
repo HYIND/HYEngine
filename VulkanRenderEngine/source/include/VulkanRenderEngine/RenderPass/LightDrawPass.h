@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "glm\glm.hpp"
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
 #include "VulkanRenderEngine/Base/Light.h"
@@ -7,7 +8,7 @@
 #include "VulkanRenderEngine/Base/DynamicBlock.h"
 #include "./RenderPassBase.h"
 
-class LightDrawPass :public RenderPassBase
+class HY_ENGINE_API LightDrawPass :public RenderPassBase
 {
 public:
 	LightDrawPass(const std::string& vertexShaderPath, const std::string& fragmentShaderPath);

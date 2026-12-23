@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "ECSCore/Entity.h"
 #include "CommonComponent.h"
@@ -40,7 +40,14 @@ struct PickUpHealEvent
 
 struct WeaponShootEvent
 {
-	Entity source;
+	Entity source;			// 射手（玩家实体）
+	Entity weapon;			// 开火的武器实体（可为空）
+	glm::vec3 origin{ 0.0f };	// 射线起点（世界空间，通常为主相机位置）
+	glm::vec3 direction{ 0.0f, 0.0f, 1.0f }; // 射线方向（单位向量）
+	bool hit = false;		// 是否命中任何实体
+	Entity hitEntity;		// 命中实体（可能是角色或场景遮挡物；未命中为空）
+	glm::vec3 hitPoint{ 0.0f };	// 命中点（世界空间）
+	glm::vec3 hitNormal{ 0.0f, 1.0f, 0.0f }; // 命中法线（世界空间）
 };
 
 HY_DECLARE_ECS_TYPE(DamageEvent, "hy.gameplay.event.Damage");

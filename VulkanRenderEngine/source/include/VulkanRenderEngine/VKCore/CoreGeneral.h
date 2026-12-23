@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanInstance.h"
 #include "VulkanDevice.h"
 #include "VulkanSurface.h"
@@ -8,5 +9,5 @@
 
 namespace VKCore
 {
-	std::vector<vk::SurfaceFormatKHR> GetAvailableSurfaceFormats(VulkanSurface& surface, VulkanDevice& device);
+	HY_ENGINE_API std::vector<vk::SurfaceFormatKHR> GetAvailableSurfaceFormats(VulkanSurface& surface, VulkanDevice& device);
 }

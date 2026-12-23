@@ -5,6 +5,7 @@
 
 #include "GameEngine.h"
 #include "Input/EngineKey.h"
+#include "UI/UiTypes.h"
 
 #include "GeneralManager/RenderManager.h"
 #include "GeneralManager/FocusManager.h"
@@ -264,6 +265,96 @@ namespace MousePosRecord
 	int MoveX, MoveY, ClickX, ClickY;
 }
 
+namespace MouseCapture
+{
+	bool enabled = false;   // game wants the cursor locked (in-game, not menu)
+	bool applied = false;   // cursor is currently hidden + clipped
+
+	void ApplyClip(HWND hWnd)
+	{
+		if (!hWnd)
+			return;
+		RECT rect{};
+		if (!GetClientRect(hWnd, &rect))
+			return;
+		POINT topLeft{ 0, 0 };
+		POINT bottomRight{ rect.right, rect.bottom };
+		ClientToScreen(hWnd, &topLeft);
+		ClientToScreen(hWnd, &bottomRight);
+		RECT clip{ topLeft.x, topLeft.y, bottomRight.x, bottomRight.y };
+		ClipCursor(&clip);
+	}
+
+	void CenterCursor(HWND hWnd)
+	{
+		if (!hWnd)
+			return;
+		RECT rect{};
+		if (!GetClientRect(hWnd, &rect))
+			return;
+		const int centerX = (rect.right - rect.left) / 2;
+		const int centerY = (rect.bottom - rect.top) / 2;
+		POINT point{ centerX, centerY };
+		ClientToScreen(hWnd, &point);
+		SetCursorPos(point.x, point.y);
+		MousePosRecord::MoveX = centerX;
+		MousePosRecord::MoveY = centerY;
+	}
+
+	// Applies or releases the cursor lock based on "enabled && focused".
+	void Update(HWND hWnd, bool focused)
+	{
+		const bool want = enabled && focused && hWnd != nullptr;
+		if (want == applied)
+			return;
+
+		applied = want;
+		if (want)
+		{
+			while (ShowCursor(FALSE) >= 0) {}
+			ApplyClip(hWnd);
+			CenterCursor(hWnd);
+		}
+		else
+		{
+			ClipCursor(nullptr);
+			while (ShowCursor(TRUE) < 0) {}
+		}
+	}
+
+	void SetEnabled(HWND hWnd, bool value, bool focused)
+	{
+		enabled = value;
+		Update(hWnd, focused);
+	}
+
+	bool IsEnabled() { return enabled; }
+	bool IsApplied() { return applied; }
+
+	void RefreshClip(HWND hWnd)
+	{
+		if (applied)
+			ApplyClip(hWnd);
+	}
+
+	void Shutdown()
+	{
+		enabled = false;
+		applied = false;
+		ClipCursor(nullptr);
+		while (ShowCursor(TRUE) < 0) {}
+	}
+}
+
+// 光标锁定状态由玩法模块（UiRouter）经 EngineRuntime 决定：
+// 主菜单/暂停/设置时可见（供 UI 点击），游戏进行中锁定并居中喂鼠标增量。
+static void SyncMouseCapture(HWND hWnd)
+{
+	const bool captured = GameEngine::Instance().IsInitialized()
+		&& GameEngine::Instance().Runtime().IsCursorCaptured();
+	MouseCapture::SetEnabled(hWnd, captured, FocusManager::Instance()->ShouldProcessInput());
+}
+
 std::shared_ptr<std::thread> renderThread;
 bool shouldStopRenderThread = false;
 
@@ -273,6 +364,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	{
 	case WM_CREATE:
 	{
+		MousePosRecord::MoveX = -1;
+		MousePosRecord::MoveY = -1;
+		MousePosRecord::ClickX = 0;
+		MousePosRecord::ClickY = 0;
+
 		if (ShowConsole)
 			CreateDebugConsole();
 
@@ -291,8 +387,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		}
 
 		std::string openProjectError;
-		if (!GameEngine::Instance().Runtime().OpenProject("D:/Desktop/code/HYEngine/bin/temp/project2/333333.project", &openProjectError))
-		//if (!GameEngine::Instance().Runtime().OpenProject("D:/Desktop/code/HYEngine/bin/temp/project3/testAK.project", &openProjectError))
+		if (!GameEngine::Instance().Runtime().OpenProject("temp/project2/TestFPSDemo.project", &openProjectError))
 		{
 			MessageBoxA(hWnd, openProjectError.c_str(), "项目初始化失败", MB_OK);
 			DestroyWindow(hWnd);
@@ -340,8 +435,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			auto result = dialog.WaitResultAndClose();
 			if (result == DialogResult::SUCCESSED)
 			{
-				//ShowCursor(FALSE);
 				GameEngine::Instance().StartSceneThread(1000.f / 165.f, 1000.f / 60.f);
+				SyncMouseCapture(hWnd);
 				InvalidateRect(hWnd, NULL, TRUE);
 			}
 			else if (result == DialogResult::FAILED)
@@ -377,6 +472,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				}
 			}
 
+			// 模块切菜单/暂停/设置时只改标志，这里每 tick 同步一次光标锁定
+			SyncMouseCapture(hWnd);
+
 			break;
 		}
 		InvalidateRect(hWnd, NULL, TRUE);
@@ -392,8 +490,22 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_KEYDOWN:
 	case WM_KEYUP:
 	{
+		const bool isKeyDown = (message == WM_KEYDOWN);
+		// ESC 只发一条 ui.escape 给玩法模块的流程路由：
+		// 在主菜单关设置、在关卡里暂停/继续，由路由决定时间缩放与光标锁定（首次按下，忽略自动重复）。
+		if (isKeyDown && wParam == VK_ESCAPE && (lParam & 0x40000000) == 0)
+		{
+			auto& runtime = GameEngine::Instance().Runtime();
+			if (runtime.IsSceneOpen())
+			{
+				UI::UiEvent escape;
+				escape.command = "ui.escape";
+				escape.node = "Escape";
+				runtime.GetMessageBus().Post(escape);
+			}
+		}
 		if (auto input = GameEngine::Instance().Input())
-			input->SetKeyDown(EngineKeyFromVirtualKey(int(wParam)), message == WM_KEYDOWN);
+			input->SetKeyDown(EngineKeyFromVirtualKey(int(wParam)), isKeyDown);
 		break;
 	}
 
@@ -411,6 +523,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_SIZE:
 	{
 		SyncInputViewport(hWnd);
+		MouseCapture::RefreshClip(hWnd);
 		break;
 	}
 
@@ -424,6 +537,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_KILLFOCUS:
 	{
 		FocusManager::Instance()->SetFocus(false);
+		MouseCapture::Update(hWnd, false);
 		if (auto input = GameEngine::Instance().Input())
 		{
 			input->SetActive(false);
@@ -440,6 +554,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			input->SetActive(true);
 			input->ReleaseAllKeys();
 		}
+		SyncMouseCapture(hWnd);
 		break;
 	}
 
@@ -457,6 +572,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	{
 		bool active = wParam != 0;
 		FocusManager::Instance()->SetActive(active);
+		SyncMouseCapture(hWnd);
 		break;
 	}
 
@@ -469,38 +585,39 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_MOUSEMOVE:
 	{
+		const int mouseX = LOWORD(lParam);
+		const int mouseY = HIWORD(lParam);
 		if (auto input = GameEngine::Instance().Input())
-			input->SetMousePosition(static_cast<float>(LOWORD(lParam)), static_cast<float>(HIWORD(lParam)));
+			input->SetMousePosition(static_cast<float>(mouseX), static_cast<float>(mouseY));
 
 		if (FocusManager::Instance()->ShouldProcessInput())
 		{
-			int mouseX = LOWORD(lParam), mouseY = HIWORD(lParam);
-			const int lastMouseX = MousePosRecord::MoveX, lastMouseY = MousePosRecord::MoveY;
-			if (lastMouseX >= 0 && lastMouseY >= 0)
+			if (MouseCapture::IsApplied())
 			{
-				if (auto input = GameEngine::Instance().Input())
+				// Captured: report the offset from the window center and snap the cursor back.
+				// SetMouseDelta accumulates within the current frame, so several moves per frame are fine.
+				RECT rect{};
+				GetClientRect(hWnd, &rect);
+				const int centerX = (rect.right - rect.left) / 2;
+				const int centerY = (rect.bottom - rect.top) / 2;
+				const int deltaX = mouseX - centerX;
+				const int deltaY = mouseY - centerY;
+				if (deltaX != 0 || deltaY != 0)
 				{
-					input->SetMouseDelta(float(mouseX - lastMouseX), float(mouseY - lastMouseY));
-					input->SetMousePosition(float(mouseX), float(mouseY));
+					if (auto input = GameEngine::Instance().Input())
+						input->SetMouseDelta(float(deltaX), float(deltaY));
+					POINT center{ centerX, centerY };
+					ClientToScreen(hWnd, &center);
+					SetCursorPos(center.x, center.y);
+					MousePosRecord::MoveX = centerX;
+					MousePosRecord::MoveY = centerY;
 				}
 			}
-
-			MousePosRecord::MoveX = mouseX;
-			MousePosRecord::MoveY = mouseY;
-
-			//if (inGame)
-			//{
-			//	RECT main_rect = WINDOWHANDLEMANAGER->GetRect();
-			//	const int centerClientX = main_rect.right / 2;
-			//	const int centerClientY = main_rect.bottom / 2;
-			//	POINT center = { centerClientX, centerClientY };
-			//	ClientToScreen(WINDOWHANDLEMANAGER->GetHwnd(), &center);
-			//	SetCursorPos(center.x, center.y);
-
-			//	// 光标被拉回中心，下一次位移从中心开始算。
-			//	MousePos::MoveX = centerClientX;
-			//	MousePos::MoveY = centerClientY;
-			//}
+			else
+			{
+				MousePosRecord::MoveX = mouseX;
+				MousePosRecord::MoveY = mouseY;
+			}
 
 			InvalidateRect(hWnd, NULL, TRUE);
 		}
@@ -567,6 +684,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_DESTROY:
 	{
+		MouseCapture::Shutdown();
 		shouldStopRenderThread = true;
 		renderThread->join();
 		// 呈现桥里的共享纹理是用引擎设备建的：设备销毁前（GameEngine::Shutdown）先放掉

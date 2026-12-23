@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/StaticMesh.h"
 #include "VulkanRenderEngine/Base/SkinnedMesh.h"
@@ -22,7 +23,7 @@ struct IndirectDrawMeta
 using BindlessIndex = uint32_t;
 inline constexpr BindlessIndex BindlessIndexNull = std::numeric_limits<BindlessIndex>::max();
 
-class BindlessTextureManager : public ITextureArrayProvider
+class HY_ENGINE_API BindlessTextureManager : public ITextureArrayProvider
 {
 	static std::shared_ptr<Texture2D> _placeholderTexture;
 
@@ -66,7 +67,7 @@ private:
 	std::mutex _dirtyMutex;
 };
 
-class IndirectDrawManager
+class HY_ENGINE_API IndirectDrawManager
 {
 public:
 	static std::shared_ptr<IndirectDrawManager> Instance();

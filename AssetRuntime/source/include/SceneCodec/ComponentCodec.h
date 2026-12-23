@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <functional>
 #include <filesystem>
 #include <memory>
@@ -17,7 +18,7 @@ namespace NComponentCodec
 {
     using Json = nlohmann::json;
 
-    struct ComponentData
+    struct HY_ENGINE_API ComponentData
     {
         std::string type;
         Json data = Json::object();
@@ -52,7 +53,7 @@ namespace NComponentCodec
         std::string label;
     };
 
-    struct ComponentProperty
+    struct HY_ENGINE_API ComponentProperty
     {
         std::string fieldId;
         std::string displayName;
@@ -66,7 +67,7 @@ namespace NComponentCodec
         std::function<bool(Entity, const Json&)> write;
     };
 
-    struct ComponentEditorBehavior
+    struct HY_ENGINE_API ComponentEditorBehavior
     {
         bool visible = true;
         bool addable = true;
@@ -152,7 +153,7 @@ namespace NComponentCodec
         return property;
     }
 
-    struct ComponentCodec
+    struct HY_ENGINE_API ComponentCodec
     {
         std::string type;
         std::string displayName;
@@ -170,14 +171,14 @@ namespace NComponentCodec
         std::vector<ComponentProperty> editorProperties;
     };
 
-    class IComponentCodecRegistry
+    class HY_ENGINE_API IComponentCodecRegistry
     {
     public:
         virtual ~IComponentCodecRegistry() = default;
         virtual void RegisterCodec(ComponentCodec codec) = 0;
     };
 
-    IComponentCodecRegistry& GetHostComponentCodecRegistry();
+    HY_ENGINE_API IComponentCodecRegistry& GetHostComponentCodecRegistry();
 
     enum class ModuleHost : uint32_t { Editor, Game, Server };
     inline constexpr uint32_t EngineModuleApiVersion = 4;
@@ -196,7 +197,7 @@ namespace NComponentCodec
         const char* modulePathName = nullptr;
     };
 
-    struct EngineModuleAPI
+    struct HY_ENGINE_API EngineModuleAPI
     {
         uint32_t apiVersion = EngineModuleApiVersion;
         const char* moduleId = nullptr;
@@ -207,7 +208,7 @@ namespace NComponentCodec
         const char* buildConfig = EngineBuildConfig;
     };
 
-    class EngineModuleManager
+    class HY_ENGINE_API EngineModuleManager
     {
     public:
         explicit EngineModuleManager(ModuleHost host, void* hostServices = nullptr);
@@ -232,10 +233,10 @@ namespace NComponentCodec
 #define HY_ENGINE_MODULE_EXPORT extern "C"
 #endif
     using GetEngineModuleAPIFn = const EngineModuleAPI* (*)(uint32_t);
-    void UnregisterCodecsByModule(const std::string& moduleId);
+    HY_ENGINE_API void UnregisterCodecsByModule(const std::string& moduleId);
 
-    std::vector<ComponentCodec>& GetComponentCodecs();
-    void RegisterCodec(ComponentCodec codec);
+    HY_ENGINE_API std::vector<ComponentCodec>& GetComponentCodecs();
+    HY_ENGINE_API void RegisterCodec(ComponentCodec codec);
 
     template<typename T>
     ComponentCodec GenerateComponentCodec(

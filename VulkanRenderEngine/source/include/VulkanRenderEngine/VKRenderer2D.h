@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/VKRenderContext2D.h"
 #include "VulkanRenderEngine/VKFramePipeline.h"
@@ -18,7 +19,7 @@ class StorageBlock;
 //
 // 它也是 VKFramePipeline 的一个阶段（接在 VKRenderer3D 后面）：每帧固定 1 段，把这一帧的 2D 内容叠到最终画面上。
 // 同一时间只有一帧在跑这一段，所以实例缓冲、CPU 暂存这些各帧共用的东西不用额外加锁。
-class VKRenderer2D : public IFrameStage
+class HY_ENGINE_API VKRenderer2D : public IFrameStage
 {
 public:
 	static constexpr uint32_t kMaxTexturesPerBatch = 256;

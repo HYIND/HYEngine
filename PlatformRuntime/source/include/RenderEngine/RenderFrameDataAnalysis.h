@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderEngine/RenderFrameData.h"
 #include "VulkanRenderEngine/General/RenderState.h"
 
@@ -7,7 +8,7 @@
 
 namespace Render
 {
-	class RenderFrameDataAnalysisHelp
+	class HY_ENGINE_API RenderFrameDataAnalysisHelp
 	{
 
 	public:

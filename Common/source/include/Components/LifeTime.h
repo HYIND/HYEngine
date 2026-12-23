@@ -1,11 +1,12 @@
 
 #pragma once
 
+#include "EngineExport.h"
 #include <stdint.h>
 #include <functional>
 #include "ECSCore/IComponent.h"
 
-struct LifeTime :public IComponent
+struct HY_ENGINE_API LifeTime :public IComponent
 {
 	float remainingTime = 0.f;
 	bool autoDestroy = true;

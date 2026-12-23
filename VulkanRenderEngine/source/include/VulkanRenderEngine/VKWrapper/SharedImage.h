@@ -1,12 +1,13 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "./BaseVKImage.h"
 #include "VulkanRenderEngine/SharedTexture.h"
 
 namespace VKWrapper {
 
-	class SharedImage :public BaseVKImage
+	class HY_ENGINE_API SharedImage :public BaseVKImage
 	{
 
 	public:

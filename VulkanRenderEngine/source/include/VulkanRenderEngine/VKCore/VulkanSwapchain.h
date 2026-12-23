@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "VulkanSurface.h"
 #include "VulkanDevice.h"
 #include "VulkanRenderEngine/VKWrapper/VKSemaphore.h"
@@ -10,7 +11,7 @@ class VKWrapper::VKFence;
 namespace VKCore
 {
 
-	class VulkanSwapchain
+	class HY_ENGINE_API VulkanSwapchain
 	{
 	public:
 		VulkanSwapchain() = default;

@@ -1,12 +1,13 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
 #include "VulkanRenderEngine/General/RenderItem.h"
 #include "VulkanRenderEngine/General/RenderState.h"
 #include "RenderPassBase.h"
 
-class GeometryPass :public RenderPassBase
+class HY_ENGINE_API GeometryPass :public RenderPassBase
 {
 public:
 	GeometryPass(
@@ -79,7 +80,7 @@ private:
 // 渲染图不按 Persistent 推导依赖，执行顺序由 VKRenderer3D 里的节点声明手动指定。
 //   Input 0 ~ 1：gPosition / gNormal；FrameLocal 0：gDepthStencil；Persistent 0 ~ 2：对应的三张历史；
 //   Input 2 / Persistent 3：gEntityId / gEntityIdHistory（可选，节点没声明时 ctx.GetInput/GetPersitent 返回空，不拷贝）
-class GBufferHistoryCopyPass :public RenderPassBase
+class HY_ENGINE_API GBufferHistoryCopyPass :public RenderPassBase
 {
 public:
 	GBufferHistoryCopyPass() = default;

@@ -1,9 +1,10 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "Texture2DArray.h"
 #include "CriticalSectionLock.h"
 
-class TextureCube : public Texture2DArray
+class HY_ENGINE_API TextureCube : public Texture2DArray
 {
 public:
 	TextureCube(const std::array<std::string, 6>& filepaths, const TextureConfig& config = {}, bool autoMipMaps = false);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "../Base/Texture2D.h"
 #include "../Base/Texture3D.h"
@@ -70,7 +71,7 @@ namespace RenderGraph
 		void Reset() { data = std::monostate{}; }
 	};
 
-	struct PassFrameContext
+	struct HY_ENGINE_API PassFrameContext
 	{
 		std::string passName;
 
@@ -263,7 +264,7 @@ namespace RenderGraph
 	};
 
 	class PassFrameCmdContext;
-	class PassFrameCmd :public VKWrapper::VKCommandBuffer
+	class HY_ENGINE_API PassFrameCmd :public VKWrapper::VKCommandBuffer
 	{
 	public:
 		PassFrameCmd(PassFrameCmdContext* ctx);
@@ -278,7 +279,7 @@ namespace RenderGraph
 		PassFrameCmdContext* _ctx = nullptr;
 	};
 
-	class PassFrameCmdContext
+	class HY_ENGINE_API PassFrameCmdContext
 	{
 	private:
 		struct TexLayoutData {

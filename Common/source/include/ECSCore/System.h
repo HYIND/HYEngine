@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include <iostream>
 #include <assert.h>
 #include <functional>
@@ -7,7 +8,7 @@
 
 class World;
 
-class System {
+class HY_ENGINE_API System {
 
 public:
 	System(const std::string& name = "") : m_name(name) {}

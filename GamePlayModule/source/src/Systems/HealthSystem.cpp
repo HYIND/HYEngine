@@ -4,6 +4,8 @@
 #include "CommonEventDef.h"
 #include "GamePlayEventDef.h"
 
+#include <iostream>
+
 void HealthSystem::onAttach(World& world)
 {
 	m_world->Subscribe<HealthSystem, DamageEvent>(
@@ -21,10 +23,12 @@ void HealthSystem::processDamageEvent(Entity source, Entity target, int damage)
 {
 	if (auto* health = target.tryGetComponent<Health>())
 	{
-		if (health->isInvulnerable)
+		// 已死亡或无敌：不再扣血，也不重复广播死亡事件
+		if (health->isInvulnerable || !health->isAlive())
 			return;
 
 		health->takeDamage(damage);
+		std::cout << "[Health] entity=" << target.getId() << " hp=" << health->currentHealth << "/" << health->maxHealth << std::endl;
 		m_world->Emit(HealthChangedEvent{
 					.entity = target,
 					.currentHealth = health->currentHealth,

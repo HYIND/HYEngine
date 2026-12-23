@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #define GLM_ENABLE_EXPERIMENTAL
 #include "glm\glm.hpp"
 #include "glm/gtc/quaternion.hpp"
@@ -10,7 +11,7 @@
 #include "CommonData/RenderOverlay.h"
 #include "Transform.h"
 
-struct CameraComponent : public IComponent
+struct HY_ENGINE_API CameraComponent : public IComponent
 {
 	glm::vec3 worldUp = glm::vec3(0, 1, 0);
 

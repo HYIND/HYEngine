@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include <string>
 #include <map>
@@ -30,7 +31,7 @@ enum class AlphaMode : uint32_t
 	Blend
 };
 
-struct MaterialProperties
+struct HY_ENGINE_API MaterialProperties
 {
 	// PBR属性
 	glm::vec3 albedo = glm::vec3(1.0f);
@@ -108,7 +109,7 @@ struct alignas(16) ShadowMaterialData
 };
 
 
-class Material
+class HY_ENGINE_API Material
 {
 public:
 	Material();

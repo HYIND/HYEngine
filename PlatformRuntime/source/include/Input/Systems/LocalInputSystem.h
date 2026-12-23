@@ -1,10 +1,11 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 #include "CommonSystems.h"
 #include "Input/EngineInputContext.h"
 
-class InputScriptModule : public IScriptModule
+class HY_ENGINE_API InputScriptModule : public IScriptModule
 {
 public:
 	explicit InputScriptModule(World* world);
@@ -18,7 +19,7 @@ private:
 	World* _world = nullptr;
 };
 
-class LocalInputSystem :public System
+class HY_ENGINE_API LocalInputSystem :public System
 {
 public:
 	LocalInputSystem() = default;

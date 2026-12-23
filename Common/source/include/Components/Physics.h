@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #define GLM_ENABLE_EXPERIMENTAL
 #include "glm\glm.hpp"
 #include "glm/gtc/quaternion.hpp"
@@ -157,7 +158,7 @@ inline void DeleteCollisionShape(btCollisionShape* shape)
 }
 
 // === 运行时数据 ===
-struct PhysicsRuntime :public IComponent
+struct HY_ENGINE_API PhysicsRuntime :public IComponent
 {
 	// ---- 刚体模式 ----
 	btRigidBody* body = nullptr;

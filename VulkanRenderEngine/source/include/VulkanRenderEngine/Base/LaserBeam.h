@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/Effect.h"
 #include "glm/gtc/matrix_transform.hpp"
 
-struct LaserBeamProperties :public BaseEffectProperties
+struct HY_ENGINE_API LaserBeamProperties :public BaseEffectProperties
 {
 	glm::vec3 color;
 

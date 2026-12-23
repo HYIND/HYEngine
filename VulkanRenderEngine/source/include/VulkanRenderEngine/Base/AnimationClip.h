@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -29,7 +30,7 @@ struct KeyScale
 	float timeStamp;
 };
 
-class AnimationClip
+class HY_ENGINE_API AnimationClip
 {
 public:
 	struct Channel
@@ -73,7 +74,7 @@ private:
 	std::vector<int32_t> m_ChannelOfNode;	// 和骨架节点一一对应，-1 表示这个节点没有曲线
 };
 
-class AnimationClipLoader
+class HY_ENGINE_API AnimationClipLoader
 {
 public:
 	static std::vector<std::shared_ptr<AnimationClip>> LoadAnimationFile(const std::string& animationPath);

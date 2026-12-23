@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/Entity.h"
 #include "ECSCore/System.h"
 #include "Components/Physics.h"
@@ -26,7 +27,7 @@ struct RaycastHit
 	float distance = 0.0f;      // 距离
 };
 
-class PhysicsScriptModule : public IScriptModule
+class HY_ENGINE_API PhysicsScriptModule : public IScriptModule
 {
 public:
 	explicit PhysicsScriptModule(World* world);
@@ -134,7 +135,7 @@ struct PhysicsDebugShapeCacheEntry
 	uint64_t lastUsed = 0;
 };
 
-class PhysicsSystem :public System
+class HY_ENGINE_API PhysicsSystem :public System
 {
 
 public:

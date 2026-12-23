@@ -1,10 +1,11 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "IScriptModule.h"
 #include "CommonComponent.h"
 #include <tuple>
 
-class GLMMathModule : public IScriptModule
+class HY_ENGINE_API GLMMathModule : public IScriptModule
 {
 public:
 	explicit GLMMathModule() = default;
@@ -16,7 +17,7 @@ private:
 	void RegisterMatrix4(sol::state_view lua);
 };
 
-class WorldModule : public IScriptModule
+class HY_ENGINE_API WorldModule : public IScriptModule
 {
 public:
 	explicit WorldModule(World* world);
@@ -29,7 +30,7 @@ private:
 	World* _world = nullptr;
 };
 
-class TransformScriptModule : public IScriptModule
+class HY_ENGINE_API TransformScriptModule : public IScriptModule
 {
 public:
 	explicit TransformScriptModule(World* world);

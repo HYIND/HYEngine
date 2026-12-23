@@ -20,6 +20,12 @@
 #define VK_NO_PROTOTYPES
 #include <volk/volk.h>
 
+#ifdef HY_ENGINE_CORE_EXPORTS
+#define VMA_CALL_PRE __declspec(dllexport)
+#define VMA_CALL_POST __cdecl
+#define VULKAN_HPP_STORAGE_SHARED
+#define VULKAN_HPP_STORAGE_SHARED_EXPORT
+#endif
 
 #define VMA_STATIC_VULKAN_FUNCTIONS 0
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 0
@@ -27,6 +33,7 @@
 
 #define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
 #define VULKAN_HPP_NO_EXCEPTIONS
+
 #include <vulkan/vulkan.hpp>
 
 #include <vulkan/vk_enum_string_helper.h>

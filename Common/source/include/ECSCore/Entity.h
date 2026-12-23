@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <limits>
 #include <type_traits>
 #include "Types.h"
@@ -16,7 +17,7 @@
 
 class World;
 
-class Entity 
+class HY_ENGINE_API Entity 
 {
 public:
 	constexpr Entity(World* world = nullptr, EntityID id = INVALID_ID) :world(world), id(id) {}

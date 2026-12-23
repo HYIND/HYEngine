@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "System.h"
 #include <vector>
 #include <memory>
@@ -14,21 +15,21 @@ class World;
 struct SystemEntry
 {
 	std::unique_ptr<System> system;
-	int priority;      // 执行优先级
-	bool enabled;      // 是否启用
+	int priority = 0;      // 执行优先级
+	bool enabled = false;      // 是否启用
 	std::string name;  // 系统名称
-	SystemTypeID systemid;
-
-	SystemEntry();
+	SystemTypeID systemid = 0;
 };
 
 
-class SystemManager
+class HY_ENGINE_API SystemManager
 {
 
 public:
 	SystemManager();
 	~SystemManager();
+	SystemManager(const SystemManager&) = delete;
+	SystemManager& operator=(const SystemManager&) = delete;
 
 	template<typename T, typename... Args>
 	T& registerSystem(int priority, Args&&... args);
@@ -62,7 +63,7 @@ public:
 
 private:
 	void sortSystems();
-	void runPhase(LogicSystemPhase phase, float deltaTime, void (System::*fn)(float));
+	void runPhase(LogicSystemPhase phase, float deltaTime, void (System::* fn)(float));
 
 private:
 	std::vector<SystemEntry> m_systems;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "RenderGraphContext.h"
 #include "TexturePool.h"
@@ -7,7 +8,7 @@
 namespace RenderGraph
 {
 
-	class ResourceManager
+	class HY_ENGINE_API ResourceManager
 	{
 	public:
 		ResourceManager() = default;
@@ -32,7 +33,7 @@ namespace RenderGraph
 		mutable SpinLock _texturesMutex;
 	};
 
-	class ExternalResourceManager
+	class HY_ENGINE_API ExternalResourceManager
 	{
 	public:
 		ExternalResourceManager() = default;
@@ -47,7 +48,7 @@ namespace RenderGraph
 		mutable SpinLock _externalTexturesMutex;
 	};
 
-	class FrameLocalResourceRecord
+	class HY_ENGINE_API FrameLocalResourceRecord
 	{
 	public:
 		FrameLocalResourceRecord() = default;

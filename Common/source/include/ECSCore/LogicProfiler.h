@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 // 逻辑性能统计：编辑器「调试 → 逻辑性能」窗口的数据来源。
 // 每次 World::update 调用记一条 LogicFrameProfile（墙钟耗时，微秒）：
 //   - ProcessCommands、各 System 的 preUpdate / update / postUpdate / fixedUpdate；

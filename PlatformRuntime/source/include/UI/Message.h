@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -14,7 +15,7 @@ namespace UI
 {
 	using Value = std::variant<std::monostate, bool, uint32_t, int64_t, double, std::string>;
 
-	struct Message
+	struct HY_ENGINE_API Message
 	{
 		std::string topic;
 		std::vector<std::pair<std::string, Value>> args;
@@ -48,6 +49,6 @@ namespace UI
 	};
 
 	// topic := event.command，args := node / value / itemId / text / legacyId
-	Message FromUiEvent(const UiEvent& event);
-	UiEvent ToUiEvent(const Message& message);
+	HY_ENGINE_API Message FromUiEvent(const UiEvent& event);
+	HY_ENGINE_API UiEvent ToUiEvent(const Message& message);
 }

@@ -1,10 +1,8 @@
 #include "UiRouter.h"
 
-#include <cstdio>
-#include <cstring>
-#include <string>
-#include <vector>
-
+#include "Components/CameraComponent.h"
+#include "Components/Controller.h"
+#include "Components/UIView.h"
 #include "ECSCore/World.h"
 #include "SceneCodec/ModuleHostServices.h"
 #include "UI/MessageBus.h"
@@ -12,113 +10,40 @@
 #include "UI/UiTypes.h"
 #include "UserSettings.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+
 namespace
 {
-	// 场景里配的四个视图名，和 testui.scene 的 engine.uiview 一一对应。
-	const char* const kScreenViews[] = { "Main", "Hall", "Room", "Option" };
+	// 场景资源在工程资产库里的路径（与 .project 里登记的 path 一致）。
+	const char* const kMenuScene = "Scene\\menu.scene";
+	const char* const kGameScene = "Scene\\test.scene";
 
-	// 所有命令串只在这里出现一次，加一条屏只改这张表 + .ui 两处。
 	const char* const kCommands[] = {
-		"scene.hall", "scene.exit_hall", "scene.exit_room",
-		"scene.option", "scene.exit_option",
-		"scene.local_game", "scene.map_edit", "scene.quit",
-		"hall.refresh", "hall.join_room", "hall.create_room",
-		"hall.select_room", "hall.enter_room", "hall.send_chat",
-		"room.start_game", "room.send_chat",
-		"option.fps", "option.master_volume", "option.music_volume", "option.sound_volume",
-		"gaming.local_return", "gaming.online_return"
+		"ui.escape",
+		"menu.start_game", "menu.open_settings", "menu.quit",
+		"pause.resume", "pause.open_settings", "pause.back_to_menu", "pause.quit",
+		"settings.tab_video", "settings.tab_audio", "settings.tab_game", "settings.back",
+		"settings.fps", "settings.master_volume", "settings.music_volume", "settings.sound_volume",
+		"settings.mouse_sensitivity", "settings.fov",
 	};
+}
 
-	UI::Doc FindScreen(World& world, UiRouter::Screen screen)
-	{
-		const char* name = UiRouter::ViewName(screen);
-		std::string error;
-		UI::Doc doc = UI::FindDoc(world, name, &error);
-		if (!doc.Valid())
-			std::printf("[ui] 找不到界面 %s：%s\n", name, error.c_str());
-		return doc;
-	}
-
-	std::string Pad2(int value)
-	{
-		char buffer[8] = {};
-		std::snprintf(buffer, sizeof(buffer), "%02d", value);
-		return buffer;
-	}
-
-	// 填充一个 scrolllist：行文本 + 行 id。id 为空的行双击时 itemId 也是空，用 value（行下标）。
-	void FillList(UI::Doc& doc, const char* nodeName, const std::vector<std::string>& rows, const char* idPrefix)
-	{
-		UI::Element list = doc.Get(nodeName);
-		if (!list.Valid())
-			return;
-
-		std::vector<UI::UiListItem> items;
-		items.reserve(rows.size());
-		for (std::size_t i = 0; i < rows.size(); ++i)
-		{
-			UI::UiListItem item;
-			item.text = rows[i];
-			item.id = std::string(idPrefix) + Pad2(static_cast<int>(i) + 1);
-			items.push_back(std::move(item));
-		}
-
-		list.SetItems(std::move(items));
-		list.SetValue(-1.0f);   // 新列表没有选中行（-1 和任何行下标都不相等）
-	}
-
-	void AppendChat(UI::Doc& doc, const std::string& line)
-	{
-		UI::Element history = doc.Get("ChatHistory");
-		if (history.Valid())
-			history.AppendLine(line);
-	}
-
-	// 发一条：读输入框的编辑缓冲（不是 label，textinput 的真实内容在缓冲里，
-	// 而且此刻大概率还没失焦、onChange 还没发过），追加到历史，然后清空。
-	void SendChat(UI::Doc& doc, const char* speaker)
-	{
-		UI::Element input = doc.Get("ChatInput");
-		UI::Element history = doc.Get("ChatHistory");
-		if (!input.Valid() || !history.Valid())
-			return;
-
-		const std::string text = input.InputText();
-		if (text.empty())
-			return;
-
-		history.AppendLine(std::string(speaker) + "：" + text);
-		input.SetInputText(std::string());
-	}
-
-	void FillRooms(UI::Doc& hall)
-	{
-		// 假数据：真实房间列表要等网络层搬进模块后接上来。
-		const int players[5] = { 1, 3, 0, 8, 2 };
-		std::vector<std::string> rows;
-		rows.reserve(5);
-		for (int i = 0; i < 5; ++i)
-			rows.push_back("房间 " + Pad2(i + 1) + "    " + std::to_string(players[i]) + "/8");
-
-		FillList(hall, "RoomList", rows, "room_");
-	}
-
-	void FillUsers(UI::Doc& doc, const char* nodeName)
-	{
-		static const char* const names[] = { "玩家一", "玩家二", "玩家三", "玩家四", "玩家五", "玩家六" };
-		std::vector<std::string> rows(names, names + 6);
-		FillList(doc, nodeName, rows, "user_");
-	}
+UiRouter& GetUiRouter()
+{
+	static UiRouter router;
+	return router;
 }
 
 const char* UiRouter::ViewName(Screen screen)
 {
 	switch (screen)
 	{
-	case Screen::Main:   return "Main";
-	case Screen::Hall:   return "Hall";
-	case Screen::Room:   return "Room";
-	case Screen::Option: return "Option";
+	case Screen::MainMenu: return "MainMenu";
+	case Screen::Settings: return "Settings";
+	case Screen::PauseMenu: return "PauseMenu";
 	}
 	return "";
 }
@@ -132,37 +57,140 @@ void UiRouter::Register(UI::MessageBus& bus, const std::string& moduleId)
 	}
 }
 
-void UiRouter::Show(World& world, Screen screen)
+bool UiRouter::HasView(World& world, Screen screen) const
 {
-	if (screen == Screen::Option)
-		SyncOptionValues(world);
-
-	for (const char* name : kScreenViews)
+	const std::string name = ViewName(screen);
+	for (Entity entity : world.getEntitiesWith<UIView>())
 	{
-		UI::Doc doc = UI::FindDoc(world, name);
-		if (doc.Valid())
-			doc.SetEnabled(std::strcmp(name, ViewName(screen)) == 0);
+		const UIView* view = world.tryGetComponent<UIView>(entity);
+		if (view && view->viewName == name)
+			return true;
 	}
-
-	if (screen != m_current)
-		m_previous = m_current;
-	m_current = screen;
+	return false;
 }
 
-void UiRouter::SyncOptionValues(World& world)
+bool UiRouter::ViewsReady(World& world) const
 {
-	UI::Doc option = FindScreen(world, Screen::Option);
-	if (!option.Valid())
+	for (Entity entity : world.getEntitiesWith<UIView>())
+	{
+		const UIViewRuntime* runtime = world.tryGetComponent<UIViewRuntime>(entity);
+		if (!runtime)
+			return false;
+		if (runtime->faulted)
+			continue;
+		if (!runtime->instance)
+			return false;
+	}
+	return true;
+}
+
+void UiRouter::OnWorldStarted(World& world)
+{
+	m_inMenu = HasView(world, Screen::MainMenu);
+	m_paused = false;
+	m_settingsOpen = false;
+	m_activeTab = 0;
+	m_visibilityPending = true;
+	m_sceneChangePending = false;
+
+	// 切场景/重新进关时恢复逻辑与光标默认状态，避免上一个场景残留的暂停缩放带进来。
+	SetTimeScale(1.0f);
+	SetCursorCaptured(!m_inMenu);
+	Update(world);
+}
+
+void UiRouter::Update(World& world)
+{
+	if (!m_visibilityPending)
+		return;
+	if (!ViewsReady(world))
+		return;
+
+	ApplyVisibility(world);
+	if (m_settingsOpen)
+	{
+		SyncSettingsValues(world);
+		ApplySettingsTab(world);
+	}
+	m_visibilityPending = false;
+}
+
+void UiRouter::ApplyVisibility(World& world) const
+{
+	const bool showSettings = m_settingsOpen;
+	const bool showMain = m_inMenu && !showSettings;
+	const bool showPause = !m_inMenu && m_paused && !showSettings;
+
+	auto apply = [&](Screen screen, bool visible)
+	{
+		UI::Doc doc = UI::FindDoc(world, ViewName(screen));
+		if (!doc.Valid())
+			return;
+		UI::Element root = doc.Get("Root");
+		if (root.Valid())
+			root.SetVisible(visible);
+	};
+
+	if (HasView(world, Screen::MainMenu))
+		apply(Screen::MainMenu, showMain);
+	if (HasView(world, Screen::PauseMenu))
+		apply(Screen::PauseMenu, showPause);
+	if (HasView(world, Screen::Settings))
+		apply(Screen::Settings, showSettings);
+
+	// HUD 是运行时创建的视图：菜单/暂停/设置打开时藏起来，回到游戏再显示。
+	if (UI::Doc hud = UI::FindDoc(world, "Hud"); hud.Valid())
+	{
+		if (UI::Element root = hud.Get("Root"); root.Valid())
+			root.SetVisible(!m_inMenu && !showSettings && !showPause);
+	}
+}
+
+void UiRouter::ApplySettingsTab(World& world) const
+{
+	UI::Doc doc = UI::FindDoc(world, ViewName(Screen::Settings));
+	if (!doc.Valid())
+		return;
+
+	doc.Get("VideoPanel").SetVisible(m_activeTab == 0);
+	doc.Get("AudioPanel").SetVisible(m_activeTab == 1);
+	doc.Get("GamePanel").SetVisible(m_activeTab == 2);
+}
+
+void UiRouter::SyncSettingsValues(World& world) const
+{
+	UI::Doc doc = UI::FindDoc(world, ViewName(Screen::Settings));
+	if (!doc.Valid())
 		return;
 
 	const UserSettings& settings = GetUserSettings();
-	option.Get("FpsCombo").SetValue(static_cast<float>(settings.TargetFps()));
-	option.Get("MasterVolume").SetValue(static_cast<float>(settings.MasterVolume()));
-	option.Get("MusicVolume").SetValue(static_cast<float>(settings.MusicVolume()));
-	option.Get("SoundVolume").SetValue(static_cast<float>(settings.SfxVolume()));
+	doc.Get("FpsCombo").SetValue(static_cast<float>(settings.TargetFps()));
+	doc.Get("MasterVolume").SetValue(static_cast<float>(settings.MasterVolume()));
+	doc.Get("MusicVolume").SetValue(static_cast<float>(settings.MusicVolume()));
+	doc.Get("SoundVolume").SetValue(static_cast<float>(settings.SfxVolume()));
+	doc.Get("MouseSensitivity").SetValue(settings.MouseSensitivity());
+	doc.Get("CameraFov").SetValue(static_cast<float>(settings.CameraFov()));
 }
 
-bool UiRouter::ApplyAndSaveSettings()
+void UiRouter::ApplyGameplaySettings(World& world) const
+{
+	const UserSettings& settings = GetUserSettings();
+
+	for (Entity entity : world.getEntitiesWith<Controller>())
+	{
+		if (Controller* controller = world.tryGetComponent<Controller>(entity))
+			controller->mouseSensitivity = settings.MouseSensitivity();
+	}
+
+	const Entity camera = world.GetMainCameraEntity();
+	if (camera)
+	{
+		if (CameraComponent* cameraComponent = world.tryGetComponent<CameraComponent>(camera))
+			cameraComponent->fov = static_cast<float>(settings.CameraFov());
+	}
+}
+
+bool UiRouter::ApplyAndSaveSettings() const
 {
 	UserSettings& settings = GetUserSettings();
 	if (m_services)
@@ -170,164 +198,224 @@ bool UiRouter::ApplyAndSaveSettings()
 	return settings.Save();
 }
 
-void UiRouter::RequestQuit()
+void UiRouter::Pause(World& world)
 {
-	if (!m_services || !m_services->requestQuit)
-		return;
-	m_services->requestQuit(m_services->serviceOwner);
+	m_paused = true;
+	ApplyVisibility(world);
+	SetCursorCaptured(false);
+	SetTimeScale(0.0f);
 }
 
-void UiRouter::RequestChangeScene(const char* sceneAsset)
+void UiRouter::Resume(World& world)
 {
-	if (!m_services || !m_services->requestSceneChange)
-		return;
-	if (sceneAsset)
-		m_services->requestSceneChange(m_services->serviceOwner, sceneAsset);
+	m_paused = false;
+	m_settingsOpen = false;
+	ApplyVisibility(world);
+	SetCursorCaptured(true);
+	SetTimeScale(1.0f);
 }
 
-void UiRouter::EnterHall(World& world)
+void UiRouter::OpenSettings(World& world)
 {
-	Show(world, Screen::Hall);
-
-	UI::Doc hall = FindScreen(world, Screen::Hall);
-	if (!hall.Valid())
+	if (!HasView(world, Screen::Settings))
 		return;
 
-	FillRooms(hall);
-	FillUsers(hall, "UserList");
-	hall.Get("ChatHistory").ClearLines();
-	AppendChat(hall, "系统：欢迎来到大厅");
+	m_settingsOpen = true;
+	m_activeTab = 0;
+	ApplyVisibility(world);
+	SyncSettingsValues(world);
+	ApplySettingsTab(world);
 }
 
-void UiRouter::EnterRoom(World& world)
+void UiRouter::CloseSettings(World& world)
 {
-	if (m_selectedRoom < 0)
+	m_settingsOpen = false;
+	ApplyVisibility(world);
+}
+
+void UiRouter::SelectSettingsTab(World& world, int tab)
+{
+	m_activeTab = tab;
+	ApplySettingsTab(world);
+}
+
+void UiRouter::OnEscape(World& world)
+{
+	if (m_inMenu)
 	{
-		// 没选房间就进来了：给个提示，留在原界面。
-		UI::Doc hall = FindScreen(world, Screen::Hall);
-		if (hall.Valid())
-			AppendChat(hall, "系统：先选一个房间再进");
+		if (m_settingsOpen)
+			CloseSettings(world);
 		return;
 	}
 
-	Show(world, Screen::Room);
-
-	UI::Doc room = FindScreen(world, Screen::Room);
-	if (!room.Valid())
+	if (m_settingsOpen)
+	{
+		// 暂停中打开的设置：ESC 先回暂停菜单（保持暂停）
+		CloseSettings(world);
 		return;
+	}
 
-	room.Get("RoomTitle").SetText("房间 " + Pad2(m_selectedRoom + 1));
-	FillUsers(room, "PlayerList");
-	room.Get("ChatHistory").ClearLines();
-	AppendChat(room, "系统：你已进入房间 " + Pad2(m_selectedRoom + 1));
+	if (m_paused)
+		Resume(world);
+	else
+		Pause(world);
 }
 
 void UiRouter::Handle(const UI::UiEvent& event, World& world)
 {
 	const std::string& command = event.command;
 
-	if (command == "scene.hall") { EnterHall(world); return; }
-	if (command == "scene.exit_room") { EnterHall(world); return; }
-	if (command == "scene.exit_hall") { Show(world, Screen::Main); return; }
-	if (command == "scene.option") { Show(world, Screen::Option); return; }
-	if (command == "scene.exit_option") { Show(world, m_previous == Screen::Option ? Screen::Main : m_previous); return; }
-
-	if (command == "scene.local_game")
+	if (command == "ui.escape")
 	{
-		RequestChangeScene("Untitled222.scene");
+		OnEscape(world);
 		return;
 	}
 
-	if (command == "scene.map_edit")
+	// ---- 主菜单 ----
+	if (command == "menu.start_game")
+	{
+		if (m_inMenu && !m_sceneChangePending)
+		{
+			m_sceneChangePending = true;
+			RequestSceneChange(kGameScene);
+		}
 		return;
-
-	if (command == "scene.quit")
+	}
+	if (command == "menu.open_settings")
+	{
+		if (m_inMenu)
+			OpenSettings(world);
+		return;
+	}
+	if (command == "menu.quit")
 	{
 		RequestQuit();
 		return;
 	}
 
-	if (command == "hall.refresh" || command == "hall.join_room" || command == "hall.create_room")
+	// ---- 暂停菜单 ----
+	if (command == "pause.resume")
 	{
-		UI::Doc hall = FindScreen(world, Screen::Hall);
-		if (hall.Valid())
-			FillRooms(hall);   // 还没有服务端，刷新/加入/创建都只是重填一遍
+		if (!m_inMenu && m_paused)
+			Resume(world);
 		return;
 	}
-
-	if (command == "hall.select_room")
+	if (command == "pause.open_settings")
 	{
-		UI::Doc hall = FindScreen(world, Screen::Hall);
-		if (!hall.Valid())
+		if (!m_inMenu && m_paused)
+			OpenSettings(world);
+		return;
+	}
+	if (command == "pause.back_to_menu")
+	{
+		if (m_inMenu || m_sceneChangePending)
 			return;
 
-		m_selectedRoom = static_cast<int>(event.value);   // 行事件把行下标放在 value
-		hall.Get("RoomList").SetValue(event.value);       // 高亮读的就是 value
+		// 先恢复时间缩放/光标再切场景：新世界会继承宿主记录的时间缩放，
+		// 若带着 0 切过去，主菜单场景的逻辑循环也会被冻住。
+		m_sceneChangePending = true;
+		m_paused = false;
+		m_settingsOpen = false;
+		ApplyVisibility(world);
+		SetCursorCaptured(false);
+		SetTimeScale(1.0f);
+		RequestSceneChange(kMenuScene);
+		return;
+	}
+	if (command == "pause.quit")
+	{
+		RequestQuit();
 		return;
 	}
 
-	if (command == "hall.enter_room")
+	// ---- 设置 ----
+	if (command == "settings.tab_video")
 	{
-		if (event.value >= 0.0f)
-			m_selectedRoom = static_cast<int>(event.value);
-		EnterRoom(world);
+		if (m_settingsOpen)
+			SelectSettingsTab(world, 0);
+		return;
+	}
+	if (command == "settings.tab_audio")
+	{
+		if (m_settingsOpen)
+			SelectSettingsTab(world, 1);
+		return;
+	}
+	if (command == "settings.tab_game")
+	{
+		if (m_settingsOpen)
+			SelectSettingsTab(world, 2);
+		return;
+	}
+	if (command == "settings.back")
+	{
+		if (m_settingsOpen)
+			CloseSettings(world);
 		return;
 	}
 
-	if (command == "hall.send_chat")
-	{
-		UI::Doc hall = FindScreen(world, Screen::Hall);
-		if (hall.Valid())
-			SendChat(hall, "我");
-		return;
-	}
+	UserSettings& settings = GetUserSettings();
 
-	// ---- 房间 ----
-	if (command == "room.send_chat")
+	if (command == "settings.fps")
 	{
-		UI::Doc room = FindScreen(world, Screen::Room);
-		if (room.Valid())
-			SendChat(room, "我");
-		return;
-	}
-
-	if (command == "room.start_game")
-	{
-		// 进游戏世界是下一步：GameLocal 屏和世界加载都还没接。
-		UI::Doc room = FindScreen(world, Screen::Room);
-		if (room.Valid())
-			AppendChat(room, "系统：开局功能还没接");
-		return;
-	}
-
-	if (command == "option.fps")
-	{
-		GetUserSettings().SetTargetFps(static_cast<int>(event.value));
+		settings.SetTargetFps(static_cast<int>(std::lround(event.value)));
 		ApplyAndSaveSettings();
 		return;
 	}
-	if (command == "option.master_volume")
+	if (command == "settings.master_volume")
 	{
-		GetUserSettings().SetMasterVolume(static_cast<int>(event.value));
+		settings.SetMasterVolume(static_cast<int>(std::lround(event.value)));
 		ApplyAndSaveSettings();
 		return;
 	}
-	if (command == "option.music_volume")
+	if (command == "settings.music_volume")
 	{
-		GetUserSettings().SetMusicVolume(static_cast<int>(event.value));
+		settings.SetMusicVolume(static_cast<int>(std::lround(event.value)));
 		ApplyAndSaveSettings();
 		return;
 	}
-	if (command == "option.sound_volume")
+	if (command == "settings.sound_volume")
 	{
-		GetUserSettings().SetSfxVolume(static_cast<int>(event.value));
+		settings.SetSfxVolume(static_cast<int>(std::lround(event.value)));
 		ApplyAndSaveSettings();
 		return;
 	}
+	if (command == "settings.mouse_sensitivity")
+	{
+		settings.SetMouseSensitivity(event.value);
+		ApplyGameplaySettings(world);
+		ApplyAndSaveSettings();
+		return;
+	}
+	if (command == "settings.fov")
+	{
+		settings.SetCameraFov(static_cast<int>(std::lround(event.value)));
+		ApplyGameplaySettings(world);
+		ApplyAndSaveSettings();
+		return;
+	}
+}
 
-	if (command == "gaming.local_return")
-	{
-		RequestChangeScene("testui.scene");
-		return;
-	}
+void UiRouter::SetTimeScale(float scale) const
+{
+	if (m_services && m_services->setWorldTimeScale)
+		m_services->setWorldTimeScale(m_services->serviceOwner, scale);
+}
+
+void UiRouter::SetCursorCaptured(bool captured) const
+{
+	if (m_services && m_services->setCursorCaptured)
+		m_services->setCursorCaptured(m_services->serviceOwner, captured);
+}
+
+void UiRouter::RequestSceneChange(const char* sceneAsset) const
+{
+	if (m_services && m_services->requestSceneChange && sceneAsset)
+		m_services->requestSceneChange(m_services->serviceOwner, sceneAsset);
+}
+
+void UiRouter::RequestQuit() const
+{
+	if (m_services && m_services->requestQuit)
+		m_services->requestQuit(m_services->serviceOwner);
 }

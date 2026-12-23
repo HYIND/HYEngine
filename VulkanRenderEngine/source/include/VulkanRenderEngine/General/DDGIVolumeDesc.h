@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
@@ -10,7 +11,7 @@
 
 // 单个探针的手动修改，按「世界格子坐标」索引：体积整格移动、改尺寸时修改跟着世界位置走，
 // 只有改 spacing 时才对不上。
-struct DDGIProbeEdit
+struct HY_ENGINE_API DDGIProbeEdit
 {
 	glm::vec3 offset = glm::vec3(0.0f);	// 相对格子中心的偏移（米），渲染时钳到 ±0.45 spacing
 	bool disabled = false;				// 禁用：不更新、不参与采样
@@ -37,7 +38,7 @@ inline glm::ivec3 DDGIUnpackCell(int64_t key)
 	return glm::ivec3(field(key >> 42), field(key >> 21), field(key));
 }
 
-struct DDGIVolumeDesc
+struct HY_ENGINE_API DDGIVolumeDesc
 {
 	uint32_t id = 0;						// 稳定 ID（实体 ID），用于跨帧对应历史数据
 	glm::vec3 center = glm::vec3(0.0f);

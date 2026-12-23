@@ -1,11 +1,12 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanInstance.h"
 
 namespace VKCore
 {
 
-	class VulkanSurface
+	class HY_ENGINE_API VulkanSurface
 	{
 	public:
 		VulkanSurface() = default;

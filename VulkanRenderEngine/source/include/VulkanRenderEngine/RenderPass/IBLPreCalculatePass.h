@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 #include <memory>
 
@@ -21,7 +22,7 @@
 //
 // 必须放在 Execute 里做：源 cube 由 FrameBegin 的生产 Pass 写入 state，
 // RenderGraph 依赖保证本 Pass 在生产 Pass 之后、消费者之前执行。
-class IBLPreCalculatePass : public RenderPassBase
+class HY_ENGINE_API IBLPreCalculatePass : public RenderPassBase
 {
 public:
 	IBLPreCalculatePass(const std::string& compositeShaderPath);

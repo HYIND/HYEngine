@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ComponentCodec.h"
 #include "Script/ScriptSourceData.h"
 
@@ -10,7 +11,7 @@ class Material;
 struct Skeleton;
 class AnimationClip;
 
-class SceneCodec
+class HY_ENGINE_API SceneCodec
 {
 	using Json = nlohmann::json;
 

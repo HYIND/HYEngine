@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -41,7 +42,7 @@ struct AssetMeta
 	AssetType type;
 };
 
-class IMetadataProvider {
+class HY_ENGINE_API IMetadataProvider {
 public:
 	virtual ~IMetadataProvider() = default;
 	virtual std::shared_ptr<AssetMeta> GetAssetMetaByGuid(const AssetGUID& guid) = 0;

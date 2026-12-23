@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/IComponent.h"
 #include "VulkanRenderEngine/Base/TextureCube.h"
 
-struct SkyBox :public Renderable
+struct HY_ENGINE_API SkyBox :public Renderable
 {
 	std::shared_ptr<TextureCube> cube;
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -42,7 +43,7 @@ static_assert(sizeof(CloudCubeShaderParams) == 96, "CloudParams 布局要和 sha
 // 体积云预计算 Pass：产出独立的云 cube（RGB=S，A=T），不读大气 / 天空盒背景，并上报 revision。
 // 放在 Execute 里执行，IBLPreCalculatePass 依赖本节点，把云 cube 与当前背景 cube 合成最终天空后再生成 IBL。
 // 这样云参数变化只重算云 cube，背景切换只重合成，不需要重跑云步进。
-class CloudPreCalculatePass : public RenderPassBase
+class HY_ENGINE_API CloudPreCalculatePass : public RenderPassBase
 {
 public:
 	CloudPreCalculatePass(const std::string& cubeShaderPath);

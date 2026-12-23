@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 
 #include "VulkanRenderEngine\VKCore\CoreGeneral.h"
@@ -19,7 +20,7 @@ class VKWrapper::VKFence;
 // 每个线程一份（thread_local），持有这个线程的命令池。
 // 线程结束时析构；主线程的要等 main 返回后、CRT 退出阶段才析构。所以命令池登记在 VKContext 里，
 // VKContext::Shutdown 销毁设备前会统一释放，之后线程再析构就什么都不用做
-class VKThreadContext
+class HY_ENGINE_API VKThreadContext
 {
 public:
 	VKThreadContext() = default;
@@ -41,7 +42,7 @@ private:
 	std::shared_ptr<VKWrapper::VKCommandPool> _commandPool;
 };
 
-class VKContext
+class HY_ENGINE_API VKContext
 {
 
 public:

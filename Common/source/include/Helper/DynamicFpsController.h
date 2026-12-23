@@ -1,8 +1,9 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <chrono>
 
-class DynamicFpsController
+class HY_ENGINE_API DynamicFpsController
 {
 	using TimePoint = std::chrono::high_resolution_clock::time_point;
 	using Duration = std::chrono::duration<float, std::milli>;
@@ -38,7 +39,7 @@ private:
 	uint32_t maxSleepAdjustTime = 160u;
 };
 
-class DynamicFpsEstimate
+class HY_ENGINE_API DynamicFpsEstimate
 {
 	using TimePoint = std::chrono::high_resolution_clock::time_point;
 	using Duration = std::chrono::duration<float, std::milli>;

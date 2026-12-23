@@ -1,12 +1,13 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/General/DDGIDef.h"
 
 // DDGI 全屏采样：输出已乘 albedo 的漫反射间接光，格式同 rayTraceGI_Output / ssgi_Output。
 // 多体积按优先级混合。漏光调试打开时，记录调试像素用到的探针与权重，同步读回后交给编辑器。
-class DDGIApplyPass :public RenderPassBase
+class HY_ENGINE_API DDGIApplyPass :public RenderPassBase
 {
 public:
 	DDGIApplyPass(const std::string& computePath);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "TextureGeneralDef.h"
 #include "VulkanRenderEngine/SharedTexture.h"
 #include "CriticalSectionLock.h"
@@ -12,7 +13,7 @@ struct SharedTexture;
 class BindlessTextureManager;
 class AreaLightTextureManager;
 
-class Texture2D
+class HY_ENGINE_API Texture2D
 {
 
 public:
@@ -152,7 +153,7 @@ inline uint64_t NextTextureArraySnapshotVersion()
 	return s_version.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
-class ITextureArrayProvider
+class HY_ENGINE_API ITextureArrayProvider
 {
 public:
 	virtual ~ITextureArrayProvider() = default;
@@ -169,7 +170,7 @@ protected:
 	vk::ImageAspectFlags _aspect;
 };
 
-class BaseTextureArrayProvider :public ITextureArrayProvider
+class HY_ENGINE_API BaseTextureArrayProvider :public ITextureArrayProvider
 {
 public:
 	BaseTextureArrayProvider(const std::vector<std::shared_ptr<Texture2D>>& texs, vk::ImageAspectFlags aspect = vk::ImageAspectFlagBits::eColor)

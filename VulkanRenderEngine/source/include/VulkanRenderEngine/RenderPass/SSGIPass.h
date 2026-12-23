@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/General/AtrousBilateralFilter.h"
@@ -7,7 +8,7 @@
 #include "VulkanRenderEngine/General/IndirectSignalDenoiser.h"
 #include "VulkanRenderEngine/General/IndirectUpsample.h"
 
-class SSGIPass :public RenderPassBase
+class HY_ENGINE_API SSGIPass :public RenderPassBase
 {
 public:
 	SSGIPass(const std::string& computerShaderPath);

@@ -1,11 +1,12 @@
 
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/IComponent.h"
 #include "VulkanRenderEngine/Base/LaserBeam.h"
 #include "CommonComponent.h"
 
-struct LaserBeamEmitter :public Renderable
+struct HY_ENGINE_API LaserBeamEmitter :public Renderable
 {
 	std::shared_ptr<LaserBeamProperties> properties;
 

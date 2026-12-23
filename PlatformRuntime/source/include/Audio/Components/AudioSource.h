@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/IComponent.h"
 #include "Helper/AudioTool.h"
 #include <atomic>
@@ -25,7 +26,7 @@ struct AudioStatusProxy {
 	bool autoplayDone = false;
 };
 
-struct AudioSource : public IComponent
+struct HY_ENGINE_API AudioSource : public IComponent
 {
 	// ========== 音频属性 ==========
 	std::string audioGuid;	// 音频资产引用：资产路径或 GUID 均可（AudioSystem 的 resolver 双解析）

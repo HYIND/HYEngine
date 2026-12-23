@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/AtlasMap.h"
 #include "VulkanRenderEngine/Base/Pipeline.h"
 #include "VulkanRenderEngine/General/VKRenderContext.h"
@@ -10,7 +11,7 @@
 
 struct BaseParticleProperties;
 
-class RenderHelper
+class HY_ENGINE_API RenderHelper
 {
 public:
 	static std::shared_ptr<StaticModel> GetFloorModel(const glm::vec2& scale = glm::vec2(1.0f), float textureScale = 1.0f, const AssetGUID& guid = "");

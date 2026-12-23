@@ -1,11 +1,12 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 
 namespace VKWrapper
 {
 
-	class VKFence
+	class HY_ENGINE_API VKFence
 	{
 	public:
 		// 默认创建未置位的栅栏

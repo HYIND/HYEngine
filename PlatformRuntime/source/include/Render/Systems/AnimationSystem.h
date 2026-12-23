@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 #include "PlatformRuntimeComponents.h"
 
@@ -9,7 +10,7 @@
 struct SkeletonAnimatorGroup;
 struct SkeletonPose;
 
-class AnimationSystem :public System
+class HY_ENGINE_API AnimationSystem :public System
 {
 public:
 	virtual void onAttach(World& world);

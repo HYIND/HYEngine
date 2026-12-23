@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanInstance.h"
 #include "SpinLock.h"
@@ -6,7 +7,7 @@
 namespace VKCore
 {
 
-	class VulkanDevice
+	class HY_ENGINE_API VulkanDevice
 	{
 	public:
 		VulkanDevice() = default;

@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 #include "VKCommandPool.h"
@@ -33,7 +34,7 @@ struct DynamicViewport
 	{}
 };
 
-struct DynamicRenderInfo
+struct HY_ENGINE_API DynamicRenderInfo
 {
 
 	std::vector<vk::RenderingAttachmentInfo> colorAttachments;
@@ -63,7 +64,7 @@ struct DynamicRenderInfo
 namespace VKWrapper
 {
 
-	class VKCommandBuffer :public std::enable_shared_from_this<VKCommandBuffer>
+	class HY_ENGINE_API VKCommandBuffer :public std::enable_shared_from_this<VKCommandBuffer>
 	{
 	public:
 		VKCommandBuffer() = default;

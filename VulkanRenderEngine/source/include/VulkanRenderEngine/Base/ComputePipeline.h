@@ -1,7 +1,8 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "Pipeline.h"
 
-struct ComputePipelineConfig :public PipelineConfig
+struct HY_ENGINE_API ComputePipelineConfig :public PipelineConfig
 {
 	std::string computePath;
 	vk::PipelineCreateFlags flags = {};
@@ -36,7 +37,7 @@ struct ComputePipelineConfig :public PipelineConfig
 	ComputePipelineConfig& AddAnimationDataBinding() { PipelineConfig::AddAnimationDataBinding(); return *this; }
 };
 
-class ComputePipeline : public Pipeline {
+class HY_ENGINE_API ComputePipeline : public Pipeline {
 public:
 	ComputePipeline();
 	~ComputePipeline() override;
@@ -56,7 +57,7 @@ private:
 	vk::ShaderModule m_computeModule = VK_NULL_HANDLE;
 };
 
-class ComputeBindingRecord :public BindingRecord
+class HY_ENGINE_API ComputeBindingRecord :public BindingRecord
 {
 public:
 	ComputeBindingRecord() = default;

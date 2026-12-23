@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
@@ -77,7 +77,7 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;NOMINMAX;_SCL_SECURE_NO_WARNINGS;_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;NOMINMAX;_SCL_SECURE_NO_WARNINGS;_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;WIN32_LEAN_AND_MEAN;LUA_BUILD_AS_DLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
@@ -103,7 +103,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;NOMINMAX;_SCL_SECURE_NO_WARNINGS;_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;NOMINMAX;_SCL_SECURE_NO_WARNINGS;_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;WIN32_LEAN_AND_MEAN;LUA_BUILD_AS_DLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
@@ -131,7 +131,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;NOMINMAX;_SCL_SECURE_NO_WARNINGS;_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;NOMINMAX;_SCL_SECURE_NO_WARNINGS;_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;WIN32_LEAN_AND_MEAN;LUA_BUILD_AS_DLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
@@ -167,7 +167,9 @@
     <ClInclude Include="source\include\Components\WeaponOwner.h" />
     <ClInclude Include="source\include\Components\WeaponState.h" />
     <ClInclude Include="source\include\Factory\CharacterFactory.h" />
+    <ClInclude Include="source\include\Factory\EnemyFactory.h" />
     <ClInclude Include="source\include\Factory\ParticleEmitterFactory.h" />
+    <ClInclude Include="source\include\Factory\PlayerFactory.h" />
     <ClInclude Include="source\include\stdafx.h" />
     <ClInclude Include="source\include\GamePlayModule.h" />
     <ClInclude Include="source\include\GamePlayComponents.h" />
@@ -183,6 +185,10 @@
     <ClInclude Include="source\include\Manager\RequestManager.h" />
     <ClInclude Include="source\include\Manager\UserInfoManager.h" />
     <ClInclude Include="source\include\Systems\HealthSystem.h" />
+    <ClInclude Include="source\include\Systems\EnemySystem.h" />
+    <ClInclude Include="source\include\Systems\DemoBootstrapSystem.h" />
+    <ClInclude Include="source\include\Systems\FeedbackSystem.h" />
+    <ClInclude Include="source\include\Systems\HudSystem.h" />
     <ClInclude Include="source\include\Systems\LightFollowSystem.h" />
     <ClInclude Include="source\include\Systems\LightShowSystem.h" />
     <ClInclude Include="source\include\Systems\MapBoundarySystem.h" />
@@ -197,7 +203,9 @@
     <ClCompile Include="public\src\ServiceDiscoveryClient.cpp" />
     <ClCompile Include="public\src\ServiceRegistryData.cpp" />
     <ClCompile Include="source\src\Factory\CharacterFactory.cpp" />
+    <ClCompile Include="source\src\Factory\EnemyFactory.cpp" />
     <ClCompile Include="source\src\Factory\ParticleEmitterFactory.cpp" />
+    <ClCompile Include="source\src\Factory\PlayerFactory.cpp" />
     <ClCompile Include="source\src\GamePlayModule.cpp" />
     <ClCompile Include="source\src\GeneralManager\KeyMapManaer.cpp" />
     <ClCompile Include="source\src\Helper\AnimatorEventHelper.cpp" />
@@ -207,6 +215,10 @@
     <ClCompile Include="source\src\Manager\RequestManager.cpp" />
     <ClCompile Include="source\src\Manager\UserInfoManager.cpp" />
     <ClCompile Include="source\src\Systems\HealthSystem.cpp" />
+    <ClCompile Include="source\src\Systems\EnemySystem.cpp" />
+    <ClCompile Include="source\src\Systems\DemoBootstrapSystem.cpp" />
+    <ClCompile Include="source\src\Systems\FeedbackSystem.cpp" />
+    <ClCompile Include="source\src\Systems\HudSystem.cpp" />
     <ClCompile Include="source\src\Systems\LightFollowSystem.cpp" />
     <ClCompile Include="source\src\Systems\LightShowSystem.cpp" />
     <ClCompile Include="source\src\Systems\MapBoundarySystem.cpp" />
@@ -217,14 +229,8 @@
     <ClCompile Include="source\src\UserSettings.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Common\Common.vcxproj">
-      <Project>{87189D68-2D62-486C-B62D-C26D2C4A7FC3}</Project>
-    </ProjectReference>
-    <ProjectReference Include="..\VulkanRenderEngine\VulkanRenderEngine.vcxproj">
-      <Project>{2A17D1D6-E861-4725-BDBA-A44D50C452C9}</Project>
-    </ProjectReference>
-    <ProjectReference Include="..\AssestRuntime\AssestRuntime.vcxproj">
-      <Project>{5E9BFE5E-FAEC-4076-82D5-925C253FDCC1}</Project>
+    <ProjectReference Include="..\HYEngineCore\HYEngineCore.vcxproj">
+      <Project>{1bf167fb-2c3b-40af-bd97-d04fbdd1193b}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

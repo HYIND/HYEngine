@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 #include "ECSCore/IComponent.h"
 #include "Render/Image2DSource.h"
@@ -29,7 +30,7 @@ HY_DECLARE_ECS_TYPE(UIViewImageTable, "hy.engine.component.UIViewImageTable");
 //   update     ：只在 World 运行时调用，按游戏时间推进 AnimatedImagePlayer
 //   postUpdate ：解析 Sprite / AnimatedImagePlayer / UI 图像引用；编辑态（World 不运行）也由 EngineRuntime 调用，
 //                所以编辑器里拖进来的精灵马上能看到
-class Render2DResourceSystem : public System
+class HY_ENGINE_API Render2DResourceSystem : public System
 {
 public:
 	Render2DResourceSystem();

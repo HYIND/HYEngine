@@ -17,9 +17,9 @@ struct WeaponOwner : public IComponent {
 
 	WeaponOwner(){}
 
-	Entity getCurrentWeapon()
+	Entity getCurrentWeapon() const
 	{
-		if (weapons.empty() || currentIndex >= weapons.size())
+		if (weapons.empty() || currentIndex < 0 || currentIndex >= static_cast<int>(weapons.size()))
 			return Entity();
 		return weapons[currentIndex];
 	}
@@ -33,10 +33,13 @@ struct WeaponOwner : public IComponent {
 
 			currentIndex = index;
 
-			// 重置武器状态（换弹中断、准星恢复等）
+			// 重置武器状态（换弹中断、冷却清零等）
 			if (auto* state = getCurrentWeapon().tryGetComponent<WeaponState>()) {
 				state->isReloading = false;
-				state->reloadTimer = 0.0f;
+				state->reloadRemaining = 0.0f;
+				state->fireCooldown = 0.0f;
+				state->fireHeldLastFrame = false;
+				state->reloadHeldLastFrame = false;
 			}
 			curSwitchCoolDown = switchCoolDown;
 		}

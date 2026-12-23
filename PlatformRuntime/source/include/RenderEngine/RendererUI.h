@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 
 #include <chrono>
@@ -21,7 +22,7 @@ class ImGuiTextureCache;
 
 namespace Render
 {
-	class RendererUI
+	class HY_ENGINE_API RendererUI
 	{
 	public:
 		RendererUI();

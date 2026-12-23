@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
 #include "VulkanRenderEngine/Base/DynamicBlock.h"
@@ -13,7 +14,7 @@
 // 选中集合取 RenderState::editorSelection（帧派发时的快照）；没选中的网格时不执行，快照的 maskDrawn 保持 false，描边也跳过。
 // 只在 GlobalConfig::EditorViewportFeatures 打开时创建（见 VKRenderer3D::InitSceneRenderGraph）。
 //   Input 0：实体 ID 缓冲（GeometryPass 的编辑器附件）；External 0：选中遮罩（每个在途帧一张，VKRenderer3D 持有）
-class EditorSelectionMaskPass :public RenderPassBase
+class HY_ENGINE_API EditorSelectionMaskPass :public RenderPassBase
 {
 public:
 	EditorSelectionMaskPass(

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "rectpack2D/rect_structs.h"
 #include "rectpack2D/best_bin_finder.h"
 #include "rectpack2D/finders_interface.h"
@@ -11,7 +12,7 @@ using namespace rectpack2D;
 using InsertID = uint32_t;
 
 
-class DynamicPacker
+class HY_ENGINE_API DynamicPacker
 {
 public:
 	using spaces_type = empty_spaces<false, default_empty_spaces>;

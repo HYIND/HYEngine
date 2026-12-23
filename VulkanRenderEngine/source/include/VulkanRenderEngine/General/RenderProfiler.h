@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 // 渲染性能统计：编辑器「调试 → 渲染性能」窗口的数据来源。
 //
 // 两种时间：
@@ -129,7 +130,7 @@ struct RenderPassProfile
 	int64_t SelfUs() const { return executeUs > executeWaitUs ? executeUs - executeWaitUs : 0; }
 };
 
-struct RenderFrameProfile
+struct HY_ENGINE_API RenderFrameProfile
 {
 	uint32_t frameIndex = 0;
 	int64_t pushTimeUs = 0;				// 进入候选队列（VKFramePipeline::PushFrame）的时刻

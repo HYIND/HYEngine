@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "Helper/DynamicPacker.h"
 #include "glm/glm.hpp"
 
-class AtlasMap
+class HY_ENGINE_API AtlasMap
 {
 public:
 	struct AtlasRect

@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include <array>
 #include <unordered_map>
 #include <vector>
@@ -9,7 +10,7 @@
 #include <stdexcept>
 #include "Entity.h"
 
-class EntityManager {
+class HY_ENGINE_API EntityManager {
 
 public:
 	EntityManager();

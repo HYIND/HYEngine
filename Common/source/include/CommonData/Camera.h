@@ -1,8 +1,9 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <glm/glm.hpp>
 
-struct CameraFrontData {
+struct HY_ENGINE_API CameraFrontData {
 	glm::vec3 cameraFront;
 	glm::vec3 cameraRight;
 	glm::vec3 cameraUp;
@@ -14,7 +15,7 @@ private:
 	void updateCameraVectors(float yaw, float pitch, const glm::vec3 worldUp);
 };
 
-class CameraHelper
+class HY_ENGINE_API CameraHelper
 {
 
 public:

@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 #include "ECSCore/Entity.h"
 #include "ECSCore/World.h"
@@ -16,8 +17,12 @@
 
 using EventTypeID = EcsTypeKey;
 
-class EventSystem
+class HY_ENGINE_API EventSystem
 {
+public:
+	EventSystem() = default;
+	EventSystem(const EventSystem&) = delete;
+	EventSystem& operator=(const EventSystem&) = delete;
 
 private:
 	template<typename T>

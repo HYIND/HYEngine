@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <vector>
 #include <memory>
 #include <unordered_map>
@@ -23,7 +24,7 @@ class IndexBufferBlock;
 
 // 预览专用的最小摄像机输入：等价于 RenderStateBuilder::SetCamera 的那几项，但预览窗口不需要整个 RenderState。
 // 由调用方（编辑器）按简单的 orbit 摄像机算好这些向量/矩阵传进来。
-struct ParticlePreviewCamera
+struct HY_ENGINE_API ParticlePreviewCamera
 {
 	glm::mat4 projection = glm::mat4(1.0f);
 	glm::mat4 view = glm::mat4(1.0f);
@@ -55,7 +56,7 @@ struct ParticlePreviewPostProcess
 	float exposure = 1.0f;
 };
 
-class EffectPass : public RenderPassBase
+class HY_ENGINE_API EffectPass : public RenderPassBase
 {
 public:
 	EffectPass(

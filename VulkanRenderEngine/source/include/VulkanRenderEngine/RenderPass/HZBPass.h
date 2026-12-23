@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
@@ -8,7 +9,7 @@
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
 #include "RenderPassBase.h"
 
-class HZBPass :public RenderPassBase
+class HY_ENGINE_API HZBPass :public RenderPassBase
 {
 public:
 	HZBPass(

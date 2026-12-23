@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include <span>
 
@@ -23,7 +24,7 @@ namespace VKCore
 		VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME
 	};
 
-	struct VulkanInstanceConfig
+	struct HY_ENGINE_API VulkanInstanceConfig
 	{
 		uint32_t apiVersion = VK_API_VERSION_1_0;
 		std::vector<std::string> instanceLayers;
@@ -47,7 +48,7 @@ namespace VKCore
 		uint32_t computeQueueFamily = VK_QUEUE_FAMILY_IGNORED;
 	};
 
-	class VulkanInstance
+	class HY_ENGINE_API VulkanInstance
 	{
 	public:
 		VulkanInstance() = default;

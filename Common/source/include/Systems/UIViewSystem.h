@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 
 #include <functional>
@@ -9,7 +10,7 @@
 namespace UI { struct ParseResult; }
 
 // UIView（场景里声明的 UI）和 UIViewRuntime（加载好的文档）之间的桥。
-class UIViewSystem : public System
+class HY_ENGINE_API UIViewSystem : public System
 {
 public:
 	using DocumentLoader = std::function<std::shared_ptr<UI::ParseResult>(const std::string& guid)>;

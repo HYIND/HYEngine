@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderEngine/RenderFrameData.h"
 
 #include <memory>
@@ -12,7 +13,7 @@ namespace Render
 	// 2D 是帧流水线（VKFramePipeline）里接在 3D 后面的一个阶段：场景线程由 RenderSystem 把精灵 / 调试线 / 相机
 	// 和 3D 一起写进同一份帧数据（RenderSceneFrameData），Render::Renderer 取帧时把 2D 那份带给这个阶段，
 	// 所以 2D 和 3D 画的是同一个逻辑帧。编辑器和游戏走同一条路径，宿主不需要为 2D 做任何事。
-	class Renderer2D
+	class HY_ENGINE_API Renderer2D
 	{
 	public:
 		Renderer2D();

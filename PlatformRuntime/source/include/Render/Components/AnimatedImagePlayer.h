@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderBase.h"
 #include "ECSCore/IComponent.h"
 #include "CommonData/AssetGUIDDef.h"
@@ -10,7 +11,7 @@
 
 // 播放一个 AnimatedImage 资产。资产只描述"有哪些帧、每帧多长"，怎么播全由这个组件决定。
 // 时间按游戏时间推进：World 暂停 / 变速时跟着停 / 变速。
-struct AnimatedImagePlayer : public RenderBase2D
+struct HY_ENGINE_API AnimatedImagePlayer : public RenderBase2D
 {
 	AssetGUID imageGuid;
 

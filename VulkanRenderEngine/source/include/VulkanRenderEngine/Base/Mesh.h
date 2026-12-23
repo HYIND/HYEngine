@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/VKWrapper/VmaBuffer.h"
 
@@ -12,7 +13,7 @@ struct alignas(16) Vertex
 	alignas(16) glm::vec3 Bitangent;
 };
 
-class Mesh
+class HY_ENGINE_API Mesh
 {
 public:
 	Mesh(const std::vector<Vertex>& vertices, const std::vector<unsigned int>& indices);

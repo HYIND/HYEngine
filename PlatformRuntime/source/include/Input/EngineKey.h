@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -56,7 +57,7 @@ inline bool IsMouseEngineKey(EngineKey key)
 }
 
 // Win32 虚拟键码 -> EngineKey（鼠标键也走这里：VK_LBUTTON 等）
-EngineKey EngineKeyFromVirtualKey(int virtualKey);
+HY_ENGINE_API EngineKey EngineKeyFromVirtualKey(int virtualKey);
 
 // 名字 -> EngineKey，给脚本用："W"、"Space"、"MouseLeft"、"Num3"。认不出来返回 Unknown。
-EngineKey EngineKeyFromName(std::string_view name);
+HY_ENGINE_API EngineKey EngineKeyFromName(std::string_view name);

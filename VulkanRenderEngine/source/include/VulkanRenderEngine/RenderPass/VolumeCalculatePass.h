@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/General/TAAFilter.h"
@@ -13,7 +14,7 @@
 // 两者之间的散射图、透射率图、滤波后的散射图是 Lut 的 Output、Combine 的 Input。
 
 // 这一帧体积要算哪些部分（Lut 和 Combine 用同一套判断，保证两边一致）
-struct VolumePassFlags
+struct HY_ENGINE_API VolumePassFlags
 {
 	bool atmoEnable = false;
 	bool exponentialHeightFogEnable = false;
@@ -36,7 +37,7 @@ struct VolumePassShared
 };
 
 // ShouldExecute 两个 Pass 共用
-bool VolumePassShouldExecute(RenderState& state);
+HY_ENGINE_API bool VolumePassShouldExecute(RenderState& state);
 
 // ---------------------------------------------------------------------------------------------------
 // 指数高度雾参数：和 FogVolume.comp / VolumeCalculate.comp 的 FogParams 对应（std140）。
@@ -56,7 +57,7 @@ struct alignas(16) ExponentialHeightFogShaderParams
 static_assert(sizeof(ExponentialHeightFogShaderParams) == 48);
 
 // 主画面用的高度雾参数（体积雾开关的判断和 VolumeLutPass 一致：高度雾开 + 体积雾开 + 场景里有灯）
-ExponentialHeightFogShaderParams BuildExponentialHeightFogShaderParams(RenderState& state);
+HY_ENGINE_API ExponentialHeightFogShaderParams BuildExponentialHeightFogShaderParams(RenderState& state);
 
 // 反射光线上的解析高度雾（shader/Volume/ReflectionFog.comp 的 ReflectFogParams，std140）。
 //   enable：主画面的指数高度雾开着（exponentialHeightFogOn）——和主画面同一个开关
@@ -93,12 +94,12 @@ struct alignas(16) ReflectionFogShaderParams
 };
 static_assert(sizeof(ReflectionFogShaderParams) == 1088);
 
-ReflectionFogShaderParams BuildReflectionFogShaderParams(RenderState& state, Scene3DRenderOption::ReflectionFogVolumeMode volumeMode);
+HY_ENGINE_API ReflectionFogShaderParams BuildReflectionFogShaderParams(RenderState& state, Scene3DRenderOption::ReflectionFogVolumeMode volumeMode);
 
 // 反射 / GI Pass 用：建一个本帧的 ReflectFogParams UBO（写入 + 屏障都在 cmd 上）
-std::shared_ptr<UniformBlock> CreateReflectionFogUniformBlock(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state, Scene3DRenderOption::ReflectionFogVolumeMode volumeMode);
+HY_ENGINE_API std::shared_ptr<UniformBlock> CreateReflectionFogUniformBlock(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, RenderState& state, Scene3DRenderOption::ReflectionFogVolumeMode volumeMode);
 
-class VolumeLutPass :public RenderPassBase
+class HY_ENGINE_API VolumeLutPass :public RenderPassBase
 {
 public:
 	VolumeLutPass(const std::string& lutShaderPath, std::shared_ptr<VolumePassShared> shared);
@@ -156,7 +157,7 @@ private:
 	mutable bool _taaEnable;
 };
 
-class VolumeCombinePass :public RenderPassBase
+class HY_ENGINE_API VolumeCombinePass :public RenderPassBase
 {
 public:
 	VolumeCombinePass(const std::string& combinShaderPath, std::shared_ptr<VolumePassShared> shared);

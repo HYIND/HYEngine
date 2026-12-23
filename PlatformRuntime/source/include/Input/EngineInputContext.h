@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "Input/EngineKey.h"
 
 #include <bitset>
@@ -47,7 +48,7 @@ struct EngineUiInput
     float wheel = 0.0f;
 };
 
-class EngineInputContext
+class HY_ENGINE_API EngineInputContext
 {
 public:
     void SetActive(bool active);

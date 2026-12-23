@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "AssetMeta.h"
 #include "BiDirectionalMap.h"
 #include "SafeStl.h"
@@ -10,7 +11,7 @@
 #include <nlohmann/json.hpp>
 
 // ============ 资产数据库 ============
-class AssetDatabase :public IMetadataProvider
+class HY_ENGINE_API AssetDatabase :public IMetadataProvider
 {
 public:
 

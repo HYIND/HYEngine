@@ -1,8 +1,9 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 
-class TAAFilter
+class HY_ENGINE_API TAAFilter
 {
 public:
 	struct alignas(16) Params

@@ -1,11 +1,12 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "SegmentBufferBase.h"
 
 #include "Helper/Buffer.h"
 #include "VulkanRenderEngine/Base/DynamicBlock.h"
 
-class MemorySegmentBuffer :public SegmentBufferBase
+class HY_ENGINE_API MemorySegmentBuffer :public SegmentBufferBase
 {
 public:
 	MemorySegmentBuffer();;
@@ -21,7 +22,7 @@ private:
 	float expendFactor = 1.5f;		//扩容系数、1.0表示扩容时按需分配，不额外扩容
 };
 
-class VertexBufferSegmentBuffer :public SegmentBufferBase
+class HY_ENGINE_API VertexBufferSegmentBuffer :public SegmentBufferBase
 {
 public:
 	VertexBufferSegmentBuffer();
@@ -37,7 +38,7 @@ private:
 	float expendFactor = 1.5f;		//扩容系数、1.0表示扩容时按需分配，不额外扩容
 };
 
-class IndexBufferSegmentBuffer :public SegmentBufferBase
+class HY_ENGINE_API IndexBufferSegmentBuffer :public SegmentBufferBase
 {
 public:
 	IndexBufferSegmentBuffer();
@@ -53,7 +54,7 @@ private:
 	float expendFactor = 1.5f;		//扩容系数、1.0表示扩容时按需分配，不额外扩容
 };
 
-class StorageSegmentBuffer :public SegmentBufferBase
+class HY_ENGINE_API StorageSegmentBuffer :public SegmentBufferBase
 {
 public:
 	StorageSegmentBuffer();

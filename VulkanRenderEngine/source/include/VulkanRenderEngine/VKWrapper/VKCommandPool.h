@@ -1,4 +1,5 @@
 #pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 #include "SpinLock.h"
@@ -7,7 +8,7 @@ namespace VKWrapper
 {
 	class VKCommandBuffer;
 
-	class VKCommandPool :public std::enable_shared_from_this<VKCommandPool>
+	class HY_ENGINE_API VKCommandPool :public std::enable_shared_from_this<VKCommandPool>
 	{
 		class CmdResPool
 		{

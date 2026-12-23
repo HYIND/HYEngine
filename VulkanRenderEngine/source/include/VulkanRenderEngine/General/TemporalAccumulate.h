@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 
 
-class TemporalAccumulate
+class HY_ENGINE_API TemporalAccumulate
 {
 public:
 	// 信号类型（见 Temporal/TemporalAccumulate.comp）

@@ -16,6 +16,8 @@
 
 using namespace Render;
 
+std::vector<std::string> RenderableBaseModule::FieldName = { "model", "light", "sprite", "animatedimage", "laserbeam", "particle", "skybox" };
+
 RenderableBaseModule::RenderableBaseModule(World* world) :_world(world) {}
 
 void RenderableBaseModule::Register(sol::state_view lua, sol::usertype<Entity>& entityType)

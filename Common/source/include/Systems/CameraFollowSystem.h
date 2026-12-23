@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 #include "ECSCore/Entity.h"
 
-class CameraFollowSystem : public System
+class HY_ENGINE_API CameraFollowSystem : public System
 {
 public:
 	virtual void postUpdate(float deltaTime) override;

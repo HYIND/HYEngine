@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/RenderItem.h"
 #include "VulkanRenderEngine/RenderOption.h"
@@ -37,10 +38,10 @@ struct alignas(16) Frustum
 	Frustum() = default;
 	Frustum(const glm::mat4& viewProj);
 
-	bool IsAABBOnFrustum(AABB& aabb);
-	bool IsSphereOnFrustum(const glm::vec3& center, float radius);
-	bool IsPointOnFrustum(const glm::vec3& pos);
-	bool IsIntersectsFrustum(Frustum& other);
+	HY_ENGINE_API bool IsAABBOnFrustum(AABB& aabb);
+	HY_ENGINE_API bool IsSphereOnFrustum(const glm::vec3& center, float radius);
+	HY_ENGINE_API bool IsPointOnFrustum(const glm::vec3& pos);
+	HY_ENGINE_API bool IsIntersectsFrustum(Frustum& other);
 };
 
 class DirLight;
@@ -179,7 +180,7 @@ struct SkinnedVertexBufferState
 	std::shared_ptr<VertexBufferBlock> buffer;
 };
 
-struct FrameHistoryData
+struct HY_ENGINE_API FrameHistoryData
 {
 	struct SkinnedMeshRange
 	{
@@ -380,7 +381,7 @@ struct RenderState
 	Scene3DRenderOption option;
 };
 
-class RenderStateBuilder
+class HY_ENGINE_API RenderStateBuilder
 {
 public:
 	RenderStateBuilder& SetCamera(const glm::mat4& proj, const glm::mat4& view,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderBase.h"
 #include "ECSCore/IComponent.h"
 #include "CommonData/AssetGUIDDef.h"
@@ -17,7 +18,7 @@ enum class SpriteDrawMode : uint32_t
 
 // 2D 精灵。和 Transform2D 一起用：位置 / 旋转 / 缩放取 Transform2D，渲染中心再加 RenderBase2D::offset。
 // 资产引用 spriteGuid 可以是 Sprite 资产，也可以直接是 Texture 资产（整张贴图）。
-struct Sprite : public RenderBase2D
+struct HY_ENGINE_API Sprite : public RenderBase2D
 {
 	AssetGUID spriteGuid;
 	std::string region;							// Sprite 里的区域名；为空或找不到用整张图

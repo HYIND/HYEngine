@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 
 
-class AtrousBilateralFilter
+class HY_ENGINE_API AtrousBilateralFilter
 {
 public:
 	struct Params

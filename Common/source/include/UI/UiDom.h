@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstddef>
 #include <deque>
 #include <string>
@@ -36,7 +37,7 @@ namespace UI
 	class Element;
 
 	// 一个界面实例的句柄（≈ document）。
-	class Doc
+	class HY_ENGINE_API Doc
 	{
 	public:
 		Doc() = default;
@@ -70,7 +71,7 @@ namespace UI
 	};
 
 	// 一个节点的句柄（≈ Element）。所有 setter 都是"写进实例状态"，不碰资产。
-	class Element
+	class HY_ENGINE_API Element
 	{
 	public:
 		Element() = default;
@@ -116,11 +117,11 @@ namespace UI
 	};
 
 	// 按视图实例名（UIView::viewName）找界面。重名 / 找不到都返回无效 Doc 并填 error。
-	Doc FindDoc(World& world, std::string_view viewName, std::string* error = nullptr);
+	HY_ENGINE_API Doc FindDoc(World& world, std::string_view viewName, std::string* error = nullptr);
 
 	// 引用同一份文档的所有界面实例（批量操作用，不保证顺序）。
-	std::vector<Doc> FindDocsByDocument(World& world, std::string_view documentName);
+	HY_ENGINE_API std::vector<Doc> FindDocsByDocument(World& world, std::string_view documentName);
 
 	// 运行期创建一个界面实例：建实体 + 挂 UIView，下一帧 UIViewSystem 会把文档载进来。
-	Doc CreateView(World& world, const AssetGUID& documentGuid, std::string_view viewName, int layer = 0);
+	HY_ENGINE_API Doc CreateView(World& world, const AssetGUID& documentGuid, std::string_view viewName, int layer = 0);
 }

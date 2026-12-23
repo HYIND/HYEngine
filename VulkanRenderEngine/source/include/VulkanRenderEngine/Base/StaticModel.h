@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ModelBase.h"
 #include "StaticMeshLOD.h"
 #include "Material.h"
@@ -11,7 +12,7 @@ struct StaticMeshInfo
 	std::shared_ptr<Material> material;
 };
 
-class StaticModel :public ModelBase
+class HY_ENGINE_API StaticModel :public ModelBase
 {
 
 public:

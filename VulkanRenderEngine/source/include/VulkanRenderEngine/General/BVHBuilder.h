@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <glm/glm.hpp>
 #include <memory>
 
@@ -12,14 +13,14 @@ struct alignas(16) AABB
 	AABB(const AABB& other);
 	AABB(const glm::vec3& min, const glm::vec3& max);
 
-	void extend(const glm::vec3& point);
-	void extend(const AABB& other);
-	bool isValid() const;
-	bool isInside(const glm::vec3& point) const;
-	float DistancePointToAABB(const glm::vec3& point);
-	float DistancePointToAABBSqrt(const glm::vec3& point);
-	void MakeTransform(const glm::mat4& mat);
-	glm::vec3 GetCenter() const;
+	HY_ENGINE_API void extend(const glm::vec3& point);
+	HY_ENGINE_API void extend(const AABB& other);
+	HY_ENGINE_API bool isValid() const;
+	HY_ENGINE_API bool isInside(const glm::vec3& point) const;
+	HY_ENGINE_API float DistancePointToAABB(const glm::vec3& point);
+	HY_ENGINE_API float DistancePointToAABBSqrt(const glm::vec3& point);
+	HY_ENGINE_API void MakeTransform(const glm::mat4& mat);
+	HY_ENGINE_API glm::vec3 GetCenter() const;
 };
 
 struct BVHNode {
@@ -30,7 +31,7 @@ struct BVHNode {
 	int idCount = 0;
 };
 
-struct BVHData
+struct HY_ENGINE_API BVHData
 {
 	std::vector<BVHNode> nodes;
 	std::vector<int> indices;
@@ -39,7 +40,7 @@ struct BVHData
 	BVHData(BVHData& other);
 };
 
-class BVHBuilder
+class HY_ENGINE_API BVHBuilder
 {
 public:
 	static std::shared_ptr<BVHData> Build(const std::vector<AABB>& aabbs, size_t leaf_Object_Limit, size_t max_Depth);

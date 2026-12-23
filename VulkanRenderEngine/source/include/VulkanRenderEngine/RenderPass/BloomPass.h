@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 
-class BloomPass
+class HY_ENGINE_API BloomPass
 {
 public:
 	BloomPass(

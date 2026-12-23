@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/Animator.h"
 #include "VulkanRenderEngine/Base/Skeleton.h"
 #include "CommonData/AssetGUIDDef.h"
@@ -10,7 +11,7 @@
 #include <memory>
 #include <string>
 
-struct SkeletonAnimatorGroup :public IComponent
+struct HY_ENGINE_API SkeletonAnimatorGroup :public IComponent
 {
 	struct SkeletonAnimatorData
 	{

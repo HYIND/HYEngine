@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <memory>
 
 enum class EffectType { Particle = 0, LaserBeam = 1 };
-struct BaseEffectProperties
+struct HY_ENGINE_API BaseEffectProperties
 {
 	EffectType effectType;
 public:

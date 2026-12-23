@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "../Base/Texture2D.h";
 #include "../Base/Texture3D.h";
@@ -10,7 +11,7 @@ namespace RenderGraph
 
 	using TexKey = std::string;
 
-	class TexturePool
+	class HY_ENGINE_API TexturePool
 	{
 	public:
 		TexturePool();

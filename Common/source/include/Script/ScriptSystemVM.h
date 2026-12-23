@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "IScriptModule.h"
 #include "Components/Script.h"
 #include "CommonData/AssetGUIDDef.h"
@@ -10,7 +11,7 @@
 #include <string>
 #include <sol/sol.hpp>
 
-class ScriptSystemVM
+class HY_ENGINE_API ScriptSystemVM
 {
 
 public:

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 // UI 资产的纯数据定义：文档（结构）与样式（外观）两类，互不依赖渲染，也不依赖资产层。
 // 放在 Common 里是因为 UIView / UIViewRuntime 组件要用；解析器（读 JSON）在 AssestRuntime。
 
@@ -229,7 +230,7 @@ namespace UI
 		UiNodeState& Get(int nodeId) { return nodes[nodeId]; }
 	};
 
-	void SeedInstanceState(const UiDocument& document, UiInstanceState& instance);
+	HY_ENGINE_API void SeedInstanceState(const UiDocument& document, UiInstanceState& instance);
 
 	// 解析一个节点后算出来的最终外观：基础字段 + 各状态覆盖。
 	struct ResolvedNodeStyle

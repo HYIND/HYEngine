@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/IComponent.h"
 #include "VulkanRenderEngine/Base/Particle.h"
 #include "CommonComponent.h"
@@ -20,7 +21,7 @@ struct IAccelerationUpdater;
 
 // 一个粒子的状态，由 ParticleSystem 按发射器、按值连续存放（std::vector<ParticleState>）。
 // updater 仍按粒子各 Clone 一份（发射后再改发射器参数，已发射的粒子不受影响）
-struct ParticleState
+struct HY_ENGINE_API ParticleState
 {
 	glm::vec3 position = glm::vec3(0.f);
 	glm::quat rotation = glm::identity<glm::quat>();
@@ -50,7 +51,7 @@ struct ParticleState
 };
 
 // Color生成器接口
-struct IScaleGenerator {
+struct HY_ENGINE_API IScaleGenerator {
 	virtual glm::vec3 generate() const = 0;
 	virtual std::shared_ptr<IScaleGenerator> Clone() const = 0;
 	virtual ~IScaleGenerator() = default;
@@ -71,7 +72,7 @@ struct FixedScaleGenerator : IScaleGenerator {
 };
 
 // Color生成器接口
-struct IColorGenerator {
+struct HY_ENGINE_API IColorGenerator {
 	virtual glm::vec3 generate() const = 0;
 	virtual std::shared_ptr<IColorGenerator> Clone() const = 0;
 	virtual ~IColorGenerator() = default;
@@ -92,7 +93,7 @@ struct FixedColorGenerator : IColorGenerator {
 };
 
 // lifetime生成器接口
-struct ILifeTimeGenerator {
+struct HY_ENGINE_API ILifeTimeGenerator {
 	virtual float generate() const = 0;
 	virtual std::shared_ptr<ILifeTimeGenerator> Clone() const = 0;
 	virtual ~ILifeTimeGenerator() = default;
@@ -113,7 +114,7 @@ struct FixedLifeTimeGenerator : ILifeTimeGenerator {
 };
 
 // Aplha生成器接口
-struct IOpacityGenerator {
+struct HY_ENGINE_API IOpacityGenerator {
 	virtual float generate() const = 0;
 	virtual std::shared_ptr<IOpacityGenerator> Clone() const = 0;
 	virtual ~IOpacityGenerator() = default;
@@ -134,7 +135,7 @@ struct FixedOpactiyGenerator : IOpacityGenerator {
 };
 
 // 位置生成器接口
-struct IPositionGenerator {
+struct HY_ENGINE_API IPositionGenerator {
 	virtual glm::vec3 generate() const = 0;
 	virtual std::shared_ptr<IPositionGenerator> Clone() const = 0;
 	virtual ~IPositionGenerator() = default;
@@ -177,7 +178,7 @@ struct BoxGenerator : IPositionGenerator {
 };
 
 // 方向生成器接口
-struct IDirectionGenerator {
+struct HY_ENGINE_API IDirectionGenerator {
 	virtual glm::vec3 generate(const glm::vec3& pos, const Transform& emitterTrans) const = 0;
 	virtual std::shared_ptr<IDirectionGenerator> Clone() const = 0;
 	virtual ~IDirectionGenerator() = default;
@@ -216,7 +217,7 @@ struct RadialDirectionGenerator : IDirectionGenerator {
 	std::shared_ptr<IDirectionGenerator> Clone() const override { return std::make_shared<RadialDirectionGenerator>(spreadAngle); }
 };
 
-struct IRotationGenerator {
+struct HY_ENGINE_API IRotationGenerator {
 	virtual glm::quat generate(const glm::vec3& position, const glm::vec3& direction, const Transform& emitterTrans) const = 0;
 	virtual std::shared_ptr<IRotationGenerator> Clone() const = 0;
 	virtual ~IRotationGenerator() = default;
@@ -248,7 +249,7 @@ struct FollowVelocityRotationGenerator : IRotationGenerator {
 };
 
 // Aplha生成器接口
-struct ISpeedGenerator {
+struct HY_ENGINE_API ISpeedGenerator {
 	virtual float generate() const = 0;
 	virtual std::shared_ptr<ISpeedGenerator> Clone() const = 0;
 	virtual ~ISpeedGenerator() = default;
@@ -268,7 +269,7 @@ struct FixedSpeedGenerator : ISpeedGenerator {
 	std::shared_ptr<ISpeedGenerator> Clone() const override { return std::make_shared<FixedSpeedGenerator>(speed); }
 };
 
-struct IPositionOffsetGenerator {
+struct HY_ENGINE_API IPositionOffsetGenerator {
 	virtual glm::vec3 generate(ParticleState& particle) const = 0;
 	virtual std::shared_ptr<IPositionOffsetGenerator> Clone() const = 0;
 	virtual ~IPositionOffsetGenerator() = default;
@@ -288,7 +289,7 @@ struct RadialPositionOffsetGenerator :public IPositionOffsetGenerator {
 };
 
 
-struct IRotationUpdater
+struct HY_ENGINE_API IRotationUpdater
 {
 	virtual std::shared_ptr<IRotationUpdater> Clone() = 0;
 	virtual void Init(ParticleState& particle) {};
@@ -306,7 +307,7 @@ struct FollowVelocityRotationUpdater :public IRotationUpdater
 	}
 };
 
-struct IAccelerationUpdater {
+struct HY_ENGINE_API IAccelerationUpdater {
 	virtual std::shared_ptr<IAccelerationUpdater> Clone() = 0;
 	virtual void Init(ParticleState& particle) {};
 	virtual glm::vec3 update(ParticleState&, float deltaTime) = 0;
@@ -320,7 +321,7 @@ struct NoneAccelerationUpdater :public IAccelerationUpdater
 	glm::vec3 update(ParticleState& part, float deltaTime) override { return glm::vec3(0.f); }
 };
 
-struct FiexedAccelerationUpdater :public IAccelerationUpdater
+struct HY_ENGINE_API FiexedAccelerationUpdater :public IAccelerationUpdater
 {
 	glm::vec3 acceleration = glm::vec3(0);
 	FiexedAccelerationUpdater(const glm::vec3& acceleration) :acceleration(acceleration) {}
@@ -335,7 +336,7 @@ struct GravityAccelerationUpdater :public FiexedAccelerationUpdater
 	glm::vec3 update(ParticleState& part, float deltaTime) override { return acceleration; }
 };
 
-struct LinearAccelerationUpdater :public IAccelerationUpdater
+struct HY_ENGINE_API LinearAccelerationUpdater :public IAccelerationUpdater
 {
 	glm::vec3 accelerationDir = glm::vec3(0);
 	float initAccelerationValue;
@@ -404,7 +405,7 @@ struct PerlinTurbulenceUpdater : public IAccelerationUpdater
 	}
 };
 
-struct IOpacityUpdater {
+struct HY_ENGINE_API IOpacityUpdater {
 	virtual std::shared_ptr<IOpacityUpdater> Clone() = 0;
 	virtual void Init(ParticleState& particle) {};
 	virtual float update(ParticleState&, float deltaTime) = 0;
@@ -427,7 +428,7 @@ struct LinearOpacityUpdater :public IOpacityUpdater
 	}
 };
 
-struct IBaseColorUpdater {
+struct HY_ENGINE_API IBaseColorUpdater {
 	virtual std::shared_ptr<IBaseColorUpdater> Clone() = 0;
 	virtual void Init(ParticleState& particle) {};
 	virtual glm::vec3 update(ParticleState&, float deltaTime) = 0;
@@ -487,7 +488,7 @@ struct FireColorUpdater : public IBaseColorUpdater
 	}
 };
 
-struct IScaleUpdater {
+struct HY_ENGINE_API IScaleUpdater {
 	virtual std::shared_ptr<IScaleUpdater> Clone() = 0;
 	virtual void Init(ParticleState& particle) {};
 	virtual glm::vec3 update(ParticleState&, float deltaTime) = 0;
@@ -698,7 +699,7 @@ struct EmitterState
 	float timeAccumulator = 0.f;
 };
 
-struct ParticleEmitter :public IComponent
+struct HY_ENGINE_API ParticleEmitter :public IComponent
 {
 	bool enable = true;
 	bool visible = true;		// 运行时开关（不保存）：false 时这个发射器的粒子照常模拟但不渲染（Lua set_visible(e, "particle", v)）

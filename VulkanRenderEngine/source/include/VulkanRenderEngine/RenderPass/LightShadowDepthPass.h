@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/AtlasMap.h"
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
@@ -10,7 +11,7 @@
 #include "RenderPassBase.h"
 
 
-class LightShadowDepthPass :public RenderPassBase
+class HY_ENGINE_API LightShadowDepthPass :public RenderPassBase
 {
 private:
 	// 面光源 EVSM 的子图模糊任务:每盏投影的面光源各自占一个子图矩形,模糊必须在矩形内做

@@ -1,10 +1,11 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "UI/MessageBus.h"
 
 namespace NComponentCodec
 {
-	struct ModuleHostServices
+	struct HY_ENGINE_API ModuleHostServices
 	{
 		// UI 事件总线
 		// 为空表示宿主没有开 UI 服务，模块应该静默跳过注册

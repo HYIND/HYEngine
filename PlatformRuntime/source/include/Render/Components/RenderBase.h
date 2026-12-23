@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "Components/Transform.h"
 #include "glm/glm.hpp"
 #include "ECSCore/IComponent.h"
@@ -11,7 +12,7 @@ enum class RenderLayer2D :int
 	UILayer = 10000
 };
 // 2D可渲染组件基类
-struct RenderBase2D :public Renderable
+struct HY_ENGINE_API RenderBase2D :public Renderable
 {
 	int layer = (int)RenderLayer2D::LayerDefault;		// 渲染层级
 	int internalZOrder = 0;							// 层级内zorder

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <memory>
 #include "glm/glm.hpp"
 #include "ECSCore/IComponent.h"
@@ -11,7 +12,7 @@
 // visible = 启用。优先级越大越先采样，所有手动体积都高于跟随相机的级联。
 // 单探针修改（偏移 / 禁用 / 锁定）按世界格子坐标存在 edits 里：体积整格移动、改尺寸时修改跟着世界位置走，
 // 改 spacing 会让它们对不上（编辑器会提示）。edits 写时复制：修改时整体替换指针。
-struct DDGIVolumeComponent : public Renderable
+struct HY_ENGINE_API DDGIVolumeComponent : public Renderable
 {
 	glm::vec3 spacing = glm::vec3(1.0f);
 	glm::uvec3 counts = glm::uvec3(8, 4, 8);

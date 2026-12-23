@@ -1,4 +1,5 @@
 #pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 
 #include "VulkanRenderEngine/General/RenderItem.h"
@@ -48,7 +49,7 @@ struct alignas(16) camera_compData
 // 3D 渲染器（Renderer3D 的 Vulkan 后端），是 VKFramePipeline 的一个阶段：
 // 画场景、做后处理，结果写到这一帧的最终画面（FrameJob::finalColor），后面的阶段（2D / UI）再往上叠。
 // 帧循环、在途 / 完成队列、取图都在 VKFramePipeline 里；实例和设备在 VKContext 里。
-class VKRenderer3D : public IFrameStage
+class HY_ENGINE_API VKRenderer3D : public IFrameStage
 {
 public:
 	VKRenderer3D();

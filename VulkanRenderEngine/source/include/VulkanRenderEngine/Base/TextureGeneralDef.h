@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/VKWrapper/WrapperGeneral.h"
 #include "VulkanRenderEngine/General/ImageLayoutWrapper.h"
@@ -22,7 +23,7 @@ namespace std {
 	};
 }
 
-struct TextureConfig
+struct HY_ENGINE_API TextureConfig
 {
 	vk::Filter minFilter = vk::Filter::eNearest;
 	vk::Filter magFilter = vk::Filter::eNearest;
@@ -61,5 +62,5 @@ struct TextureDescBindEntry
 
 namespace TextureGeneralDef
 {
-	float GetAnisotropicTextureFiltering();
+	HY_ENGINE_API float GetAnisotropicTextureFiltering();
 }

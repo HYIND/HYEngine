@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/RenderPass/RTCoreRayTraceGeneralPass.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
@@ -10,7 +11,7 @@
 
 class DDGISharedState;
 
-class RTCoreRayTraceReflectPass :public RenderPassBase
+class HY_ENGINE_API RTCoreRayTraceReflectPass :public RenderPassBase
 {
 public:
 	RTCoreRayTraceReflectPass(

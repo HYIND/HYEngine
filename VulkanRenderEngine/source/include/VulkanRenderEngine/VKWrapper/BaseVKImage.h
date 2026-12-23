@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/VKCore/CoreGeneral.h"
 #include "VulkanRenderEngine/General/ImageLayoutWrapper.h"
@@ -28,7 +29,7 @@ namespace VKWrapper {
 	// RenderGraph 一个 Pass 录制期间的布局记录（线程局部）：Pass 里的布局切换先记在这里，
 	// 第一次提交时（EndRecord）对比真实记录补屏障，再写回真实记录。
 	// 加锁顺序固定为：提交锁（GraphSubmitContext）→ 本记录的 _mutex → 图的 ImageState::lock，不会反过来拿。
-	class PassImageStateRecord
+	class HY_ENGINE_API PassImageStateRecord
 	{
 	public:
 		static void StartRecord();
@@ -53,7 +54,7 @@ namespace VKWrapper {
 		friend class BaseVKImage;
 	};
 
-	class BaseVKImage :public std::enable_shared_from_this<BaseVKImage>
+	class HY_ENGINE_API BaseVKImage :public std::enable_shared_from_this<BaseVKImage>
 	{
 	public:
 		BaseVKImage() = default;

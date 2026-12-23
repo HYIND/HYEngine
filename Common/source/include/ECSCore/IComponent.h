@@ -1,10 +1,11 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/TypeKey.h"
 
 class Entity;
 
-class IComponent
+class HY_ENGINE_API IComponent
 {
 public:
 	IComponent() = default;

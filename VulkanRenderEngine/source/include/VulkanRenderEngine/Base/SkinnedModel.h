@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ModelBase.h"
 #include "SkinnedMesh.h"
 #include "Skeleton.h"
@@ -11,7 +12,7 @@ struct SkinnedMeshInfo
 	std::shared_ptr<Material> material;
 };
 
-class SkinnedModel :public ModelBase
+class HY_ENGINE_API SkinnedModel :public ModelBase
 {
 public:
 	SkinnedModel(const std::string& path);

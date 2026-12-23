@@ -1,3 +1,4 @@
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include <DirectXTex/DirectXTex.h>
 #include <dxgiformat.h>
@@ -14,7 +15,7 @@ struct DDSLoadResult {
 };
 
 
-VkFormat DXGIToVulkanFormat(DXGI_FORMAT dxgiFormat);	// DXGI 到 Vulkan 格式转换函数
-DXGI_FORMAT VulkanToDXGIFormat(VkFormat vkFormat);		// Vulkan 到 DXGI
+HY_ENGINE_API VkFormat DXGIToVulkanFormat(DXGI_FORMAT dxgiFormat);	// DXGI 到 Vulkan 格式转换函数
+HY_ENGINE_API DXGI_FORMAT VulkanToDXGIFormat(VkFormat vkFormat);		// Vulkan 到 DXGI
 
-DDSLoadResult LoadDDSFile(const std::string& filepath, vk::Format targetFormat);
+HY_ENGINE_API DDSLoadResult LoadDDSFile(const std::string& filepath, vk::Format targetFormat);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -38,7 +39,7 @@ enum class AssetLoadLane : uint8_t
 	Count
 };
 
-class AssetLoadJob : public std::enable_shared_from_this<AssetLoadJob>
+class HY_ENGINE_API AssetLoadJob : public std::enable_shared_from_this<AssetLoadJob>
 {
 public:
 	enum class State : uint8_t
@@ -130,7 +131,7 @@ private:
 	T _result{};
 };
 
-class AssetLoader
+class HY_ENGINE_API AssetLoader
 {
 public:
 	// workerCount = 0：最大线程数取 max(硬件并发数, 6)
@@ -172,7 +173,7 @@ private:
 	uint32_t _workerCount = 0;
 };
 
-void AssetLoaderReportException(const std::string& key, const char* what);
+HY_ENGINE_API void AssetLoaderReportException(const std::string& key, const char* what);
 
 template<typename T>
 T AssetLoadTask<T>::RunGuarded(std::function<T()>& work)

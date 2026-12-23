@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/World.h"
 #include "SceneCodec/ComponentCodec.h"
 #include "SceneCodec/ModuleHostServices.h"
@@ -85,7 +86,7 @@ struct EngineVulkanContext
 	bool valid = false;
 };
 
-class EngineRuntime
+class HY_ENGINE_API EngineRuntime
 {
 public:
 	EngineRuntime();

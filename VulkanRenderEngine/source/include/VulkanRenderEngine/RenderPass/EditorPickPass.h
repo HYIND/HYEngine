@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/Base/DynamicBlock.h"
@@ -13,7 +14,7 @@
 // 只有编辑器有请求的那一帧执行，同步读回（只卡这一帧）；平时 ShouldExecute 为 false，没有开销。
 // 只在 GlobalConfig::EditorViewportFeatures 打开时创建（见 VKRenderer3D::InitSceneRenderGraph）。
 //   Input 0：实体 ID 缓冲；Input 1：gPosition（两者都声明成 computeReadLayout，由渲染图切布局）
-class EditorPickPass :public RenderPassBase
+class HY_ENGINE_API EditorPickPass :public RenderPassBase
 {
 public:
 	explicit EditorPickPass(const std::string& computeShaderPath = "shader/editor/pickReadback.comp");

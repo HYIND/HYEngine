@@ -1,12 +1,13 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/IComponent.h"
 #include "CommonData/AssetGUIDDef.h"
 #include <memory>
 
 class Texture2D;
 
-struct AreaLightTextureRuntime : public IComponent
+struct HY_ENGINE_API AreaLightTextureRuntime : public IComponent
 {
 	std::shared_ptr<Texture2D> texture;
 	AssetGUID sourceGUID;

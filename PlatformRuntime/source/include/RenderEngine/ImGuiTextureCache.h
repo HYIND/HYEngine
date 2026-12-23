@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "imgui.h"
 
@@ -20,7 +21,7 @@ namespace VKWrapper { class VKCommandBuffer; }
 //   Get(texture)          画图时取 ID；同一帧内同一张图只建一次
 //   TransitionUsed(cmd)   （可选）提交前把这一帧用到的贴图切到可采样布局
 //   Clear()               后端要关掉 / 重建之前调用（之后旧 ID 全部失效）
-class ImGuiTextureCache
+class HY_ENGINE_API ImGuiTextureCache
 {
 public:
 	// releaseDelayFrames：RemoveTexture 推迟几帧（GPU 可能还在用上一帧的描述符集）。

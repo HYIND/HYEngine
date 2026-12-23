@@ -1,4 +1,4 @@
-﻿#include "EditorApp.h"
+#include "EditorApp.h"
 #include "CommonSystems.h"
 #include "PlatformRuntimeSystems.h"
 #include "ECSCore/World.h"

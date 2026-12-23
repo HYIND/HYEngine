@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/General/RenderState.h"
 
-class AutoExposurePass
+class HY_ENGINE_API AutoExposurePass
 {
 public:
 	static constexpr uint32_t LocalExposureDownsample = 4;

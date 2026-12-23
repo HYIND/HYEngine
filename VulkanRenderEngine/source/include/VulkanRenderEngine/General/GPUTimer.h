@@ -1,7 +1,8 @@
 #pragma once
+#include "EngineExport.h"
 #include <format>
 
-class GPUTimer {
+class HY_ENGINE_API GPUTimer {
 public:
 	GPUTimer();
 	~GPUTimer();

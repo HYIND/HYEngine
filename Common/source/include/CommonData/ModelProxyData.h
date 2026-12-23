@@ -1,8 +1,9 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include <glm/glm.hpp>
 
 // 模型代理，提供外部访问部分模型数据的功能，具体实现由Render提供
-class ModelProxyData
+class HY_ENGINE_API ModelProxyData
 {
 public:
 	struct AABB

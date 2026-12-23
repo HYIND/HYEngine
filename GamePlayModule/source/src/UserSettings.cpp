@@ -1,6 +1,7 @@
 #include "UserSettings.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <windows.h>
 #include <tchar.h>
@@ -33,6 +34,9 @@ void UserSettings::Load(const TCHAR* path)
 	m_masterVolume = std::clamp(ReadInt(path, _T("Audio"), _T("MasterVolume"), 80), 0, 100);
 	m_musicVolume = std::clamp(ReadInt(path, _T("Audio"), _T("MusicVolume"), 80), 0, 100);
 	m_sfxVolume = std::clamp(ReadInt(path, _T("Audio"), _T("SFXVolume"), 80), 0, 100);
+	// 灵敏度按百分数存整数（8 = 0.08），避免额外依赖浮点 INI 写法
+	m_mouseSensitivity = std::clamp(ReadInt(path, _T("Game"), _T("MouseSensitivity"), 8), 1, 50) / 100.0f;
+	m_cameraFov = std::clamp(ReadInt(path, _T("Game"), _T("CameraFov"), 80), 60, 110);
 }
 
 bool UserSettings::Save(const TCHAR* path) const
@@ -42,6 +46,8 @@ bool UserSettings::Save(const TCHAR* path) const
 	ok = WriteInt(path, _T("Audio"), _T("MasterVolume"), m_masterVolume) && ok;
 	ok = WriteInt(path, _T("Audio"), _T("MusicVolume"), m_musicVolume) && ok;
 	ok = WriteInt(path, _T("Audio"), _T("SFXVolume"), m_sfxVolume) && ok;
+	ok = WriteInt(path, _T("Game"), _T("MouseSensitivity"), static_cast<int>(std::lround(m_mouseSensitivity * 100.0f))) && ok;
+	ok = WriteInt(path, _T("Game"), _T("CameraFov"), m_cameraFov) && ok;
 	return ok;
 }
 
@@ -74,6 +80,16 @@ void UserSettings::SetMusicVolume(int percent)
 void UserSettings::SetSfxVolume(int percent)
 {
 	m_sfxVolume = std::clamp(percent, 0, 100);
+}
+
+void UserSettings::SetMouseSensitivity(float sensitivity)
+{
+	m_mouseSensitivity = std::clamp(sensitivity, 0.01f, 0.5f);
+}
+
+void UserSettings::SetCameraFov(int fov)
+{
+	m_cameraFov = std::clamp(fov, 60, 110);
 }
 
 UserSettings& GetUserSettings()

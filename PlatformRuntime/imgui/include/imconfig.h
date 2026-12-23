@@ -149,7 +149,20 @@ namespace ImGui
 }
 */
 
+#ifdef HY_ENGINE_CORE_EXPORTS
+#define IMGUI_API __declspec(dllexport)
+#define IMGUI_TLS_API __declspec(dllexport)
+#else
+#define IMGUI_TLS_API __declspec(dllimport)
+#endif
+
 //---- ImGuiContext改成线程局部，以便多实例渲染不会出现全局变量访问冲突。
+// TLS 变量本身不能加 dllimport，改由 HYEngineCore.dll 导出访问函数共享同一份 GImGui。
 struct ImGuiContext;
+#ifdef HY_ENGINE_CORE_EXPORTS
 extern thread_local ImGuiContext* ImGuiTLS;
 #define GImGui ImGuiTLS
+#else
+IMGUI_TLS_API ImGuiContext*& HY_GetImGuiTLS();
+#define GImGui (HY_GetImGuiTLS())
+#endif

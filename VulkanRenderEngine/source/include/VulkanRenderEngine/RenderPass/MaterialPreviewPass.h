@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/Material.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
@@ -69,7 +70,7 @@ struct MaterialPreviewView
 //     中间附件、绑定记录、命令缓冲都是局部的，可以在多个线程上同时调用（编辑器缩略图在加载器线程上调用）。
 //   - 生命周期：第一次 Render 时创建并登记 VKContext 的 shutdown 回调；设备销毁前释放，之后 Render 一律返回 false。
 //   - 不读回 CPU、不写任何文件。
-class MaterialPreviewPass
+class HY_ENGINE_API MaterialPreviewPass
 {
 public:
 	static MaterialPreviewPass& Instance();

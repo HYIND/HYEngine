@@ -1,13 +1,14 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "./BaseVKImage.h"
 
 namespace VKWrapper {
 
-	void PrintFormatSupport(vk::PhysicalDevice physicalDevice, vk::Format format);
+	HY_ENGINE_API void PrintFormatSupport(vk::PhysicalDevice physicalDevice, vk::Format format);
 
-	class VmaImage :public BaseVKImage
+	class HY_ENGINE_API VmaImage :public BaseVKImage
 	{
 
 	public:

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/Base/RayTracingPipeline.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
@@ -9,7 +10,7 @@
 
 // DDGI 更新的公共流程：解析帧状态、清理重置探针、准备资源并把光线结果交给统一 Blend。
 // 具体光线追踪由软件 BVH / 硬件 RT 子类实现。
-class DDGIProbeUpdatePassBase : public RenderPassBase
+class HY_ENGINE_API DDGIProbeUpdatePassBase : public RenderPassBase
 {
 public:
 	virtual bool ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state) override;
@@ -42,7 +43,7 @@ private:
 };
 
 // 软件光追：复用 RayTraceGeneralPass 构建的软件 BVH，compute shader 为每条探针射线遍历 BVH。
-class DDGIProbeUpdatePass final : public DDGIProbeUpdatePassBase
+class HY_ENGINE_API DDGIProbeUpdatePass final : public DDGIProbeUpdatePassBase
 {
 public:
 	explicit DDGIProbeUpdatePass(
@@ -75,7 +76,7 @@ private:
 };
 
 // 硬件光追：使用 TLAS + DDGI 专用 raygen / closest-hit。
-class DDGIProbeUpdateRTCorePass final : public DDGIProbeUpdatePassBase
+class HY_ENGINE_API DDGIProbeUpdateRTCorePass final : public DDGIProbeUpdatePassBase
 {
 public:
 	DDGIProbeUpdateRTCorePass(

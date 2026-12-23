@@ -239,6 +239,9 @@
     <ClInclude Include="source\include\Components\WorldTransform.h">
       <Filter>头文件\Components</Filter>
     </ClInclude>
+    <ClInclude Include="source\include\EngineExport.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="source\src\Helper\DynamicPacker.cpp">

@@ -159,22 +159,22 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
         "gameplay.weapon_state",
         "WeaponState",
         [](const WeaponState& value) {
-            return Json{ {"currentAmmo", value.currentAmmo}, {"reserveAmmo", value.reserveAmmo}, {"lastFireTime", value.lastFireTime},
-                {"reloadTimer", value.reloadTimer}, {"isReloading", value.isReloading} };
+            return Json{ {"currentAmmo", value.currentAmmo}, {"reserveAmmo", value.reserveAmmo}, {"isReloading", value.isReloading} };
         },
         [](WeaponState& value, const Json& data) {
             if (!data.is_object() || !data.contains("currentAmmo") || !data["currentAmmo"].is_number_integer()
                 || !data.contains("reserveAmmo") || !data["reserveAmmo"].is_number_integer()
-                || !data.contains("lastFireTime") || !data["lastFireTime"].is_number_integer()
-                || !data.contains("reloadTimer") || !data["reloadTimer"].is_number_integer()
                 || !data.contains("isReloading") || !data["isReloading"].is_boolean())
                 return false;
             value.currentAmmo = data["currentAmmo"].get<int>();
             value.reserveAmmo = data["reserveAmmo"].get<int>();
-            value.lastFireTime = data["lastFireTime"].get<int64_t>();
-            value.reloadTimer = data["reloadTimer"].get<int64_t>();
             value.isReloading = data["isReloading"].get<bool>();
-            return value.currentAmmo >= 0 && value.reserveAmmo >= 0 && value.reloadTimer >= 0;
+            // 运行时计时字段不序列化，读档后从 0 开始
+            value.fireCooldown = 0.0f;
+            value.reloadRemaining = 0.0f;
+            value.fireHeldLastFrame = false;
+            value.reloadHeldLastFrame = false;
+            return value.currentAmmo >= 0 && value.reserveAmmo >= 0;
         }
     );
 
@@ -219,6 +219,7 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
     RegisterEmptyComponent<TagPlayer>(registry, "gameplay.tag_player", "TagPlayer");
     RegisterEmptyComponent<TagCharacter>(registry, "gameplay.tag_character", "TagCharacter");
     RegisterEmptyComponent<TagWeapon>(registry, "gameplay.tag_weapon", "TagWeapon");
+    RegisterEmptyComponent<TagEnemy>(registry, "gameplay.tag_enemy", "TagEnemy");
 }
 
 static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::EngineModuleContext& context)
@@ -226,14 +227,20 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     // These are module-owned priorities. The Engine enum only supplies
     // scheduling anchors; project systems choose positions relative to them.
     constexpr int movementPriority = ToSystemPriority(EngineSystemPriority::Input) - 500;
-    constexpr int weaponPriority = ToSystemPriority(EngineSystemPriority::Script) - 50;
+    // 武器在 postUpdate 且优先级低于 CameraFollow：相机本帧朝向已写出，射线瞄准不滞后一帧
+    constexpr int weaponPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 100;
+    constexpr int hudPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 150;
+    constexpr int feedbackPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 160;
     constexpr int lightFollowPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 100;
     constexpr int mapBoundaryPriority = ToSystemPriority(EngineSystemPriority::Physics) + 50;
 
     auto& movement = world.registerSystem<MovementSystem>();
     auto& health = world.registerSystem<HealthSystem>();
     auto& cameraFollow = world.registerSystem<CameraFollowSystem>();
+    auto& enemy = world.registerSystem<EnemySystem>();
     auto& weapon = world.registerSystem<WeaponSystem>();
+    auto& hud = world.registerSystem<HudSystem>();
+    auto& feedback = world.registerSystem<FeedbackSystem>();
     auto& lightShow = world.registerSystem<LightShowSystem>();
     auto& lightFollow = world.registerSystem<LightFollowSystem>();
     // 俄罗斯方块玩法桥：onAttach 里向 ScriptSystem 注册 TetrisModule（set_ui_text / clear_row_fx 等）。
@@ -242,11 +249,14 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
 
     movement.setPriority(movementPriority);
     weapon.setPriority(weaponPriority);
+    hud.setPriority(hudPriority);
+    feedback.setPriority(feedbackPriority);
     cameraFollow.setPriority(ToSystemPriority(EngineSystemPriority::CameraFollow));
     lightFollow.setPriority(lightFollowPriority);
     (void)tetris;
 
     (void)health;
+    (void)enemy;
     (void)lightShow;
 
     if (context.host == NComponentCodec::ModuleHost::Game)
@@ -255,12 +265,19 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
         mapBoundary.SetBoundaryHeight(-60.f);
         mapBoundary.setPriority(mapBoundaryPriority);
     }
+
+    // 运行时创建第一人称玩家、相机与 UI 路由状态；编辑器 Play 模式和 Game 宿主都要跑，
+    // 否则编辑器 Play 时路由从未初始化，所有 UIView 文档都按默认可见叠在一起、按钮回调也不生效。
+    // 编辑器编辑态不调用系统 update，不会走到这里，场景实体不会被改动。
+    // 优先级排在 UIViewSystem（Render + 100）之后、RenderSystem（Render）之前：
+    // 首帧就能拿到已加载的 UI 文档实例，在渲染收集前把菜单/暂停界面的显隐定下来。
+    auto& demoBootstrap = world.registerSystem<DemoBootstrapSystem>(ToSystemPriority(EngineSystemPriority::Render) + 75);
+    (void)demoBootstrap;
 }
 
 namespace
 {
-    const NComponentCodec::ModuleHostServices* g_hostServices = nullptr; 
-    UiRouter g_uiRouter; // UI 命令路由
+    const NComponentCodec::ModuleHostServices* g_hostServices = nullptr;
 }
 
 static void InitializeGamePlayModule(const NComponentCodec::EngineModuleContext& context)
@@ -271,8 +288,9 @@ static void InitializeGamePlayModule(const NComponentCodec::EngineModuleContext&
 
     g_hostServices = services;
 
-    g_uiRouter.SetHostServices(services);
-    g_uiRouter.Register(*services->messageBus, context.moduleId);
+    UiRouter& uiRouter = GetUiRouter();
+    uiRouter.SetHostServices(services);
+    uiRouter.Register(*services->messageBus, context.moduleId);
 
     UserSettings& settings = GetUserSettings();
     settings.Load();

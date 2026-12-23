@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <iostream>
 #define XAUDIO2_HELPER_FUNCTIONS
 #include <xaudio2.h>
@@ -61,7 +62,7 @@ enum class AudioChannelDef : AudioChannelID
 	SoundEffects_Channel = 1
 };
 
-class AudioPlayHandle
+class HY_ENGINE_API AudioPlayHandle
 {
 public:
 	AudioPlayHandle();
@@ -90,7 +91,7 @@ enum class DeviceState {
 };
 
 struct SourceVoiceHandle;
-class AudioDevice :public IXAudio2VoiceCallback
+class HY_ENGINE_API AudioDevice :public IXAudio2VoiceCallback
 {
 public:
 	AudioDevice();
@@ -148,7 +149,7 @@ private:
 	bool _listenerDirty = true;
 };
 
-class AudioInfo
+class HY_ENGINE_API AudioInfo
 {
 public:
 	AudioInfo();

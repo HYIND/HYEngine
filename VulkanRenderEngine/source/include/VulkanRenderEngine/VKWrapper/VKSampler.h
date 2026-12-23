@@ -1,11 +1,12 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 
 namespace VKWrapper
 {
 
-	class VKSampler
+	class HY_ENGINE_API VKSampler
 	{
 	public:
 		VKSampler() = default;

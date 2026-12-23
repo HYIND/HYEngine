@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/General/RenderItem.h"
 #include "VulkanRenderEngine/General/RenderState.h"
@@ -25,7 +26,7 @@ namespace Atmo
 	};
 }
 
-class AtmospherePreCalculatePass : public RenderPassBase
+class HY_ENGINE_API AtmospherePreCalculatePass : public RenderPassBase
 {
 public:
 	AtmospherePreCalculatePass(

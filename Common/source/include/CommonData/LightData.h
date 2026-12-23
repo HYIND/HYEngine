@@ -1,4 +1,5 @@
 #pragma once
+#include "EngineExport.h"
 #include <glm/glm.hpp>
 #include "CommonData/AssetGUIDDef.h"
 #include <stdint.h>
@@ -21,7 +22,7 @@ namespace __LightDataDefault
 	constexpr inline float __default_areaShadowDistance = 100.0f;		// 阴影深度范围(米)
 }
 
-struct BaseLightData
+struct HY_ENGINE_API BaseLightData
 {
 	glm::vec3 color = glm::vec3(1.0f);
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderEngine/RenderFrameData.h"
 #include "RenderEngine/Renderer3D.h"
 #include "RenderEngine/Renderer2D.h"
@@ -33,7 +34,7 @@ namespace Render
 	//   帧流水线   段 1 资源回收 → 3D（8 段）→ 2D（1 段），多帧之间按 FlightSync 交错 → 完成队列
 	//   宿主线程   WaitImage 取到最终画面 → 叠 UI、取 UI 事件 → 宿主回调
 	// UI 不进流水线：事件要在画 UI 的同一线程上紧接着取，而且 UI 要用最新的数据。
-	class Renderer
+	class HY_ENGINE_API Renderer
 	{
 	public:
 		Renderer();

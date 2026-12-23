@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/Entity.h"
 #include <sol/sol.hpp>
 
-class IScriptModule
+class HY_ENGINE_API IScriptModule
 {
 public:
 	using ComponentRequestFunc = std::function<void(World&, Entity)>;

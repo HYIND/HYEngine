@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 // 引擎消息总线
 
 #include <cstddef>
@@ -32,7 +33,7 @@ namespace UI
 		std::vector<std::string> unclaimedCommands;
 	};
 
-	class MessageBus
+	class HY_ENGINE_API MessageBus
 	{
 	public:
 		bool Register(const std::string& moduleId, const std::string& topic, MessageHandler handler);

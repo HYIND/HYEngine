@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "AssetMeta.h"
 #include "AssetDescription.h"
 #include "Render/Components/ParticleEmitter.h"
@@ -24,7 +25,7 @@ struct StaticMeshAssetInfo
 	std::shared_ptr<StaticMeshLOD> meshLod;
 };
 
-class AssetObject
+class HY_ENGINE_API AssetObject
 {
 public:
 	AssetType GetType() const;
@@ -61,7 +62,7 @@ protected:
 	friend AssetStroageHelper;
 };
 
-class StaticMeshAsset : public AssetObject
+class HY_ENGINE_API StaticMeshAsset : public AssetObject
 {
 public:
 	StaticMeshAsset();
@@ -76,7 +77,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class TextureAsset : public AssetObject
+class HY_ENGINE_API TextureAsset : public AssetObject
 {
 public:
 	TextureAsset();
@@ -92,7 +93,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class AudioAsset : public AssetObject
+class HY_ENGINE_API AudioAsset : public AssetObject
 {
 public:
 	AudioAsset();
@@ -106,7 +107,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class MaterialAsset : public AssetObject
+class HY_ENGINE_API MaterialAsset : public AssetObject
 {
 public:
 	MaterialAsset();
@@ -132,7 +133,7 @@ private:
 };
 
 // Sprite：自己从原始图片加载贴图（不经过 Texture 资产）
-class SpriteAsset : public AssetObject
+class HY_ENGINE_API SpriteAsset : public AssetObject
 {
 public:
 	SpriteAsset();
@@ -159,7 +160,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class AnimatedImageAsset : public AssetObject
+class HY_ENGINE_API AnimatedImageAsset : public AssetObject
 {
 public:
 	AnimatedImageAsset();
@@ -178,7 +179,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class StaticModelAsset : public AssetObject
+class HY_ENGINE_API StaticModelAsset : public AssetObject
 {
 public:
 	StaticModelAsset();
@@ -192,7 +193,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class SceneAsset : public AssetObject
+class HY_ENGINE_API SceneAsset : public AssetObject
 {
 public:
 	SceneAsset();
@@ -207,7 +208,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class ScriptAsset : public AssetObject
+class HY_ENGINE_API ScriptAsset : public AssetObject
 {
 public:
 	ScriptAsset();
@@ -223,7 +224,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class UIDocumentAsset : public AssetObject
+class HY_ENGINE_API UIDocumentAsset : public AssetObject
 {
 public:
 	UIDocumentAsset();
@@ -239,7 +240,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class UIStyleAsset : public AssetObject
+class HY_ENGINE_API UIStyleAsset : public AssetObject
 {
 public:
 	UIStyleAsset();
@@ -255,7 +256,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class SkinnedMeshAsset : public AssetObject
+class HY_ENGINE_API SkinnedMeshAsset : public AssetObject
 {
 public:
 	SkinnedMeshAsset();
@@ -270,7 +271,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class SkinnedModelAsset : public AssetObject
+class HY_ENGINE_API SkinnedModelAsset : public AssetObject
 {
 public:
 	SkinnedModelAsset();
@@ -284,7 +285,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class SkeletonAsset : public AssetObject
+class HY_ENGINE_API SkeletonAsset : public AssetObject
 {
 public:
 	SkeletonAsset();
@@ -297,7 +298,7 @@ private:
 	friend AssetStroageHelper;
 };
 
-class AnimationClipAsset : public AssetObject
+class HY_ENGINE_API AnimationClipAsset : public AssetObject
 {
 public:
 	AnimationClipAsset();
@@ -316,7 +317,7 @@ private:
 // emitterParams 字段（类似实例化一次 prefab），不是每帧都读资产——这样 ParticleSystem
 // 的运行时热路径完全不用变。资产改了之后，已经引用它的实体需要重新套用（拖拽/刷新按钮）
 // 才能同步，这点和 RenderStaticModel 的贴图覆盖、材质球覆盖是同一套语义。
-class ParticleEmitterAsset : public AssetObject
+class HY_ENGINE_API ParticleEmitterAsset : public AssetObject
 {
 public:
 	ParticleEmitterAsset();

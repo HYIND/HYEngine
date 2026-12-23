@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/Entity.h"
 #include "ECSCore/System.h"
 #include "RenderEngine/RenderFrameData.h"
@@ -12,10 +13,10 @@
 #include <functional>
 #include <vector>
 
-class RenderableBaseModule : public IScriptModule
+class HY_ENGINE_API RenderableBaseModule : public IScriptModule
 {
 public:
-    inline static std::vector<std::string> FieldName = { "model", "light", "sprite", "animatedimage", "laserbeam", "particle", "skybox" };
+    static std::vector<std::string> FieldName;
 
 public:
     explicit RenderableBaseModule(World* world);
@@ -29,7 +30,7 @@ private:
 };
 
 // 2D 调试线（世界坐标，y 朝下）；宽度按屏幕像素
-struct Line2
+struct HY_ENGINE_API Line2
 {
     glm::vec2 pos1;
     glm::vec2 pos2;
@@ -37,7 +38,7 @@ struct Line2
     float width = 1.0f;
 };
 
-class RenderSystem :public System
+class HY_ENGINE_API RenderSystem :public System
 {
 public:
     RenderSystem();

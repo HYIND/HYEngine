@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/General/AtrousBilateralFilter.h"
@@ -8,7 +9,7 @@
 
 class DDGISharedState;
 
-class SSRPass :public RenderPassBase
+class HY_ENGINE_API SSRPass :public RenderPassBase
 {
 public:
 	SSRPass(const std::string& computerShaderPath);

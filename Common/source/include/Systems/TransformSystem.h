@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 #include "ECSCore/Entity.h"
 #include "ECSCore/SceneTreeNode.h"
@@ -12,7 +13,7 @@ class World;
 // 场景树变换求值：
 //   Transform 只存本地变换（相对 Parent），TransformSystem 维护一份拓扑序（父先于子），
 //   再把每个实体的世界矩阵写进 WorldTransform 组件。
-class TransformSystem : public System
+class HY_ENGINE_API TransformSystem : public System
 {
 public:
 	// 内置系统在 World 系统调度里的优先级：在 CameraFollow 之后、Destroy/Animation/Render 之前

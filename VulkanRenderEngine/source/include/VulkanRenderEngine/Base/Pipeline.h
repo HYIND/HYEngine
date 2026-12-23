@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 #include "VulkanRenderEngine\VKWrapper\WrapperGeneral.h"
@@ -28,7 +29,7 @@ enum class ShaderType {
 	Callable
 };
 
-struct PipelineConfig {
+struct HY_ENGINE_API PipelineConfig {
 
 	struct VariableEntry {
 		bool isVariable = false;
@@ -129,7 +130,7 @@ namespace GeneralBindingPoint
 class BindingRecord;
 struct DescriptorWriteBatch;
 
-class Pipeline
+class HY_ENGINE_API Pipeline
 {
 public:
 	struct DescriptorSetGroup;
@@ -248,7 +249,7 @@ protected:
 	std::string m_debugName;
 };
 
-class BindingRecord
+class HY_ENGINE_API BindingRecord
 {
 
 public:

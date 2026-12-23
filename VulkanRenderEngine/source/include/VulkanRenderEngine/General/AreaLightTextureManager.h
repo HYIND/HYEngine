@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
@@ -16,7 +17,7 @@
 // 接口和实现都照抄 BindlessTextureManager(IndirectDrawManager.h/.cpp)的模式,
 // 只是服务对象换成面光源纹理,挂在 Light 的 binding 组下(Light_AreaLightTextures),
 // 不走材质那边的 Material_textures / Shadow_Material_textures。
-class AreaLightTextureManager : public ITextureArrayProvider
+class HY_ENGINE_API AreaLightTextureManager : public ITextureArrayProvider
 {
 	static std::shared_ptr<Texture2D> _placeholderTexture;
 

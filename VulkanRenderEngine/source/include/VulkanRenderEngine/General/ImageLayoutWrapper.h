@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 
 namespace ImageLayout
@@ -13,16 +14,16 @@ namespace ImageLayout
 	//          Graphics / Transfer 下与 Read 相同。
 	enum class BindUsage { Write = 0, Read, Sample };
 
-	void GetImageLayoutAndStageFlag(vk::ImageLayout* outLayout, vk::PipelineStageFlags* outDestStageFlag, vk::Format format, BindStage stage = BindStage::Graphics, BindUsage usage = BindUsage::Read);
+	HY_ENGINE_API void GetImageLayoutAndStageFlag(vk::ImageLayout* outLayout, vk::PipelineStageFlags* outDestStageFlag, vk::Format format, BindStage stage = BindStage::Graphics, BindUsage usage = BindUsage::Read);
 
 
-	uint32_t GetFormatSize(vk::Format format);
-	bool IsColorFormat(vk::Format format);
-	bool IsDepthStencilFormat(vk::Format format);
-	bool IsDepthFormat(vk::Format format);
-	bool IsStencilFormat(vk::Format format);
-	bool IsLinearFormat(vk::Format format);
-	vk::AccessFlags GetAccessMaskForLayout(vk::ImageLayout layout, vk::PipelineStageFlags dstStageMask);
-	vk::PipelineStageFlags AccessMaskToStage(vk::AccessFlags mask);
-	vk::ImageAspectFlags GetAspectMaskForFormat(vk::Format format);
+	HY_ENGINE_API uint32_t GetFormatSize(vk::Format format);
+	HY_ENGINE_API bool IsColorFormat(vk::Format format);
+	HY_ENGINE_API bool IsDepthStencilFormat(vk::Format format);
+	HY_ENGINE_API bool IsDepthFormat(vk::Format format);
+	HY_ENGINE_API bool IsStencilFormat(vk::Format format);
+	HY_ENGINE_API bool IsLinearFormat(vk::Format format);
+	HY_ENGINE_API vk::AccessFlags GetAccessMaskForLayout(vk::ImageLayout layout, vk::PipelineStageFlags dstStageMask);
+	HY_ENGINE_API vk::PipelineStageFlags AccessMaskToStage(vk::AccessFlags mask);
+	HY_ENGINE_API vk::ImageAspectFlags GetAspectMaskForFormat(vk::Format format);
 }

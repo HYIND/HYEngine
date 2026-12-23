@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include "VulkanRenderEngine/Base/TextureCube.h"
@@ -29,7 +30,7 @@ struct HDRIEnvironmentSettings
 // 生成完所有贴图都切成只读采样布局（MakeSampledImmutable），之后可以在任意线程、任意帧同时采样。
 // LoadFromFile 是同步的（读文件 + 若干次 GPU 提交并等待），可以在后台线程调用；多个线程同时调用时内部排队。
 // 所有对象都要在设备销毁（VKContext shutdown）之前释放。
-class HDRIEnvironment
+class HY_ENGINE_API HDRIEnvironment
 {
 public:
 	static std::shared_ptr<HDRIEnvironment> LoadFromFile(const std::string& path, std::string* error = nullptr,

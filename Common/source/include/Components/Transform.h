@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #define GLM_ENABLE_EXPERIMENTAL
 #include "glm\glm.hpp"
 #include "glm/gtc/quaternion.hpp"
@@ -8,7 +9,7 @@
 #include "glm/gtx/matrix_decompose.hpp"
 #include "ECSCore/IComponent.h"
 
-struct Transform : public IComponent
+struct HY_ENGINE_API Transform : public IComponent
 {
 	glm::vec3 position;
 	glm::quat rotation;

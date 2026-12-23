@@ -1,12 +1,13 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/RenderItem.h"
 #include "VulkanRenderEngine/General/RenderState.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "RenderPassBase.h"
 
-class SkinnedPass :public RenderPassBase
+class HY_ENGINE_API SkinnedPass :public RenderPassBase
 {
 public:
 	SkinnedPass(const std::string& skinnedComputeShaderPass = "shader/skinned/skinning.comp");

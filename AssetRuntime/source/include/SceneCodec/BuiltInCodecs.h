@@ -1,8 +1,9 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "SceneCodec/ComponentCodec.h"
 
 namespace NBuiltInCodecs
 {
-    std::vector<NComponentCodec::ComponentCodec> GenerateBuiltInCodecs();
+    HY_ENGINE_API std::vector<NComponentCodec::ComponentCodec> GenerateBuiltInCodecs();
 }

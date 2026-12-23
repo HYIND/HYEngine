@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include "VulkanRenderEngine/Base/StaticModel.h"
 #include "VulkanRenderEngine/Base/Material.h"
@@ -54,7 +55,7 @@ struct ParticleRenderInfo
 	}
 };
 
-struct BaseParticleProperties :public BaseEffectProperties
+struct HY_ENGINE_API BaseParticleProperties :public BaseEffectProperties
 {
 	ParticleBlendMode blendMode = ParticleBlendMode::Additive;
 	ParticleRenderInfo renderInfo;
@@ -84,7 +85,7 @@ public:
 	virtual std::shared_ptr<BaseEffectProperties> Clone() const = 0;
 };
 
-struct ParticleProperties final :public BaseParticleProperties
+struct HY_ENGINE_API ParticleProperties final :public BaseParticleProperties
 {
 	ParticleProperties() = default;
 	ParticleProperties(const glm::vec3& color, float opacity) :BaseParticleProperties(color, opacity) {}
@@ -100,7 +101,7 @@ struct ParticleProperties final :public BaseParticleProperties
 // ============================================================
 
 // 一个粒子在渲染侧需要的数据（按值连续存放）
-struct ParticleRenderParticle
+struct HY_ENGINE_API ParticleRenderParticle
 {
 	glm::vec3 position = glm::vec3(0.0f);
 	float opacity = 1.0f;
@@ -111,7 +112,7 @@ struct ParticleRenderParticle
 
 // 一段渲染参数相同、在 particles 里连续的粒子。正常情况下一个发射器一个批次，
 // 运行中改了发射器的网格 / 材质 / 混合模式后，新旧粒子共存的那段时间会切成多个批次
-struct ParticleRenderBatch
+struct HY_ENGINE_API ParticleRenderBatch
 {
 	ParticleRenderInfo renderInfo;
 	ParticleBlendMode blendMode = ParticleBlendMode::Additive;

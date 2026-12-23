@@ -1,11 +1,12 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "AssetDescription.h"
 #include "AssetDatabase.h"
 #include "AssetStroage.h"
 #include "Script/ScriptSystemVM.h"
 
-class ProjectManager
+class HY_ENGINE_API ProjectManager
 {
 public:
 	// 工程状态归引擎所有（EngineRuntime 持有唯一实例），宿主通过引擎拿指针，

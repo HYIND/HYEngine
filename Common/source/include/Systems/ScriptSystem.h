@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "Script/ScriptSystemVM.h"
 #include "ECSCore/System.h"
 
-class ScriptSystem : public System
+class HY_ENGINE_API ScriptSystem : public System
 {
 public:
 	ScriptSystem();

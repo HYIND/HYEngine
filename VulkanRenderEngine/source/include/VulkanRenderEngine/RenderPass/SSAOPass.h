@@ -1,11 +1,12 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "glm\glm.hpp"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/General/RenderState.h"
 #include "RenderPassBase.h"
 
-class SSAOPass :public RenderPassBase
+class HY_ENGINE_API SSAOPass :public RenderPassBase
 {
 
 public:

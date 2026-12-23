@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 #include "VulkanRenderEngine\VKWrapper\VKCommandBuffer.h"
@@ -12,7 +13,7 @@ namespace VKWrapper
 	// 缓冲和贴图上传的 staging 先从这里切一段，省掉每次 vkCreateBuffer / 映射 / vkDestroyBuffer；
 	// 分配不到（单次太大或堆满了）时返回 false，调用方回退到单独建 staging。
 	// 线程安全。第一次分配时创建；设备销毁前由 VKContext::Shutdown 的回调释放，之后分配一律失败
-	class UploadHeap
+	class HY_ENGINE_API UploadHeap
 	{
 	public:
 		struct Allocation
@@ -53,7 +54,7 @@ namespace VKWrapper
 		std::atomic<bool> _fullReported{ false };	// 堆满回退只打一次日志
 	};
 
-	class VmaBuffer
+	class HY_ENGINE_API VmaBuffer
 	{
 	public:
 		enum class Usage : uint32_t {

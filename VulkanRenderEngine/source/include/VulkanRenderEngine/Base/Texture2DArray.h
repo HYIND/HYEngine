@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "TextureGeneralDef.h"
 #include "CriticalSectionLock.h"
 
-class Texture2DArray
+class HY_ENGINE_API Texture2DArray
 {
 
 public:

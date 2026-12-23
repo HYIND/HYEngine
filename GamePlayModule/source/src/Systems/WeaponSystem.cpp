@@ -3,199 +3,156 @@
 #include "ECSCore/World.h"
 #include "CommonComponent.h"
 #include "GamePlayComponents.h"
-#include "Helper/AnimatorEventHelper.h"
-#include "Helper/Tools.h"
 #include "GamePlayEventDef.h"
 
-void WeaponSystem::onAttach(World& world)
-{
+#include <algorithm>
+#include <iostream>
+#include <string>
+#include <vector>
 
+void WeaponSystem::postUpdate(float deltaTime)
+{
+	auto players = m_world->getEntitiesWith<TagPlayer, Controller>();
+	for (Entity player : players)
+		updatePlayerWeapon(player, deltaTime);
 }
 
-void WeaponSystem::update(float deltaTime)
-{
-	auto entities = m_world->getEntitiesWith<TagPlayer, WeaponOwner>();
-
-	for (auto& entity : entities)
-	{
-		auto& weaponOwner = entity.getComponent<WeaponOwner>();
-		if (weaponOwner.curSwitchCoolDown > 0.f)
-			weaponOwner.curSwitchCoolDown = std::max(0.f, weaponOwner.curSwitchCoolDown - deltaTime);
-
-		if (weaponOwner.curSwitchCoolDown > 0.f)
-			continue;
-
-		processSwitchWeapon(entity, weaponOwner);
-
-		if (weaponOwner.curSwitchCoolDown > 0.f)
-			continue;
-
-		auto weapon = weaponOwner.getCurrentWeapon();
-		if (!weapon)
-			continue;
-
-		auto* weaponBasic = weapon.tryGetComponent<WeaponBasic>();
-		auto* weaponState = weapon.tryGetComponent<WeaponState>();
-		if (!weaponBasic || !weaponState)
-			continue;
-
-		processWeaponInput(entity, weapon, weaponOwner, *weaponBasic, *weaponState);
-		processWeaponReload(entity, weapon, *weaponBasic, *weaponState);
-
-		if (AnimatorEventHelper::HasAnimatorGroup(weapon))
-		{
-			if (!AnimatorEventHelper::HasPlayingAnimator(weapon))
-				AnimatorEventHelper::PlayAnimator(weapon, "Idle", 0);
-		}
-	}
-}
-
-void WeaponSystem::processSwitchWeapon(Entity& player, WeaponOwner& owner)
+void WeaponSystem::updatePlayerWeapon(Entity player, float deltaTime)
 {
 	auto* controller = player.tryGetComponent<Controller>();
-	if (!controller)
+	auto* owner = player.tryGetComponent<WeaponOwner>();
+	if (!controller || !owner)
 		return;
 
-	int number = controller->getNumberPress();
-	if (number >= 0)
-	{
-		int originIndex = owner.currentIndex;
-		owner.switchTo(number);
-
-		if (originIndex != owner.currentIndex)
-		{
-			std::cout << std::format("[WeaponSystem] switchTo {}\n", owner.getCurrentWeapon().getComponent<WeaponBasic>().weaponName);
-			if (auto weapon = owner.getCurrentWeapon())
-			{
-				if (AnimatorEventHelper::HasAnimatorGroup(weapon))
-				{
-					AnimatorEventHelper::ResetAnimatorGroup(weapon);
-					AnimatorEventHelper::PlayAnimator(weapon, "Draw");
-				}
-			}
-		}
-	}
-}
-
-void WeaponSystem::processWeaponInput(Entity& player, Entity& weapon, WeaponOwner& owner, WeaponBasic& basic, WeaponState& state)
-{
-	auto* controller = player.tryGetComponent<Controller>();
-	if (!controller)
+	Entity weapon = owner->getCurrentWeapon();
+	if (!weapon || !weapon.isValid())
 		return;
 
-	if (controller->getWantToReload() && !state.isReloading)
-	{
-		if (state.currentAmmo < basic.maxAmmo && state.reserveAmmo > 0)
-		{
-			std::cout << std::format("[WeaponSystem] reloading\n");
-			state.isReloading = true;
-			state.reloadTimer = Tool::GetTimestampMilliseconds();
-			if (AnimatorEventHelper::HasAnimatorGroup(weapon))
-			{
-				AnimatorEventHelper::ResetAnimatorGroup(weapon);
-				AnimatorEventHelper::PlayAnimator(weapon, "Reload");
-			}
-			return;
-		}
-	}
+	auto* basic = weapon.tryGetComponent<WeaponBasic>();
+	auto* state = weapon.tryGetComponent<WeaponState>();
+	if (!basic || !state)
+		return;
 
-	static auto CanFire = [](WeaponBasic& basic, WeaponState& state)->bool
-		{
-			auto now = Tool::GetTimestampMilliseconds();
-			bool ammo = state.currentAmmo > 0;
-			bool reload = !state.isReloading;
-			bool cooldown = (now - state.lastFireTime) > basic.fireRate;
-			return ammo && reload && cooldown;
-		};
-
-	if (controller->getWantToFire() && CanFire(basic, state))
-	{
-		fireBullet(player, basic, state);
-		if (AnimatorEventHelper::HasAnimatorGroup(weapon))
-		{
-			AnimatorEventHelper::ResetAnimatorGroup(weapon);
-			AnimatorEventHelper::PlayAnimator(weapon, "Shot");
-		}
-	}
+	updateWeapon(player, weapon, *controller, *basic, *state, deltaTime);
 }
 
-void WeaponSystem::processWeaponReload(Entity& player, Entity& weapon, WeaponBasic& basic, WeaponState& state)
+void WeaponSystem::updateWeapon(Entity player, Entity weapon, const Controller& controller, const WeaponBasic& basic, WeaponState& state, float deltaTime)
 {
+	state.fireCooldown = std::max(0.0f, state.fireCooldown - deltaTime);
+
+	const bool wantFire = controller.getWantToFire();
+	const bool wantReload = controller.getWantToReload();
+
+	// 换弹计时（逻辑时间，暂停时停住）
 	if (state.isReloading)
 	{
-		if (Tool::GetTimestampMilliseconds() - state.reloadTimer > basic.reloadTime)
+		state.reloadRemaining = std::max(0.0f, state.reloadRemaining - deltaTime);
+		if (state.reloadRemaining <= 0.0f)
 		{
-			int addAmmo = std::min(std::min(basic.maxAmmo, state.reserveAmmo), basic.maxAmmo - state.currentAmmo);
-			state.currentAmmo += addAmmo;
-			state.reserveAmmo -= addAmmo;
+			const int needed = std::max(0, basic.maxAmmo - state.currentAmmo);
+			const int loaded = std::min(needed, state.reserveAmmo);
+			state.currentAmmo += loaded;
+			state.reserveAmmo -= loaded;
 			state.isReloading = false;
-			state.reloadTimer = 0;
-			std::cout << std::format("[WeaponSystem] reload done  ammo={}/{}\n", state.currentAmmo, state.reserveAmmo);
+			std::cout << "[Weapon] reload done ammo=" << state.currentAmmo << "/" << state.reserveAmmo << std::endl;
 		}
 	}
-	else
+
+	// 开始换弹：R 按下沿，或弹匣打空自动换弹
+	const bool reloadPressed = wantReload && !state.reloadHeldLastFrame;
+	const bool autoReload = state.currentAmmo <= 0;
+	if (!state.isReloading && (reloadPressed || autoReload)
+		&& state.currentAmmo < basic.maxAmmo && state.reserveAmmo > 0)
 	{
-		if (state.currentAmmo <= 0 && state.reserveAmmo > 0)
-		{
-			state.isReloading = true;
-			state.reloadTimer = Tool::GetTimestampMilliseconds();
-			std::cout << std::format("[WeaponSystem] auto reload start ammo={}/{}\n", state.currentAmmo, state.reserveAmmo);
-			if (AnimatorEventHelper::HasAnimatorGroup(weapon))
-			{
-				AnimatorEventHelper::ResetAnimatorGroup(weapon);
-				AnimatorEventHelper::PlayAnimator(weapon, "Reload");
-			}
-		}
+		state.isReloading = true;
+		state.reloadRemaining = std::max(0.0f, static_cast<float>(basic.reloadTime) / 1000.0f);
+		std::cout << "[Weapon] reload start (" << state.reloadRemaining << "s)" << std::endl;
 	}
+
+	// 开火：半自动只认按下沿；连发按住按冷却连射（三连发暂按连发处理）
+	if (!state.isReloading && state.currentAmmo > 0 && state.fireCooldown <= 0.0f && wantFire)
+	{
+		const bool single = basic.fireMode == WeaponBasic::Single;
+		if (!single || !state.fireHeldLastFrame)
+			fireOnce(player, weapon, basic, state);
+	}
+
+	state.fireHeldLastFrame = wantFire;
+	state.reloadHeldLastFrame = wantReload;
 }
 
-void WeaponSystem::fireBullet(Entity& shooter, WeaponBasic& basic, WeaponState& state)
+void WeaponSystem::fireOnce(Entity player, Entity weapon, const WeaponBasic& basic, WeaponState& state)
 {
 	state.currentAmmo -= 1;
-	state.lastFireTime = Tool::GetTimestampMilliseconds();
-	std::cout << std::format("[WeaponSystem] Fire ammo={}/{}\n", state.currentAmmo, state.reserveAmmo);
+	state.fireCooldown = std::max(0.0f, static_cast<float>(basic.fireRate) / 1000.0f);
 
-	auto fireRayCast = [&](const glm::vec3& origin, const glm::vec3& end)-> void
+	glm::vec3 origin(0.0f);
+	glm::vec3 direction(0.0f, 0.0f, 1.0f);
+	glm::quat rotation;
+	glm::vec3 scale;
+	bool hasOrigin = false;
+
+	// 优先用主相机：玩家眼睛位置 + 相机前向（准星指向哪里就打到哪里）
+	const Entity camera = m_world->GetMainCameraEntity();
+	if (camera && m_world->GetWorldTransformNow(camera, origin, rotation, scale))
+	{
+		direction = glm::normalize(rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+		hasOrigin = true;
+	}
+	else if (m_world->GetWorldTransformNow(player, origin, rotation, scale))
+	{
+		origin += rotation * glm::vec3(0.0f, 0.7f, 0.0f); // 无相机时退回玩家眼睛高度
+		direction = glm::normalize(rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+		hasOrigin = true;
+	}
+
+	WeaponShootEvent event{};
+	event.source = player;
+	event.weapon = weapon;
+	event.origin = origin;
+	event.direction = direction;
+
+	if (hasOrigin)
+	{
+		if (auto* physicsSystem = m_world->getSystem<PhysicsSystem>())
 		{
-			auto* physicSystem = m_world->getSystem<PhysicsSystem>();
-			if (physicSystem)
+			const float range = std::max(0.0f, basic.range);
+			const std::vector<RaycastHit> hits = physicsSystem->raycastAll(origin, origin + direction * range);
+			for (const RaycastHit& hit : hits)
 			{
-				m_world->Emit<WeaponShootEvent>(WeaponShootEvent{ .source = shooter });
-				RaycastHit res = physicSystem->raycast(origin, end);
-				if (res.hit && res.hitEntity)
-				{
-					std::cout << std::format("[WeaponSystem] Fire hit entityid={} distance={}\n", res.hitEntity.getId(), res.distance);
+				if (!hit.hit || !hit.hitEntity)
+					continue;
+				// 射线起点在玩家自己胶囊里：跳过射手自身，继续找后面的命中
+				if (hit.hitEntity == player || hit.hitEntity.hasComponent<TagPlayer>())
+					continue;
 
-					if (res.hitEntity.hasComponent<TagCharacter>())
+				event.hit = true;
+				event.hitEntity = hit.hitEntity;
+				event.hitPoint = hit.hitPoint;
+				event.hitNormal = hit.hitNormal;
+
+				if (hit.hitEntity.hasComponent<TagCharacter>())
+				{
+					if (auto* health = hit.hitEntity.tryGetComponent<Health>(); health && health->isAlive() && !health->isInvulnerable)
 					{
-						auto* health = res.hitEntity.tryGetComponent<Health>();
-						if (health && !(health->isInvulnerable))
-						{
-							m_world->Emit<DamageEvent>(DamageEvent{
-								.target = res.hitEntity,
-								.source = shooter,
-								.damage = basic.damage
-								});
-							return;
-						}
+						m_world->Emit<DamageEvent>(DamageEvent{
+							.target = hit.hitEntity,
+							.source = player,
+							.damage = basic.damage
+						});
 					}
 				}
+				break; // 第一个命中（角色或掩体）挡住子弹
 			}
-		};
-
-	if (shooter.hasComponent<Transform>())
-	{
-		// 枪口射线起点/朝向取射手的世界位姿
-		glm::vec3 origin;
-		glm::quat worldRotation;
-		glm::vec3 worldScale;
-		if (!m_world->GetWorldTransformNow(shooter, origin, worldRotation, worldScale))
-			return;
-
-		glm::vec3 forward = glm::normalize(worldRotation * glm::vec3(0, 0, 1));
-		glm::vec3 end = origin + std::max(0.f, basic.range) * forward;
-
-		fireRayCast(origin, end);
+		}
 	}
-}
 
+	m_world->Emit<WeaponShootEvent>(event);
+
+	std::cout << "[Weapon] fire ammo=" << state.currentAmmo << "/" << state.reserveAmmo;
+	if (event.hit)
+		std::cout << " hit=" << event.hitEntity.getId() << " at (" << event.hitPoint.x << ", " << event.hitPoint.y << ", " << event.hitPoint.z << ")";
+	else
+		std::cout << " hit=none";
+	std::cout << std::endl;
+}

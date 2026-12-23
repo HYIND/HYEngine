@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #define GLM_ENABLE_EXPERIMENTAL
 #include "glm\glm.hpp"
 #include "glm/gtc/quaternion.hpp"
@@ -12,7 +13,7 @@
 
 extern class SkinnedModel;
 
-struct RenderSkinnedModel : public Renderable
+struct HY_ENGINE_API RenderSkinnedModel : public Renderable
 {
 	std::shared_ptr<SkinnedModel> model;
 	std::unordered_map<uint32_t, AssetGUID> materialOverrideGUIDs;

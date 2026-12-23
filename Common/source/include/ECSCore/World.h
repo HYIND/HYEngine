@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "Entity.h"
 #include "View.h"
 #include "Types.h"
@@ -29,7 +30,7 @@ class ComponentManager;
 class SystemManager;
 class TransformSystem;
 
-class World {
+class HY_ENGINE_API World {
 
 public:
 	World();

@@ -1,11 +1,12 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/VKCore/CoreGeneral.h"
 #include "VKCommandBuffer.h"
 
 namespace VKWrapper {
-	class IVKResource
+	class HY_ENGINE_API IVKResource
 	{
 	public:
 		virtual ~IVKResource() = default;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #define GLM_ENABLE_EXPERIMENTAL
 #include "glm/glm.hpp"
 #include "glm/gtc/matrix_transform.hpp"
@@ -10,7 +11,7 @@
 #include "Components/Parent.h"
 
 // 场景树的世界矩阵缓存：由 TransformSystem 按 Parent 链求值写回。
-struct WorldTransform : public IComponent
+struct HY_ENGINE_API WorldTransform : public IComponent
 {
 	glm::mat4 matrix = glm::mat4(1.0f);
 };

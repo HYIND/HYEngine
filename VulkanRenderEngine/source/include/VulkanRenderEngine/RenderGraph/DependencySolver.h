@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "RenderGraphContext.h"
 #include "PassNode.h"
 #include <vector>
@@ -20,7 +21,7 @@ namespace RenderGraph
 		bool isRead = false;
 	};
 
-	class DependencySolver
+	class HY_ENGINE_API DependencySolver
 	{
 	public:
 		static std::vector<PassNode*> SortPasses(std::vector<PassNode*>& passes);

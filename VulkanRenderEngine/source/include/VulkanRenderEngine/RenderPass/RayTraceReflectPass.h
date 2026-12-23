@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/RenderPass/RayTraceGeneralPass.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
@@ -7,7 +8,7 @@
 #include "VulkanRenderEngine/General/IndirectUpsample.h"
 #include "VulkanRenderEngine/General/TemporalAccumulate.h"
 
-class RayTraceReflectPass :public RenderPassBase
+class HY_ENGINE_API RayTraceReflectPass :public RenderPassBase
 {
 public:
 	RayTraceReflectPass(const std::string& rayTraceComputerShaderPath);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 #include "Helper/AudioTool.h"
 #include "Audio/Components/AudioSource.h"
@@ -8,7 +9,7 @@
 #include <mutex>
 #include <vector>
 
-class AudioSystem :public System
+class HY_ENGINE_API AudioSystem :public System
 {
 public:
 	explicit AudioSystem(std::shared_ptr<AudioDevice> audioDevice, std::function<std::shared_ptr<AudioInfo>(const std::string&)> audioResolver = {});

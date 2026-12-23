@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <array>
 #include <unordered_map>
 #include <cassert>
@@ -8,7 +9,7 @@
 #include "ComponentTypes.h"
 #include "IComponent.h"
 
-class IComponentArray {
+class HY_ENGINE_API IComponentArray {
 public:
 	virtual ~IComponentArray() = default;
 	virtual void removeComponent(const Entity& entity) = 0;

@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 #include "VKRenderPass.h"
@@ -9,7 +10,7 @@ namespace VKWrapper
 	class VKRenderPass;
 
 	// ---------- FrameBuffer 配置 ----------
-	struct FrameBufferConfig {
+	struct HY_ENGINE_API FrameBufferConfig {
 		VKCore::VulkanDevice* device = nullptr;
 		VKRenderPass* renderPass = nullptr;
 		glm::ivec2 size = glm::ivec2(1);
@@ -17,7 +18,7 @@ namespace VKWrapper
 		uint32_t layers = 1;
 	};
 
-	class VKFrameBuffer 
+	class HY_ENGINE_API VKFrameBuffer 
 	{
 	public:
 		VKFrameBuffer() = default;

@@ -1,8 +1,9 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 
-class SegmentBufferBase
+class HY_ENGINE_API SegmentBufferBase
 {
 public:
 	SegmentBufferBase() = default;

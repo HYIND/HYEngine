@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <memory>
 #include <vector>
 
@@ -12,7 +13,7 @@
 #undef GetCurrentTime
 #endif
 
-class Animator
+class HY_ENGINE_API Animator
 {
 public:
 	Animator(std::shared_ptr<AnimationClip> animation, std::shared_ptr<Skeleton> skeleton);

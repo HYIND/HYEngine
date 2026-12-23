@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include <d3d11.h>
 #include <d3d11_1.h>
@@ -16,7 +17,7 @@ struct SharedTexture {
 };
 
 // 创建共享纹理
-std::shared_ptr<SharedTexture> CreateSharedTexture(
+HY_ENGINE_API std::shared_ptr<SharedTexture> CreateSharedTexture(
 	ID3D11Device* pD3DDevice,
 	uint32_t width,
 	uint32_t height,
@@ -24,4 +25,4 @@ std::shared_ptr<SharedTexture> CreateSharedTexture(
 );
 
 // 释放共享纹理
-void ReleaseSharedTexture(SharedTexture* pTexture);
+HY_ENGINE_API void ReleaseSharedTexture(SharedTexture* pTexture);

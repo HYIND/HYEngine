@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/RenderPass/RTCoreRayTraceGeneralPass.h"
 #include "RenderPassBase.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
@@ -9,7 +10,7 @@
 #include "VulkanRenderEngine/General/TemporalAccumulate.h"
 #include "VulkanRenderEngine/General/IndirectSignalDenoiser.h"
 
-class RTCoreRayTraceGIPass :public RenderPassBase
+class HY_ENGINE_API RTCoreRayTraceGIPass :public RenderPassBase
 {
 public:
 	RTCoreRayTraceGIPass(

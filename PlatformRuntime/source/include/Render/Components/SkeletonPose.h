@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/General/VKRenderContext.h"
 #include "ECSCore/IComponent.h"
 #include "ECSCore/Entity.h"
@@ -11,7 +12,7 @@
 
 // 当前骨架姿态的渲染快照。
 // 这里存的是骨架每个节点的**全局变换**（不含逆绑定矩阵）
-struct SkeletonPose :public IComponent
+struct HY_ENGINE_API SkeletonPose :public IComponent
 {
 	SkeletonPose() = default;
 

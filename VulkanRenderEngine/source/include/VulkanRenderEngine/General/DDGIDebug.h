@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -18,7 +19,7 @@ enum class DDGIProbeDrawMode : uint32_t
 	Distance = 2		// 按各方向的平均命中距离着色
 };
 
-struct DDGIDebugSettings
+struct HY_ENGINE_API DDGIDebugSettings
 {
 	bool drawProbes = false;
 	DDGIProbeDrawMode drawMode = DDGIProbeDrawMode::Irradiance;
@@ -34,7 +35,7 @@ struct DDGIDebugSettings
 	glm::vec2 leakPixelUV = glm::vec2(0.5f);	// 视口内归一化坐标
 };
 
-struct DDGILeakProbe
+struct HY_ENGINE_API DDGILeakProbe
 {
 	glm::vec3 position = glm::vec3(0.0f);
 	uint32_t volumeIndex = 0;			// 本条记录所属体积在 DDGILeakResult::volumeIds 里的下标
@@ -50,7 +51,7 @@ struct DDGILeakProbe
 	bool valid = false;					// 探针是否已更新过
 };
 
-struct DDGILeakResult
+struct HY_ENGINE_API DDGILeakResult
 {
 	bool valid = false;
 	uint32_t frameIndex = 0;
@@ -64,7 +65,7 @@ struct DDGILeakResult
 	std::vector<DDGILeakProbe> probes;
 };
 
-struct DDGIVolumeRuntimeInfo
+struct HY_ENGINE_API DDGIVolumeRuntimeInfo
 {
 	uint32_t id = 0;
 	bool cascade = false;
@@ -90,7 +91,7 @@ struct DDGIRuntimeStats
 };
 
 // 自动重定位结果的烘焙：按体积内线性下标存放，xyz = 偏移（米），w = 已更新次数（0 = 无效）
-struct DDGIBakeResult
+struct HY_ENGINE_API DDGIBakeResult
 {
 	uint64_t requestId = 0;
 	uint32_t volumeId = 0;

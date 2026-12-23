@@ -254,6 +254,9 @@
     <ClCompile Include="source\src\AudioAssetEditor.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="..\VulkanRenderEngine\header_only_impl.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="source\include\PropertiesHelper.inl">

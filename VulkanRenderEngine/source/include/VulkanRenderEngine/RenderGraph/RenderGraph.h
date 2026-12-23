@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "RenderGraphContext.h"
 #include "RenderGraphResourceManager.h"
@@ -11,7 +12,7 @@
 namespace RenderGraph
 {
 
-	class Graph
+	class HY_ENGINE_API Graph
 	{
 	public:
 		Graph(const std::string& name = "");

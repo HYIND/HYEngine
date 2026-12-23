@@ -1,11 +1,12 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/VKWrapper/VKCommandBuffer.h"
 
 constexpr inline int __default_shadow_side = 1024;
 
-class Light
+class HY_ENGINE_API Light
 {
 public:
 	Light();
@@ -48,7 +49,7 @@ protected:
 	float _volumetricScatteringIntensity = 1.0f;
 };
 
-class DirLight :public Light
+class HY_ENGINE_API DirLight :public Light
 {
 public:
 	DirLight(const glm::vec3& direction,
@@ -97,9 +98,9 @@ struct CascadeSplit
 
 // 把 [near, far] 按 lambda 混合对数/均匀切成 cascadeCount 段。
 // 选级和阴影绘制必须用同一份切分，所以放在这里共用，不要各处再写一遍。
-std::vector<CascadeSplit> CalculateCascadeSplit(float fov, float aspect, float nearPlane, float farPlane, uint32_t cascadeCount, float lambda = 0.75f);
+HY_ENGINE_API std::vector<CascadeSplit> CalculateCascadeSplit(float fov, float aspect, float nearPlane, float farPlane, uint32_t cascadeCount, float lambda = 0.75f);
 
-class PointLight :public Light
+class HY_ENGINE_API PointLight :public Light
 {
 public:
 	PointLight(const glm::vec3& position,
@@ -128,7 +129,7 @@ private:
 	float _cdIntensity;
 };
 
-class SpotLight :public Light
+class HY_ENGINE_API SpotLight :public Light
 {
 public:
 	SpotLight(const glm::vec3& position,
@@ -180,7 +181,7 @@ private:
 
 class Texture2D;
 
-class AreaLight :public Light
+class HY_ENGINE_API AreaLight :public Light
 {
 public:
 	AreaLight(const glm::vec3& position,

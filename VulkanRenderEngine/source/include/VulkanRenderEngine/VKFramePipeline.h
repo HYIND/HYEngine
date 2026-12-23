@@ -1,4 +1,5 @@
 #pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 
 #include "VulkanRenderEngine/VKContext.h"
@@ -36,7 +37,7 @@
 // ---------------------------------------------------------------------------------------------------
 
 // 多帧同步：每帧一条时间线，第 k 段做完就把自己的时间线推到 k；下一帧进第 k 段前等上一帧的时间线到 k
-struct FlightSync
+struct HY_ENGINE_API FlightSync
 {
     std::shared_ptr<VKWrapper::VKTimelineSemaphore> preFrameTimeLine;
     std::shared_ptr<VKWrapper::VKTimelineSemaphore> curframeTimeLine;
@@ -70,7 +71,7 @@ struct FlightSync
 };
 
 // 阶段挂在一帧上的私有数据（每帧一份）
-struct FrameStageData
+struct HY_ENGINE_API FrameStageData
 {
     virtual ~FrameStageData() = default;
 };
@@ -103,7 +104,7 @@ struct FrameJob
     }
 };
 
-class IFrameStage
+class HY_ENGINE_API IFrameStage
 {
 public:
     virtual ~IFrameStage() = default;
@@ -123,7 +124,7 @@ public:
     virtual void Execute(FrameJob& job, uint32_t stageIndex) = 0;
 };
 
-class VKFramePipeline
+class HY_ENGINE_API VKFramePipeline
 {
 public:
     using ImageCallback = std::function<void(std::shared_ptr<Texture2D>, std::shared_ptr<RenderState>)>;

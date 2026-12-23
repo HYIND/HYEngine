@@ -1,8 +1,9 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 
-class LifetimeSystem :public System
+class HY_ENGINE_API LifetimeSystem :public System
 {
 public:
 	virtual void update(float dt) override;

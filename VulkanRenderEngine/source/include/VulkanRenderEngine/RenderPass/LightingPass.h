@@ -1,12 +1,13 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/General/RenderState.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include "RenderPassBase.h"
 
-class LightingPass :public RenderPassBase
+class HY_ENGINE_API LightingPass :public RenderPassBase
 {
 public:
 	LightingPass(const std::string& computeShaderPath);

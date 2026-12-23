@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "AssetMeta.h"
 #include "AssetObject.h"
 #include "AssetLoader.h"
@@ -7,14 +8,14 @@
 
 #include <atomic>
 
-class IAssetFullPathProvider
+class HY_ENGINE_API IAssetFullPathProvider
 {
 public:
 	virtual ~IAssetFullPathProvider() = default;
 	virtual std::string GetFullPath(const AssetPath& assetPath) = 0;
 };
 
-class AssetStroage :public std::enable_shared_from_this<AssetStroage>
+class HY_ENGINE_API AssetStroage :public std::enable_shared_from_this<AssetStroage>
 {
 public:
 	using AssetRequest = std::shared_ptr<AssetLoadTask<std::shared_ptr<AssetObject>>>;

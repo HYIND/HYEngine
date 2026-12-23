@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "glm\glm.hpp"
 #include "VulkanRenderEngine/General/RenderItem.h"
 #include "VulkanRenderEngine/General/RenderState.h"
@@ -7,7 +8,7 @@
 #include "RenderPassBase.h"
 #include <vector>
 
-class PreCalculatePass :public RenderPassBase
+class HY_ENGINE_API PreCalculatePass :public RenderPassBase
 {
 public:
 	PreCalculatePass();

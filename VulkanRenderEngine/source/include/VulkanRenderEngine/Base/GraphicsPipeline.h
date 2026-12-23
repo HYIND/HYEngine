@@ -1,29 +1,13 @@
-﻿#pragma once
+#pragma once
 
+#include "EngineExport.h"
 #include "Pipeline.h"
 
-struct GraphicsPipelineConfig : public PipelineConfig
+struct HY_ENGINE_API GraphicsPipelineConfig : public PipelineConfig
 {
-	inline static vk::PipelineColorBlendAttachmentState DefaultColorAttachmentBlend =
-		vk::PipelineColorBlendAttachmentState()
-		.setColorBlendOp(vk::BlendOp::eAdd)
-		.setAlphaBlendOp(vk::BlendOp::eAdd)
-		.setSrcColorBlendFactor(vk::BlendFactor::eSrcAlpha)
-		.setDstColorBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
-		.setSrcAlphaBlendFactor(vk::BlendFactor::eSrcAlpha)
-		.setDstAlphaBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
-		.setColorWriteMask(vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA);
+	static vk::PipelineColorBlendAttachmentState DefaultColorAttachmentBlend;
 
-	inline static vk::PipelineColorBlendAttachmentState DefaultColorAttachmentTransparentBlend =
-		vk::PipelineColorBlendAttachmentState()
-		.setColorBlendOp(vk::BlendOp::eAdd)
-		.setAlphaBlendOp(vk::BlendOp::eAdd)
-		.setSrcColorBlendFactor(vk::BlendFactor::eSrcAlpha)
-		.setDstColorBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
-		.setSrcAlphaBlendFactor(vk::BlendFactor::eSrcAlpha)
-		.setDstAlphaBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
-		.setBlendEnable(vk::True)
-		.setColorWriteMask(vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA);
+	static vk::PipelineColorBlendAttachmentState DefaultColorAttachmentTransparentBlend;
 
 	struct GraphicsPipelineCreateInfoPack
 	{
@@ -121,7 +105,7 @@ struct GraphicsPipelineConfig : public PipelineConfig
 	GraphicsPipelineConfig& AddAnimationDataBinding() { PipelineConfig::AddAnimationDataBinding(); return *this; }
 };
 
-class GraphicsPipeline : public Pipeline
+class HY_ENGINE_API GraphicsPipeline : public Pipeline
 {
 public:
 	GraphicsPipeline();

@@ -1,11 +1,12 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "glm/glm.hpp"
 #include "ECSCore/IComponent.h"
 #include "ECSCore/Entity.h"
 
 // Camera behavior shared by the editor and game, so it is an engine component.
-struct CameraFollow : public IComponent
+struct HY_ENGINE_API CameraFollow : public IComponent
 {
 	Entity target;
 	glm::vec3 offset = glm::vec3(-1.0f, 3.0f, -3.0f);

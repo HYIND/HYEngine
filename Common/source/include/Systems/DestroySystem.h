@@ -1,8 +1,9 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 
-class DestroySystem : public System
+class HY_ENGINE_API DestroySystem : public System
 {
 public:
 	virtual void preUpdate(float deltaTime)override;

@@ -1,7 +1,8 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "Pipeline.h"
 
-struct RayTracingPipelineConfig :public PipelineConfig
+struct HY_ENGINE_API RayTracingPipelineConfig :public PipelineConfig
 {
 	std::string raygenPath;      // .rgen  - 光线生成
 	std::string missPath;        // .rmiss - 未命中（miss 索引 0）
@@ -55,7 +56,7 @@ struct SBTRegionData
 	VkStridedDeviceAddressRegionKHR callableRegion;
 };
 
-class RayTracingPipeline : public Pipeline {
+class HY_ENGINE_API RayTracingPipeline : public Pipeline {
 public:
 	RayTracingPipeline();
 	~RayTracingPipeline() override;
@@ -90,7 +91,7 @@ private:
 	SBTRegionData _regions;
 };
 
-class RayTracingBindingRecord :public BindingRecord
+class HY_ENGINE_API RayTracingBindingRecord :public BindingRecord
 {
 public:
 	RayTracingBindingRecord() = default;

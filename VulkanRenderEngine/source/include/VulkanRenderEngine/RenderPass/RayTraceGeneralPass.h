@@ -1,12 +1,13 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/General/RayTraceGeneralData.h"
 #include "VulkanRenderEngine/General/GeneralSegmentBuffer.h"
 #include "RenderPassBase.h"
 
 class RayTraceGeneralPass;
 
-class RayTraceGeneralBuffer
+class HY_ENGINE_API RayTraceGeneralBuffer
 {
 public:
 	RayTraceGeneralBuffer();
@@ -28,7 +29,7 @@ private:
 	friend RayTraceGeneralPass;
 };
 
-class RayTraceGeneralPass :public RenderPassBase
+class HY_ENGINE_API RayTraceGeneralPass :public RenderPassBase
 {
 public:
 	RayTraceGeneralPass();

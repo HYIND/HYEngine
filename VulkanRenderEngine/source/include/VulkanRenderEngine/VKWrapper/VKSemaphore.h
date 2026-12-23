@@ -1,10 +1,11 @@
 #pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 
 namespace VKWrapper
 {
-	class VKSemaphore
+	class HY_ENGINE_API VKSemaphore
 	{
 	public:
 		vk::Semaphore GetHandle() const;
@@ -19,7 +20,7 @@ namespace VKWrapper
 		bool _isTimeline = false;
 	};
 
-	class VKBinarySemaphore : public VKSemaphore
+	class HY_ENGINE_API VKBinarySemaphore : public VKSemaphore
 	{
 	public:
 		VKBinarySemaphore(VKCore::VulkanDevice* device);
@@ -30,7 +31,7 @@ namespace VKWrapper
 		vk::Result Create(VKCore::VulkanDevice* device);
 	};
 
-	class VKTimelineSemaphore : public VKSemaphore
+	class HY_ENGINE_API VKTimelineSemaphore : public VKSemaphore
 	{
 	public:
 		VKTimelineSemaphore(VKCore::VulkanDevice* device, const uint64_t initialValue = 0);

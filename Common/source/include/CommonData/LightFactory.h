@@ -1,10 +1,11 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "glm/glm.hpp"
 #include "ECSCore/Entity.h"
 #include "ECSCore/World.h"
 
-class LightFactory
+class HY_ENGINE_API LightFactory
 {
 public:
 	static Entity CreateDirLight(

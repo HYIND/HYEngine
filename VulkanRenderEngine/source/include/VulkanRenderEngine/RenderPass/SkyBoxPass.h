@@ -1,11 +1,12 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/Base/Light.h"
 #include "VulkanRenderEngine/General/RenderState.h"
 #include "RenderPassBase.h"
 
-class SkyBoxPreCalculatePass :public RenderPassBase
+class HY_ENGINE_API SkyBoxPreCalculatePass :public RenderPassBase
 {
 public:
 	SkyBoxPreCalculatePass();
@@ -19,7 +20,7 @@ private:
 	uint64_t _skyCubeRevision = 0;	// 天空盒资产切换时递增，跨帧保存在 Pass 里（RenderState 每帧新建）
 };
 
-class SkyBoxPass :public RenderPassBase
+class HY_ENGINE_API SkyBoxPass :public RenderPassBase
 {
 public:
 	SkyBoxPass(const std::string& computeShaderPath);

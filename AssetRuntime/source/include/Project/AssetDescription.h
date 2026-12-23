@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "AssetMeta.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include "VulkanRenderEngine/Base/Material.h"
@@ -12,7 +13,7 @@
 #include <unordered_map>
 #include <utility>
 
-class AssetDescription
+class HY_ENGINE_API AssetDescription
 {
 public:
 	virtual ~AssetDescription() = default;
@@ -20,7 +21,7 @@ public:
 	virtual bool SaveToFile(const std::string& filePath) = 0;
 };
 
-class StaticMeshAssetDescription : public AssetDescription
+class HY_ENGINE_API StaticMeshAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -34,7 +35,7 @@ private:
 	std::vector<AssetPath> _paths;
 };
 
-class TextureAssetDescription : public AssetDescription
+class HY_ENGINE_API TextureAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -53,7 +54,7 @@ private:
 
 // Sprite：原始图片文件 + 导入配置 + 区域列表，和 AnimatedImage 一样一个原始文件对应一个元文件，不依赖 Texture 资产。
 // 导入配置只有采样过滤和 sRGB：环绕固定 ClampToEdge、不生成 mip、不开各向异性（区域挨着区域，这些都会采到相邻区域）
-class SpriteAssetDescription : public AssetDescription
+class HY_ENGINE_API SpriteAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -76,7 +77,7 @@ private:
 // AnimatedImage：原始动图文件 + 导入配置。
 // 导入配置只管"图像数据怎么上 GPU"：采样过滤和是否 sRGB；
 // 怎么播（循环几次、多快、从哪帧开始）是 AnimatedImagePlayer 组件 / UI 节点的事，不放在资产里
-class AnimatedImageAssetDescription : public AssetDescription
+class HY_ENGINE_API AnimatedImageAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -93,7 +94,7 @@ private:
 	TextureConfig _config;
 };
 
-class AudioAssetDescription : public AssetDescription
+class HY_ENGINE_API AudioAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -107,7 +108,7 @@ private:
 	AssetPath _path;
 };
 
-class MaterialAssetDescription : public AssetDescription
+class HY_ENGINE_API MaterialAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -128,7 +129,7 @@ private:
 // 粒子发射器：纯虚拟资产，没有物理源文件，不需要强类型字段——EmitterParams 的编解码已经在
 // NParticleEmitterParamsCodec 里实现（借用组件编解码器），这里只是原样存一份 JSON，和
 // SceneAssetDescription 是同一个套路。
-class ParticleEmitterAssetDescription : public AssetDescription
+class HY_ENGINE_API ParticleEmitterAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -141,7 +142,7 @@ private:
 	nlohmann::json _json = nlohmann::json::object();
 };
 
-class StaticModelAssetDescription : public AssetDescription
+class HY_ENGINE_API StaticModelAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -159,7 +160,7 @@ private:
 	std::unordered_map<uint32_t, AssetGUID> _dependencyMaterial;
 };
 
-class SceneAssetDescription : public AssetDescription
+class HY_ENGINE_API SceneAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -172,7 +173,7 @@ private:
 	nlohmann::json _json = nlohmann::json::object();
 };
 
-class ScriptAssetDescription : public AssetDescription
+class HY_ENGINE_API ScriptAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -185,7 +186,7 @@ private:
 	std::string _source;
 };
 
-class SkinnedMeshAssetDescription : public AssetDescription
+class HY_ENGINE_API SkinnedMeshAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -199,7 +200,7 @@ private:
 	std::vector<AssetPath> _paths;
 };
 
-class SkinnedModelAssetDescription : public AssetDescription
+class HY_ENGINE_API SkinnedModelAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -217,7 +218,7 @@ private:
 	std::unordered_map<uint32_t, AssetGUID> _dependencyMaterial;
 };
 
-class SkeletonAssetDescription : public AssetDescription
+class HY_ENGINE_API SkeletonAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;
@@ -231,7 +232,7 @@ private:
 	AssetPath _path;
 };
 
-class AnimationClipAssetDescription : public AssetDescription
+class HY_ENGINE_API AnimationClipAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;

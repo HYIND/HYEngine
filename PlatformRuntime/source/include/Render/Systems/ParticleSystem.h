@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineExport.h"
 #include "ECSCore/System.h"
 #include "ECSCore/Types.h"
 #include "Render/Components/ParticleEmitter.h"
@@ -7,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-class ParticleSystem :public System
+class HY_ENGINE_API ParticleSystem :public System
 {
 public:
 	ParticleSystem();

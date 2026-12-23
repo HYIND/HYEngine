@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "EngineExport.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 #include "VKFrameBuffer.h"
@@ -10,7 +11,7 @@ namespace VKWrapper
 
 	class VKFrameBuffer;
 
-	struct RenderPassConfig {
+	struct HY_ENGINE_API RenderPassConfig {
 		// ---------- 核心数据 ----------
 		VKCore::VulkanDevice* device = nullptr;
 
@@ -89,7 +90,7 @@ namespace VKWrapper
 		void UpdateSubpassPointers();
 	};
 
-	class VKRenderPass {
+	class HY_ENGINE_API VKRenderPass {
 	public:
 		VKRenderPass() = default;
 		~VKRenderPass();

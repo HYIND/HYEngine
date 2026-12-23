@@ -1,10 +1,11 @@
 ﻿#pragma once
 
+#include "EngineExport.h"
 #include "Components/Transform.h"
 #include "ECSCore/IComponent.h"
 #include "glm/glm.hpp"
 
-struct Movement :public IComponent
+struct HY_ENGINE_API Movement :public IComponent
 {
 	glm::vec3 currentMoveDirection = glm::vec3(0.f);
 
