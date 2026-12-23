@@ -1563,7 +1563,9 @@ namespace
 	// 正在输入文字（重命名等）、有弹窗或菜单打开、正在拖手柄或框选时不响应
 	void HandleDeleteShortcut(EditorApp* app)
 	{
-		if (!app || !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+		if (!app || app->Scene().GetEditorState() == EditorWorldState::Playing)
+			return;
+		if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
 			return;
 		const ImGuiIO& io = ImGui::GetIO();
 		if (io.WantTextInput || ImGuizmo::IsUsing() || s_boxSelect.armed
@@ -2399,6 +2401,10 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 			worldAccess.reset(new World::EditorAccess(viewportWorld->AcquireEditorAccess()));
 	};
 	acquireWorld();
+	const EditorWorldState editorState = editorApp->Scene().GetEditorState();
+	// 只在 Playing 下隐藏编辑态叠加（gizmo、图标、包围盒、轮廓线、物理碰撞体等）并屏蔽拾取与拖放交互；
+	// Editing / Paused 保持原样，回到编辑态后自动恢复。
+	const bool showEditorOverlays = editorState != EditorWorldState::Playing;
 	// 鼠标在视口画面上（上一帧的矩形）或正在框选时不让左键拖动移动窗口，标题栏 / 标签照常能拖
 	{
 		const ImVec2 mouse = ImGui::GetMousePos();
@@ -2407,7 +2413,8 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 			&& mouse.x < s_lastViewportRect.max.x && mouse.y < s_lastViewportRect.max.y;
 		ImGui::Begin("Scene View", nullptr, (overViewport || s_boxSelect.armed) ? ImGuiWindowFlags_NoMove : ImGuiWindowFlags_None);
 	}
-	HandleDeleteShortcut(editorApp);
+	if (showEditorOverlays)
+		HandleDeleteShortcut(editorApp);
 
 	ImGuizmo::BeginFrame();
 	ImGuizmo::SetDrawlist();
@@ -2428,7 +2435,13 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 	SyncSelection(editorApp->GetWorld());
 
 	// 3D 拾取（点选 / 框选）的异步结果：提交后选中没被别处改过才应用（手柄、属性面板等本帧就能看到新选中）
-	if (std::vector<Entity> picked3D; Poll3DPick(editorApp, picked3D))
+	if (!showEditorOverlays)
+	{
+		// Play：不接收拾取结果，上一帧在途的请求直接取消
+		if (s_pending3DPick.active)
+			Cancel3DPick(editorApp);
+	}
+	else if (std::vector<Entity> picked3D; Poll3DPick(editorApp, picked3D))
 	{
 		if (s_selectionVersion == s_pending3DPick.selectionVersion)
 		{
@@ -2446,25 +2459,35 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 	// 选中描边：把当前选中推给渲染器（内容没变时什么都不做）。本帧稍后点击改的选中，下一帧推送
 	if (auto channel = GetViewportChannel(editorApp))
 	{
-		World* world = editorApp->GetWorld();
-		// 主选中（主色描边）：手柄所在的实体；都没有变换组件时用列表第一个
-		const Entity anchor = ResolveGizmoTargets().anchor;
-		const Entity primary = anchor ? anchor : selectedEntity;
-		const bool valid = primary && world && world->IsValidWorldEntity(primary);
-		const uint32_t id = valid ? static_cast<uint32_t>(primary.getId()) : UINT32_MAX;
-		// 拖动结束（松手 / 取消）时清掉拖放状态，免得高亮残留
-		if (!ImGui::GetDragDropPayload())
-			EndDragHover(editorApp);
-		std::vector<uint32_t> ids;
-		for (const Entity& e : s_selection)
+		if (!showEditorOverlays)
 		{
-			if (world && world->IsValidWorldEntity(e))
-				ids.push_back(static_cast<uint32_t>(e.getId()));
+			// Play：推空选中，渲染器的选中轮廓线 / 遮罩自然不画
+			if (!ImGui::GetDragDropPayload())
+				EndDragHover(editorApp);
+			channel->SetSelection({}, UINT32_MAX);
 		}
-		// 脚本 / UI / 材质拖在网格上方：把它当成非主选中一起描边，提示会挂到哪个物体上
-		if (Entity highlight = DragHighlightEntity(editorApp))
-			ids.push_back(static_cast<uint32_t>(highlight.getId()));
-		channel->SetSelection(std::move(ids), id);
+		else
+		{
+			World* world = editorApp->GetWorld();
+			// 主选中（主色描边）：手柄所在的实体；都没有变换组件时用列表第一个
+			const Entity anchor = ResolveGizmoTargets().anchor;
+			const Entity primary = anchor ? anchor : selectedEntity;
+			const bool valid = primary && world && world->IsValidWorldEntity(primary);
+			const uint32_t id = valid ? static_cast<uint32_t>(primary.getId()) : UINT32_MAX;
+			// 拖动结束（松手 / 取消）时清掉拖放状态，免得高亮残留
+			if (!ImGui::GetDragDropPayload())
+				EndDragHover(editorApp);
+			std::vector<uint32_t> ids;
+			for (const Entity& e : s_selection)
+			{
+				if (world && world->IsValidWorldEntity(e))
+					ids.push_back(static_cast<uint32_t>(e.getId()));
+			}
+			// 脚本 / UI / 材质拖在网格上方：把它当成非主选中一起描边，提示会挂到哪个物体上
+			if (Entity highlight = DragHighlightEntity(editorApp))
+				ids.push_back(static_cast<uint32_t>(highlight.getId()));
+			channel->SetSelection(std::move(ids), id);
+		}
 	}
 
 	// DDGI：推送调试设置（可视化、选中体积 / 探针、漏光像素）、处理烘焙结果
@@ -2473,7 +2496,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 	// 阴影调试：只对选中的、启用了的方向光生效。选中别的实体 / 灯被禁用时渲染器收到 UINT32_MAX，按正常画面显示
 	{
 		uint32_t shadowDebugEntity = UINT32_MAX;
-		if (selectedEntity && selectedEntity.isValid())
+		if (showEditorOverlays && selectedEntity && selectedEntity.isValid())
 		{
 			if (auto* light = selectedEntity.tryGetComponent<RenderLight>())
 			{
@@ -2491,7 +2514,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 
 	{
 		const ImVec2 mouse = ImGui::GetMousePos();
-		const bool inside = viewportSize.x > 0 && viewportSize.y > 0
+		const bool inside = showEditorOverlays && viewportSize.x > 0 && viewportSize.y > 0
 			&& mouse.x >= viewportPos.x && mouse.y >= viewportPos.y
 			&& mouse.x < viewportPos.x + viewportSize.x && mouse.y < viewportPos.y + viewportSize.y
 			&& ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
@@ -2499,7 +2522,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 			(mouse.y - viewportPos.y) / std::max(1.0f, viewportSize.y)));
 	}
 
-	if (WantToAddDirLight || WantToAddPointLight || WantToAddSpotLight || WantToAddAreaLight || WantToAddCube || WantToAddSphere || WantToAddEmptyEntity || WantToAddDDGIVolume)
+	if (showEditorOverlays && (WantToAddDirLight || WantToAddPointLight || WantToAddSpotLight || WantToAddAreaLight || WantToAddCube || WantToAddSphere || WantToAddEmptyEntity || WantToAddDDGIVolume))
 	{
 		// 落点：视口中心的网格表面（实体 ID 缓冲拾取，异步，一般 2 ~ 3 帧）。结果到之前菜单的请求保留，下一帧再来
 		glm::vec3 position(0.f);
@@ -2761,7 +2784,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 
 
 		acquireWorld();
-		if (ImGui::BeginDragDropTarget())
+		if (showEditorOverlays && ImGui::BeginDragDropTarget())
 		{
 			// 拖在视口上方的每一帧：持续拾取鼠标下的目标，松手时直接用（见 DragHoverPick）
 			const ImVec2 dropMouse = ImGui::GetMousePos();
@@ -2821,7 +2844,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 		const bool hasCamera = editorApp->GetCameraSnapshot(view, projection, cameraPosition, cameraDirection);
 
 		// 没有网格的 3D 实体的图标（先画，2D 包围盒和手柄盖在上面）。点选在下面的点击处理里，用本帧算出的屏幕矩形
-		if (hasCamera && editorApp->GetLayerVisibility().layer3D)
+		if (showEditorOverlays && hasCamera && editorApp->GetLayerVisibility().layer3D)
 		{
 			glm::mat4 projGL = projection;
 			projGL[1][1] *= -1;
@@ -2831,7 +2854,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 			ViewportIcons::Clear();
 
 		// 选中物体的包围盒（先画，手柄盖在上面）：2D 精灵 / 动图画矩形，3D 静态模型画 OBB。对应的层关掉时不画
-		if (!s_selection.empty() && g_showSelectionBounds)
+		if (showEditorOverlays && !s_selection.empty() && g_showSelectionBounds)
 		{
 			const auto boundsVisibility = editorApp->GetLayerVisibility();
 			if (boundsVisibility.layer2D)
@@ -2845,7 +2868,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 		}
 
 		// 物理碰撞体（Bullet 里实际的碰撞形状），画在手柄下面。3D 层关掉时不画
-		if (hasCamera && editorApp->GetLayerVisibility().layer3D)
+		if (showEditorOverlays && hasCamera && editorApp->GetLayerVisibility().layer3D)
 		{
 			glm::mat4 projGL = projection;
 			projGL[1][1] *= -1;
@@ -2856,7 +2879,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 		const GizmoTargets gizmoTargets = ResolveGizmoTargets();
 		// 本帧 gizmo 是否占用了鼠标（正在拖 / 悬停在手柄上）。面光源角点手柄据此让位
 		bool gizmoEngagedThisFrame = false;
-		if (gizmoTargets.anchor && (gizmoTargets.is2D || hasCamera))
+		if (showEditorOverlays && gizmoTargets.anchor && (gizmoTargets.is2D || hasCamera))
 		{
 			if (gizmoTargets.is2D)
 			{
@@ -2907,14 +2930,14 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 		// 以前它排在 Manipulate 之前,点击那一帧 IsUsing() 还是 false,角点先抢到点击、gizmo 同时也认为按在了轴上,
 		// 于是两者一同进入拖拽 —— 一次拖动把矩形尺寸和位置都改了。
 		// 画在后面的附带好处:手柄用的 transform 已经是本帧拖拽后的结果,不再滞后一帧
-		if (!s_selection.empty() && hasCamera && editorApp->GetLayerVisibility().layer3D)
+		if (showEditorOverlays && !s_selection.empty() && hasCamera && editorApp->GetLayerVisibility().layer3D)
 		{
 			glm::mat4 projGL = projection;
 			projGL[1][1] *= -1;
 			DrawAreaLightGizmo(editorApp, s_selection, projGL * view, viewportPos, viewportSize, gizmoEngagedThisFrame);
 		}
 
-		if (hasCamera)
+		if (showEditorOverlays && hasCamera)
 		{
 			glm::mat4 projGL = projection;
 			projGL[1][1] *= -1;
@@ -2952,9 +2975,9 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 
 		// 播放态下引擎输入要一直保持激活：第一人称视角锁定鼠标后 ImGui 光标不在视口上，
 		// IsItemHovered() 会变 false，若不强制激活，按键/鼠标增量会被输入上下文清掉，角色不能动也不能开枪。
-		const bool playing = editorApp->Scene().GetEditorState() == EditorWorldState::Playing;
+		const bool playing = editorState == EditorWorldState::Playing;
 		editorApp->Scene().SetInputActive(playing || ImGui::IsItemHovered());
-		if (ImGui::IsItemHovered())
+		if (showEditorOverlays && ImGui::IsItemHovered())
 		{
 			ImGuiIO& io = ImGui::GetIO();
 			ImVec2 mousePos = ImGui::GetMousePos();
@@ -3021,9 +3044,14 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 			}
 		}
 
-		// 点选 / 框选：松手时结算（框选时画框）
-		UpdateBoxSelect(editorApp, viewportPos, viewportSize);
+		// 点选 / 框选：松手时结算（框选时画框）；Playing 下不结算并清掉残留的按下状态
+		if (showEditorOverlays)
+			UpdateBoxSelect(editorApp, viewportPos, viewportSize);
+		else
+			s_boxSelect.armed = false;
 
+		if (showEditorOverlays)
+		{
 		std::string sceneLabel;
 		if (m_currentSceneAssetGuid.empty())
 		{
@@ -3055,6 +3083,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 		ImGui::TextWrapped("%s", text.c_str());
 		ImGui::PopStyleColor();
+		}
 
 		ImGui::PopItemFlag();
 	}

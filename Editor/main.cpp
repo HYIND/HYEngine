@@ -163,10 +163,20 @@ namespace
 	EditorCursorCaptureState g_cursorCapture;
 }
 
+// Play 的宿主输入裁决（宿主模式 ∩ 模块请求）只约束 Playing 状态；编辑态 / 暂停态下
+// 键鼠始终归编辑器自己（编辑相机移动、视口拾取、UI），不能被 Play 的残留状态挡住。
+static bool IsPlayingInputGateActive()
+{
+	auto* app = EditorApp::Instance();
+	return app && app->Scene().GetEditorState() == EditorWorldState::Playing;
+}
+
 static bool ShouldForwardKeyboardInput()
 {
 	auto* app = EditorApp::Instance();
-	if (g_editorInputContext == nullptr || !app || !app->Scene().GetHostInputState().ShouldForwardKeyboardInput())
+	if (g_editorInputContext == nullptr || !app)
+		return false;
+	if (IsPlayingInputGateActive() && !app->Scene().GetHostInputState().ShouldForwardKeyboardInput())
 		return false;
 
 	// 正在文本框里打字时，按键归 UI，不该带着相机/角色跑；
@@ -183,7 +193,11 @@ static bool ShouldForwardKeyboardInput()
 static bool ShouldForwardMouseInput()
 {
 	auto* app = EditorApp::Instance();
-	return g_editorInputContext != nullptr && app && app->Scene().GetHostInputState().ShouldForwardMouseInput();
+	if (g_editorInputContext == nullptr || !app)
+		return false;
+	if (IsPlayingInputGateActive() && !app->Scene().GetHostInputState().ShouldForwardMouseInput())
+		return false;
+	return true;
 }
 
 static void glfw_key_callback(GLFWwindow* /*window*/, int key, int /*scancode*/, int action, int mods)
@@ -557,7 +571,7 @@ int ImGuiMain()
 				// 锁定态下虚拟光标坐标是不断累加的大数，UI 不需要、也不该拿它做命中测试。
 				inputContext->SetMousePosition(-1.0f, -1.0f);
 			}
-			else if (hostInput.ShouldForwardMouseInput())
+			else if (ShouldForwardMouseInput())
 			{
 				double cursorX = 0.0;
 				double cursorY = 0.0;

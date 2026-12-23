@@ -727,13 +727,43 @@ void ImguiLayout::DrawPlayControls(EditorApp* editorApp, ProjectManager* project
 	ImGui::Begin("##PlayControls", nullptr,
 		ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
 		| ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
-	const float controlsWidth = ImGui::CalcTextSize("Paused").x + ImGui::GetStyle().ItemSpacing.x
-		+ ImGui::CalcTextSize("Resume").x + ImGui::GetStyle().FramePadding.x * 2.f
-		+ ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize("Stop").x + ImGui::GetStyle().FramePadding.x * 2.f;
-	ImGui::SetCursorPosX((ImGui::GetWindowWidth() - controlsWidth) * 0.5f);
+	const EditorWorldState editorState = editorApp->Scene().GetEditorState();
+	const bool playing = editorState == EditorWorldState::Playing;
+	const bool inputDetached = editorApp->Scene().GetHostInputMode() == EditorInputMode::EditorInput;
+	const char* detachHint = inputDetached
+		? "Ctrl+Alt+Shift+E / 点击视口 返回游戏输入"
+		: "Ctrl+Alt+Shift+E 释放鼠标";
+	const char* stateLabel = editorState == EditorWorldState::Playing ? "Playing" :
+		editorState == EditorWorldState::Paused ? "Paused" : "Editing";
+	const char* primaryLabel = editorState == EditorWorldState::Editing ? "Play" :
+		editorState == EditorWorldState::Playing ? "Pause" : "Resume";
+	const ImGuiStyle& style = ImGui::GetStyle();
+	const float checkboxBaseWidth = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x;
+	auto buttonWidth = [&](const char* label) { return ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.f; };
+	auto checkboxWidth = [&](const char* label) { return checkboxBaseWidth + ImGui::CalcTextSize(label).x; };
+	// 整行内容一起居中：状态 + 快捷键提示 + 播放按钮 + 视口显示开关 + 物理调试工具条
+	float rowWidth = ImGui::CalcTextSize(stateLabel).x;
+	if (playing)
+		rowWidth += 8.0f + ImGui::CalcTextSize(detachHint).x;
+	rowWidth += style.ItemSpacing.x + buttonWidth(primaryLabel);
+	if (editorState != EditorWorldState::Editing)
+		rowWidth += style.ItemSpacing.x + buttonWidth("Stop");
+	rowWidth += 24.0f + checkboxWidth("3D")
+		+ style.ItemSpacing.x + checkboxWidth("2D")
+		+ style.ItemSpacing.x + checkboxWidth("UI")
+		+ 16.0f + checkboxWidth("图标")
+		+ style.ItemSpacing.x + checkboxWidth("包围盒")
+		+ 16.0f + ImGui::GetFontSize() * 4.0f + style.ItemInnerSpacing.x + ImGui::CalcTextSize("碰撞体").x;
+	if (PhysicsDebugView::GetMode() != PhysicsDebugView::Mode::Off)
+		rowWidth += style.ItemSpacing.x + checkboxWidth("AABB") + style.ItemSpacing.x + checkboxWidth("接触点");
+	ImGui::SetCursorPosX(std::max(0.0f, (ImGui::GetWindowWidth() - rowWidth) * 0.5f));
 	ImGui::AlignTextToFramePadding();
-	ImGui::TextUnformatted(editorApp->Scene().GetEditorState() == EditorWorldState::Playing ? "Playing" :
-		editorApp->Scene().GetEditorState() == EditorWorldState::Paused ? "Paused" : "Editing");
+	ImGui::TextUnformatted(stateLabel);
+	if (playing)
+	{
+		ImGui::SameLine(0.0f, 8.0f);
+		ImGui::TextDisabled("%s", detachHint);
+	}
 	ImGui::SameLine();
 	if (editorApp->Scene().GetEditorState() == EditorWorldState::Editing)
 	{
