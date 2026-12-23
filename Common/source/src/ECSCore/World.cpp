@@ -8,6 +8,8 @@
 #include "ECSCore/SystemManager.h"
 
 #include "ECSCore/EventSystem.h"
+#include "Systems/TransformSystem.h"
+#include "CommonComponent.h"
 
 thread_local bool isProcessCommandsThread = false;
 
@@ -19,6 +21,8 @@ World::World() {
 	m_systemManager->setWorld(*this);
 
 	m_eventsystem = std::make_unique<EventSystem>();
+
+	m_transformSystem = &registerSystem<TransformSystem>(TransformSystem::Priority);
 }
 
 World::~World() {
@@ -30,13 +34,20 @@ World::~World() {
 		delete m_entityManager;
 }
 
+void World::MarkStructureChanged()
+{
+	++m_structureVersion;
+}
+
 // 创建Entity
 Entity World::createEntity() {
+	++m_structureVersion;
 	return Entity(this, m_entityManager->createEntity());
 }
 
 // 批量创建
 std::vector<Entity> World::createEntities(uint32_t count) {
+	++m_structureVersion;
 	std::vector<Entity> entities;
 	auto ids = m_entityManager->createMultiple(count);
 	for (auto id : ids)
@@ -52,6 +63,7 @@ void World::destroyEntity(const Entity& entity) {
 
 	if (entity)
 	{
+		++m_structureVersion;
 		m_componentManager->entityDestroyed(entity); // 清理组件
 		m_entityManager->destroyEntity(entity.getId()); // 销毁实体
 	}
@@ -91,6 +103,7 @@ bool World::removeComponentByTypeID(const Entity& entity, ComponentTypeID compon
 		return false;
 
 	m_entityManager->removeComponent(entity.getId(), slot);
+	++m_structureVersion;
 	return true;
 }
 
@@ -129,6 +142,7 @@ Entity World::DuplicateEntity(const Entity& srcEntity)
 
 
 	EntityID newEntityId = m_entityManager->createEntity();
+	++m_structureVersion;
 	Entity newEntity(this, newEntityId);
 	if (!newEntity)
 		return newEntity;
@@ -277,6 +291,8 @@ bool World::isRunning() const { return m_isRunning; }
 
 uint64_t World::getFrameCount() const { return m_frameCount; }
 
+uint64_t World::GetStructureVersion() const { return m_structureVersion; }
+
 float World::getDeltaTime() const { return m_deltaTime; }
 
 void World::setTimeScale(float scale)
@@ -321,6 +337,250 @@ void World::SetMainCamera(const Entity& entity)
 Entity World::GetMainCameraEntity() const { return m_MainCameraEntity; }
 
 bool World::HasMainCameraEntity() const { return m_MainCameraEntity.isValid(); }
+
+void World::RefreshSceneTree()
+{
+	if (m_transformSystem)
+		m_transformSystem->RefreshSceneTree();
+}
+
+const std::vector<SceneTreeNode>& World::GetSceneTreeNodes() const
+{
+	static const std::vector<SceneTreeNode> kEmpty;
+	return m_transformSystem ? m_transformSystem->GetOrderedNodes() : kEmpty;
+}
+
+bool World::IsDescendant(const Entity& candidateAncestor, const Entity& entity) const
+{
+	if (!candidateAncestor || !entity)
+		return false;
+	Entity current = entity;
+	// 限深防御：数据成环时不会死循环
+	for (uint32_t depth = 0; depth < MAX_ENTITIES; ++depth)
+	{
+		if (current == candidateAncestor)
+			return true;
+		auto* parentComp = current.tryGetComponent<Parent>();
+		if (!parentComp || !parentComp->parent)
+			return false;
+		current = parentComp->parent;
+	}
+	return false;
+}
+
+bool World::SetParent(const Entity& child, const Entity& parent)
+{
+	if (!IsValidWorldEntity(child) || !child.hasComponent<Transform>())
+		return false;
+	if (!parent)
+	{
+		ClearParent(child);
+		return true;
+	}
+	if (!IsValidWorldEntity(parent) || !parent.hasComponent<Transform>())
+		return false;
+	if (IsDescendant(child, parent))
+		return false;
+
+	auto* parentComp = child.tryGetComponent<Parent>();
+	if (!parentComp)
+	{
+		parentComp = &child.addComponent<Parent>();
+		parentComp->parent = parent;
+		return true;	// addComponent 已让结构版本自增
+	}
+	if (parentComp->parent == parent)
+		return true;
+	parentComp->parent = parent;
+	// 只是改 Parent 字段不会触发组件增删，这里显式通知结构变化
+	MarkStructureChanged();
+	return true;
+}
+
+void World::ClearParent(const Entity& child)
+{
+	if (child && child.hasComponent<Parent>())
+		child.removeComponent<Parent>();
+}
+
+bool World::SetParentKeepWorldTransform(const Entity& child, const Entity& parent)
+{
+	if (!IsValidWorldEntity(child) || !child.hasComponent<Transform>())
+		return false;
+	const glm::mat4 childWorld = ComputeWorldMatrix(child);
+	glm::mat4 newLocal = childWorld;
+	if (parent)
+	{
+		if (!IsValidWorldEntity(parent) || !parent.hasComponent<Transform>())
+			return false;
+		if (IsDescendant(child, parent))
+			return false;
+		newLocal = glm::inverse(ComputeWorldMatrix(parent)) * childWorld;
+	}
+	if (!SetParent(child, parent))
+		return false;
+	child.getComponent<Transform>().SetMatrix(newLocal);
+	return true;
+}
+
+void World::DestroyEntitySubtree(const Entity& entity)
+{
+	if (!IsValidWorldEntity(entity))
+		return;
+
+	// 先收集再删：删除父节点会清掉组件，不能边遍历边改
+	std::vector<Entity> toDestroy;
+	for (const Entity& e : getAllEntity())
+	{
+		if (e != entity && IsDescendant(entity, e))
+			toDestroy.push_back(e);
+	}
+	for (const Entity& e : toDestroy)
+	{
+		if (IsValidWorldEntity(e))
+			destroyEntity(e);
+	}
+	if (IsValidWorldEntity(entity))
+		destroyEntity(entity);
+}
+
+Entity World::DuplicateEntitySubtree(const Entity& entity, std::vector<Entity>* outNewEntities)
+{
+	if (!IsValidWorldEntity(entity))
+		return Entity();
+
+	// 收集根和所有子孙，按“父 -> 子”组织（getAllEntity 顺序不保证父子相邻）
+	std::vector<Entity> oldEntities;
+	oldEntities.push_back(entity);
+	for (const Entity& e : getAllEntity())
+	{
+		if (e != entity && IsDescendant(entity, e))
+			oldEntities.push_back(e);
+	}
+	std::vector<int32_t> oldToIndex(MAX_ENTITIES, -1);
+	for (int32_t i = 0; i < static_cast<int32_t>(oldEntities.size()); ++i)
+	{
+		const EntityID id = oldEntities[i].getId();
+		if (id < oldToIndex.size())
+			oldToIndex[id] = i;
+	}
+	std::vector<std::vector<int32_t>> children(oldEntities.size());
+	for (int32_t i = 1; i < static_cast<int32_t>(oldEntities.size()); ++i)
+	{
+		int32_t parentIndex = 0;	// 直接父节点不在子树里时按根的子节点处理（数据异常兜底）
+		if (auto* parentComp = oldEntities[i].tryGetComponent<Parent>(); parentComp && parentComp->parent)
+		{
+			const EntityID pid = parentComp->parent.getId();
+			if (pid < oldToIndex.size() && oldToIndex[pid] >= 0)
+				parentIndex = oldToIndex[pid];
+		}
+		children[parentIndex].push_back(i);
+	}
+
+	std::vector<Entity> newEntities(oldEntities.size());
+	std::vector<int32_t> order;
+	order.reserve(oldEntities.size());
+	newEntities[0] = DuplicateEntity(entity);	// 根沿用原实体的 Parent，副本与原实体同级
+	order.push_back(0);
+	for (size_t head = 0; head < order.size(); ++head)
+	{
+		const int32_t oldIndex = order[head];
+		const Entity newParent = newEntities[oldIndex];
+		if (!newParent)
+			continue;
+		for (int32_t childIndex : children[oldIndex])
+		{
+			Entity newChild = DuplicateEntity(oldEntities[childIndex]);
+			if (!newChild)
+				continue;
+			// DuplicateEntity 把 Parent 原样复制成了老父节点，这里改成对应的副本
+			if (newChild.hasComponent<Parent>())
+				SetParent(newChild, newParent);
+			else
+			{
+				auto& parentComp = newChild.addComponent<Parent>();
+				parentComp.parent = newParent;
+			}
+			newEntities[childIndex] = newChild;
+			order.push_back(childIndex);
+		}
+	}
+
+	if (outNewEntities)
+	{
+		outNewEntities->clear();
+		outNewEntities->reserve(order.size());
+		for (int32_t index : order)
+			outNewEntities->push_back(newEntities[index]);
+	}
+	return newEntities[0];
+}
+
+glm::mat4 World::GetWorldMatrixNow(const Entity& entity) const
+{
+	return ComputeWorldMatrix(entity);
+}
+
+glm::mat4 World::GetWorldMatrixCached(const Entity& entity) const
+{
+	if (entity)
+	{
+		if (auto* worldTransform = entity.tryGetComponent<WorldTransform>())
+			return worldTransform->matrix;
+	}
+	return ComputeWorldMatrix(entity);
+}
+
+namespace
+{
+	bool DecomposeWorldTRS(const glm::mat4& world, glm::vec3& position, glm::quat& rotation, glm::vec3& scale)
+	{
+		glm::vec3 skew;
+		glm::vec4 perspective;
+		glm::vec3 worldScale;
+		glm::quat worldRotation;
+		glm::vec3 worldPosition;
+		if (!glm::decompose(world, worldScale, worldRotation, worldPosition, skew, perspective))
+			return false;
+		position = worldPosition;
+		rotation = worldRotation;
+		scale = worldScale;
+		return true;
+	}
+}
+
+bool World::GetWorldTransformNow(const Entity& entity, glm::vec3& position, glm::quat& rotation, glm::vec3& scale) const
+{
+	if (!IsValidWorldEntity(entity) || !entity.hasComponent<Transform>())
+		return false;
+	return DecomposeWorldTRS(GetWorldMatrixNow(entity), position, rotation, scale);
+}
+
+bool World::GetWorldTransformCached(const Entity& entity, glm::vec3& position, glm::quat& rotation, glm::vec3& scale) const
+{
+	if (!IsValidWorldEntity(entity) || !entity.hasComponent<Transform>())
+		return false;
+	return DecomposeWorldTRS(GetWorldMatrixCached(entity), position, rotation, scale);
+}
+
+bool World::SetWorldTransform(const Entity& entity, const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale)
+{
+	if (!IsValidWorldEntity(entity) || !entity.hasComponent<Transform>())
+		return false;
+	const glm::mat4 world = glm::translate(glm::mat4(1.0f), position)
+		* glm::mat4_cast(rotation)
+		* glm::scale(glm::mat4(1.0f), scale);
+
+	glm::mat4 local = world;
+	if (auto* parentComp = entity.tryGetComponent<Parent>())
+	{
+		const Entity parent = parentComp->parent;
+		if (parent && IsValidWorldEntity(parent) && parent.hasComponent<Transform>())
+			local = glm::inverse(ComputeWorldMatrix(parent)) * world;
+	}
+	entity.getComponent<Transform>().SetMatrix(local);
+	return true;
+}
 
 std::future<void> World::SubmitCommand(std::move_only_function<void()> command)
 {

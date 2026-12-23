@@ -38,8 +38,16 @@ void HealthSystem::processDamageEvent(Entity source, Entity target, int damage)
 				.cause = EntityDeathEvent::DeathCause::HealthDepleted,
 				.killer = source
 			};
-			if (auto* trans = target.tryGetComponent<Transform>())
-				event.deathPosition = trans->position;
+			// 死亡位置按世界坐标上报（实体可能挂在父节点下）
+			{
+				glm::vec3 worldPosition;
+				glm::quat worldRotation;
+				glm::vec3 worldScale;
+				if (m_world->GetWorldTransformNow(target, worldPosition, worldRotation, worldScale))
+					event.deathPosition = worldPosition;
+				else if (auto* trans = target.tryGetComponent<Transform>())
+					event.deathPosition = trans->position;
+			}
 			m_world->Emit<EntityDeathEvent>(event);
 		}
 	}

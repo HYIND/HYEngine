@@ -664,46 +664,9 @@ void RenderSystem::ProcessDebugLines(std::shared_ptr<Render::Render2DFrameData> 
 	framebuffer->hasContent = true;
 }
 
-namespace
-{
-	// attachToCamera：模型的 Transform 按相机局部空间解释（位置 x=右 / y=上 / z=前），
-	// 世界矩阵 = 相机位姿（位置 + 与 view 一致的朝向）* 局部变换 * 模型附加矩阵。
-	// 相机位姿每帧从主相机实体取，所以模型自动跟随相机平移 / 转向，不需要场景层级。
-	glm::mat4 BuildModelWorldTransform(
-		const Transform& transform,
-		const glm::mat4& extraTransform,
-		bool attachToCamera,
-		Entity maincamera
-	)
-	{
-		if (!attachToCamera || !maincamera || !maincamera.hasComponents<Transform, CameraComponent>())
-			return transform.GetMatrix() * extraTransform;
-
-		const auto& cameraTransform = maincamera.getComponent<Transform>();
-		const auto& cameraComponent = maincamera.getComponent<CameraComponent>();
-
-		glm::vec3 front = cameraTransform.GetDirection();
-		glm::vec3 up = cameraComponent.worldUp;
-		glm::vec3 right;
-		CameraHelper::SanitizeBasis(front, up, right);
-
-		const glm::vec3 local = transform.position;
-		const glm::vec3 worldPosition = cameraTransform.position
-			+ right * local.x + up * local.y + front * local.z;
-
-		// Transform 的 +Z 是朝向；先对齐相机朝向，再叠加模型局部旋转
-		const glm::quat cameraRotation = glm::quatLookAt(-front, up);
-		const glm::quat worldRotation = cameraRotation * transform.rotation;
-
-		return glm::translate(glm::mat4(1.0f), worldPosition)
-			* glm::toMat4(worldRotation)
-			* glm::scale(glm::mat4(1.0f), transform.scale)
-			* extraTransform;
-	}
-}
-
 void RenderSystem::ProcessStaticModel(std::shared_ptr<Render3DFrameData> framebuffer, Entity maincamera)
 {
+	(void)maincamera;
 	auto view = m_world->getViewWith<Transform, RenderStaticModel>();
 	std::vector<std::shared_ptr<VKRenderContext::RenderContext>> temp;
 	temp.reserve(view.size());
@@ -713,7 +676,7 @@ void RenderSystem::ProcessStaticModel(std::shared_ptr<Render3DFrameData> framebu
 
 		auto renderdata = std::make_shared<VKRenderContext::StaticModelRenderData>();
 
-		renderdata->transform = BuildModelWorldTransform(transform, renderModel.trans, renderModel.attachToCamera, maincamera);
+		renderdata->transform = m_world->GetWorldMatrixCached(entity) * renderModel.trans;
 		renderdata->transformHistory = renderModel.transformHistory;
 		renderdata->entityId = entity.getId();
 		renderdata->overlayTarget = renderModel.overlayTarget;
@@ -738,6 +701,7 @@ void RenderSystem::ProcessModel(std::shared_ptr<Render::Render3DFrameData> frame
 
 void RenderSystem::ProcessSkinnedModel(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera)
 {
+	(void)maincamera;
 	auto view = m_world->getViewWith<Transform, RenderSkinnedModel>();
 	if (view.empty())
 		return;
@@ -757,7 +721,7 @@ void RenderSystem::ProcessSkinnedModel(std::shared_ptr<Render::Render3DFrameData
 
 		auto renderdata = std::make_shared<VKRenderContext::SkinnedModelRenderData>();
 
-		renderdata->transform = BuildModelWorldTransform(transform, renderModel.trans, renderModel.attachToCamera, maincamera);
+		renderdata->transform = m_world->GetWorldMatrixCached(entity) * renderModel.trans;
 		renderdata->transformHistory = renderModel.transformHistory;
 		renderdata->entityId = entity.getId();
 		renderdata->overlayTarget = renderModel.overlayTarget;
@@ -836,8 +800,17 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 	temp.reserve(views.size());
 	for (auto [entity, transform, renderLight] : views)
 	{
+		(void)transform;
 		if (!renderLight.visible)
 			continue;
+
+		// 灯光位置/朝向/缩放都取世界变换（跟随父级）
+		glm::vec3 lightPosition;
+		glm::quat lightRotation;
+		glm::vec3 lightScale;
+		if (!m_world->GetWorldTransformNow(entity, lightPosition, lightRotation, lightScale))
+			continue;
+		const glm::vec3 lightDirection = glm::normalize(lightRotation * glm::vec3(0.0f, 0.0f, 1.0f));
 
 		static auto setLightBaseParams = [](Light* light, BaseLightData* data) {
 			light->SetColor(data->color);
@@ -856,8 +829,9 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 		{
 			if (auto data = renderLight.GetData<DirectionalLightData>())
 			{
-				auto postion = transform.position;
-				auto direction = transform.GetDirection();
+				auto postion = lightPosition;
+				(void)postion;
+				auto direction = lightDirection;
 
 				auto renderdata = std::make_shared<VKRenderContext::DirLightRenderData>();
 				renderdata->light = std::make_shared<DirLight>(direction, data->color, data->luxIntensity);
@@ -880,8 +854,9 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 		{
 			if (auto data = renderLight.GetData<PointLightData>())
 			{
-				auto position = transform.position;
-				auto direction = transform.GetDirection();
+				auto position = lightPosition;
+				auto direction = lightDirection;
+				(void)direction;
 
 				auto renderdata = std::make_shared<VKRenderContext::PointLightRenderData>();
 				renderdata->light = std::make_shared<PointLight>(position, data->color, data->cdIntensity);
@@ -900,8 +875,8 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 		{
 			if (auto data = renderLight.GetData<SpotLightData>())
 			{
-				auto position = transform.position;
-				auto direction = transform.GetDirection();
+				auto position = lightPosition;
+				auto direction = lightDirection;
 
 				auto renderdata = std::make_shared<VKRenderContext::SpotLightRenderData>();
 				renderdata->light = std::make_shared<SpotLight>(position, direction, data->cutOffAngle, data->outercutOffAngle, data->color, data->cdIntensity);
@@ -920,16 +895,16 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 		{
 			if (auto data = renderLight.GetData<AreaLightData>())
 			{
-				auto position = transform.position;
+				auto position = lightPosition;
 				// 和编辑器 gizmo 的实时预览(EffectiveAreaLightSize)保持一致:缩放手柄拖拽过程中,scale 还没被清零归一,渲染要跟手响应
-				const glm::vec3 scaleAbs = glm::abs(transform.scale);
+				const glm::vec3 scaleAbs = glm::abs(lightScale);
 
 				// 纹理面光源:OpenScene 时已经加载好、生成过 mip 的纹理挂在同一个 entity 的 AreaLightTextureRuntime 上,
 				// 这里只读现成结果,不做任何加载。没挂这个组件(纯色光源,或贴图GUID为空)时为空,CalcAreaLight 走纯色分支。
 				auto* textureRuntime = entity.tryGetComponent<AreaLightTextureRuntime>();
 
 				auto renderdata = std::make_shared<VKRenderContext::AreaLightRenderData>();
-				renderdata->light = std::make_shared<AreaLight>(position, transform.rotation, data->width * scaleAbs.x, data->height * scaleAbs.y, data->color, data->cdIntensity, data->twoSided, textureRuntime ? textureRuntime->texture : nullptr);
+				renderdata->light = std::make_shared<AreaLight>(position, lightRotation, data->width * scaleAbs.x, data->height * scaleAbs.y, data->color, data->cdIntensity, data->twoSided, textureRuntime ? textureRuntime->texture : nullptr);
 				setLightBaseParams(renderdata->light.get(), data);
 				// 面光源阴影(EVSM)专属参数:构造函数不收这些(有默认值),统一在这里把数据层的值灌进去。
 				// setter 自己会 clamp,这里的 data 也可能来自 UI 的半成品或老场景
@@ -1026,15 +1001,22 @@ void RenderSystem::ProcessDDGIVolume(std::shared_ptr<Render::Render3DFrameData> 
 	std::vector<DDGIVolumeDesc> temp;
 	for (auto [entity, transform, volume] : view)
 	{
+		(void)transform;
 		if (!volume.visible)
+			continue;
+
+		glm::vec3 volumeCenter;
+		glm::quat volumeRotation;
+		glm::vec3 volumeScale;
+		if (!m_world->GetWorldTransformNow(entity, volumeCenter, volumeRotation, volumeScale))
 			continue;
 
 		DDGIVolumeDesc desc;
 		desc.id = DDGIVolumeIdFromEntity(entity.getId());
-		desc.center = transform.position;
+		desc.center = volumeCenter;
 		desc.spacing = volume.spacing;
 		// Gizmo 缩放拖动期间 scale != 1：按缩放实时预览，松开时编辑器把它折算进 counts
-		desc.counts = glm::uvec3(glm::clamp(glm::round(glm::vec3(volume.counts) * glm::abs(transform.scale)),
+		desc.counts = glm::uvec3(glm::clamp(glm::round(glm::vec3(volume.counts) * glm::abs(volumeScale)),
 			glm::vec3(1.0f), glm::vec3(255.0f)));
 		desc.priority = volume.priority;
 		desc.fadeCells = volume.fadeCells;
@@ -1049,12 +1031,14 @@ void RenderSystem::ProcessDDGIVolume(std::shared_ptr<Render::Render3DFrameData> 
 
 void RenderSystem::SyncGLCamera(std::shared_ptr<Render3DFrameData> framebuffer, Entity maincamera)
 {
-	auto& trans = maincamera.getComponent<Transform>();
 	auto& camCom = maincamera.getComponent<CameraComponent>();
+	const glm::mat4 cameraWorld = m_world->GetWorldMatrixCached(maincamera);
+	const glm::vec3 cameraPosition(cameraWorld[3]);
+	const glm::vec3 cameraFront = glm::normalize(glm::mat3(cameraWorld) * glm::vec3(0.0f, 0.0f, 1.0f));
 
-	CameraFrontData data(trans.GetDirection(), camCom.worldUp);
+	CameraFrontData data(cameraFront, camCom.worldUp);
 
-	framebuffer->position = trans.position;
+	framebuffer->position = cameraPosition;
 	framebuffer->direction = data.cameraFront;
 	framebuffer->directionUp = data.cameraUp;
 	framebuffer->directionRight = data.cameraRight;

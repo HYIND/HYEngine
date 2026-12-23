@@ -57,8 +57,10 @@ namespace
 		EntityID entity = std::numeric_limits<EntityID>::max();
 		int corner = -1;			// 0..3, matches the corner order used when drawing the handles
 		ImVec2 mouseStart = ImVec2(0, 0);	// screen pos at the moment the handle was clicked; the drag delta is measured from here, not from the rect center
-		float startWidth = 1.0f;
+		float startWidth = 1.0f;					// 世界空间宽度（已乘世界缩放）
 		float startHeight = 1.0f;
+		float widthScale = 1.0f;					// 世界缩放（用于把世界尺寸换算回 AreaLightData 的本地尺寸）
+		float heightScale = 1.0f;
 		glm::vec3 planeOrigin = glm::vec3(0.0f);	// light center at drag start
 		glm::vec3 right = glm::vec3(1, 0, 0), up = glm::vec3(0, 1, 0);	// unit axes at drag start
 	};
@@ -149,8 +151,10 @@ namespace
 					float newHeight = s_areaLightDrag.startHeight + 2.0f * signY * dy;
 					newWidth = std::clamp(newWidth, 0.05f, 1000.0f);
 					newHeight = std::clamp(newHeight, 0.05f, 1000.0f);
+					const float widthScale = s_areaLightDrag.widthScale;
+					const float heightScale = s_areaLightDrag.heightScale;
 
-					world->SubmitCommand([entityId = s_areaLightDrag.entity, newWidth, newHeight](World& w)
+					world->SubmitCommand([entityId = s_areaLightDrag.entity, newWidth, newHeight, widthScale, heightScale](World& w)
 						{
 							Entity e(&w, entityId);
 							if (!e.isValid())
@@ -159,8 +163,8 @@ namespace
 							auto* area = light ? light->GetData<AreaLightData>() : nullptr;
 							if (area)
 							{
-								area->width = newWidth;
-								area->height = newHeight;
+								area->width = newWidth / widthScale;
+								area->height = newHeight / heightScale;
 							}
 						});
 				}
@@ -171,21 +175,28 @@ namespace
 		for (const Entity& entity : selection)
 		{
 			const auto* light = entity.tryGetComponent<RenderLight>();
-			const auto* transform = entity.tryGetComponent<Transform>();
-			if (!light || !transform || light->type != LightType::Area)
+			if (!light || light->type != LightType::Area || !world)
 				continue;
 			const auto* area = light->GetData<AreaLightData>();
 			if (!area)
 				continue;
+			// 世界位姿（跟随父节点）；世界缩放随缩放手柄实时变化
+			glm::vec3 worldPosition, worldScale;
+			glm::quat worldRotation;
+			if (!world->GetWorldTransformNow(entity, worldPosition, worldRotation, worldScale))
+				continue;
 
-			const glm::mat3 rot = glm::mat3_cast(transform->rotation);
+			const glm::mat3 rot = glm::mat3_cast(worldRotation);
 			const glm::vec3 rightUnit = rot * glm::vec3(1.0f, 0.0f, 0.0f);
 			const glm::vec3 upUnit = rot * glm::vec3(0.0f, 1.0f, 0.0f);
-			const glm::vec2 effectiveSize = EffectiveAreaLightSize(*area, transform);	// tracks scale gizmo drag live
+			const glm::vec3 absScale = glm::abs(worldScale);
+			const float widthScale = std::max(absScale.x, 1.0e-4f);
+			const float heightScale = std::max(absScale.y, 1.0e-4f);
+			const glm::vec2 effectiveSize(area->width * widthScale, area->height * heightScale);
 			const glm::vec3 right = rightUnit * (effectiveSize.x * 0.5f);
 			const glm::vec3 up = upUnit * (effectiveSize.y * 0.5f);
 			const glm::vec3 normal = rot * glm::vec3(0.0f, 0.0f, 1.0f);
-			const glm::vec3& center = transform->position;
+			const glm::vec3& center = worldPosition;
 
 			// Corner order: 0=++ 1=-+ 2=-- 3=+- (right, up), matching signX/signY in the drag logic above.
 			const glm::vec3 corners[4] = {
@@ -218,8 +229,10 @@ namespace
 					s_areaLightDrag.entity = entity.getId();
 					s_areaLightDrag.corner = i;
 					s_areaLightDrag.mouseStart = mouse;
-					s_areaLightDrag.startWidth = area->width;
-					s_areaLightDrag.startHeight = area->height;
+					s_areaLightDrag.startWidth = effectiveSize.x;
+					s_areaLightDrag.startHeight = effectiveSize.y;
+					s_areaLightDrag.widthScale = widthScale;
+					s_areaLightDrag.heightScale = heightScale;
 					s_areaLightDrag.planeOrigin = center;
 					s_areaLightDrag.right = rightUnit;
 					s_areaLightDrag.up = upUnit;
@@ -746,7 +759,8 @@ namespace
 		}
 
 		const bool continuing = s_gizmo3DDrag.active && s_gizmo3DDrag.anchor == anchor;
-		glm::mat4 matrix = continuing ? s_gizmo3DDrag.current : transform->GetMatrix();
+		// 用现算的世界矩阵，不等 TransformSystem 缓存刷新（属性面板 / 改父后同一帧也准确）
+		glm::mat4 matrix = continuing ? s_gizmo3DDrag.current : world->GetWorldMatrixNow(anchor);
 		const glm::mat4 before = matrix;
 
 		glm::mat4 projOG = projection;
@@ -782,7 +796,15 @@ namespace
 				if (e == anchor)
 					continue;
 				if (auto* t = e.tryGetComponent<Transform>())
-					s_gizmo3DDrag.starts.push_back({ e, t->position, t->rotation, t->scale });
+				{
+					glm::vec3 scl, pos, skew;
+					glm::quat rot;
+					glm::vec4 persp;
+					if (glm::decompose(world->GetWorldMatrixNow(e), scl, rot, pos, skew, persp))
+						s_gizmo3DDrag.starts.push_back({ e, pos, rot, scl });
+					else
+						s_gizmo3DDrag.starts.push_back({ e, t->position, t->rotation, t->scale });
+				}
 			}
 		}
 		s_gizmo3DDrag.current = matrix;
@@ -828,27 +850,93 @@ namespace
 			}
 		}
 
-		world->SubmitCommand([anchor, matrix, results = std::move(results)](World& w) mutable
+		world->SubmitCommand([anchor, anchorWorld = matrix, results = std::move(results)](World& w) mutable
 			{
-				if (w.IsValidWorldEntity(anchor))
+				// 每个被动到的实体先算出目标世界矩阵，再按层级深度升序写回本地：
+				// 父节点先写，子节点用“父的新世界矩阵”反算本地，父子同时被选中时子节点不会被多移一次。
+				struct Pending
 				{
-					if (auto* t = anchor.tryGetComponent<Transform>())
-					{
-						t->SetMatrix(matrix);
-						SyncPhysicsTransform(anchor);
-					}
-				}
+					Entity entity;
+					glm::mat4 world{ 1.0f };
+				};
+				std::vector<Pending> pending;
+				pending.reserve(results.size() + 1);
+				if (w.IsValidWorldEntity(anchor) && anchor.hasComponent<Transform>())
+					pending.push_back({ anchor, anchorWorld });
 				for (const auto& r : results)
 				{
-					if (!w.IsValidWorldEntity(r.entity))
+					if (!w.IsValidWorldEntity(r.entity) || !r.entity.hasComponent<Transform>())
 						continue;
-					if (auto* t = r.entity.tryGetComponent<Transform>())
+					const glm::mat4 worldMatrix = glm::translate(glm::mat4(1.0f), r.position)
+						* glm::toMat4(r.rotation)
+						* glm::scale(glm::mat4(1.0f), r.scale);
+					pending.push_back({ r.entity, worldMatrix });
+				}
+				if (pending.empty())
+					return;
+
+				const auto hierarchyDepth = [&w](const Entity& entity) -> int
+				{
+					int depth = 0;
+					Entity current = entity;
+					for (int i = 0; i < 256; ++i)
 					{
-						t->position = r.position;
-						t->rotation = r.rotation;
-						t->scale = r.scale;
-						SyncPhysicsTransform(r.entity);
+						auto* parentComp = current.tryGetComponent<Parent>();
+						if (!parentComp || !parentComp->parent || !w.IsValidWorldEntity(parentComp->parent))
+							break;
+						current = parentComp->parent;
+						++depth;
 					}
+					return depth;
+				};
+				std::stable_sort(pending.begin(), pending.end(), [&](const Pending& a, const Pending& b)
+					{
+						return hierarchyDepth(a.entity) < hierarchyDepth(b.entity);
+					});
+
+				std::vector<glm::mat4> newWorlds(MAX_ENTITIES, glm::mat4(1.0f));
+				std::vector<uint8_t> hasNewWorld(MAX_ENTITIES, 0);
+				for (const Pending& p : pending)
+				{
+					if (!w.IsValidWorldEntity(p.entity) || !p.entity.hasComponent<Transform>())
+						continue;
+					glm::mat4 parentWorld(1.0f);
+					if (auto* parentComp = p.entity.tryGetComponent<Parent>(); parentComp && parentComp->parent && w.IsValidWorldEntity(parentComp->parent))
+					{
+						const Entity parent = parentComp->parent;
+						if (parent.getId() < hasNewWorld.size() && hasNewWorld[parent.getId()])
+							parentWorld = newWorlds[parent.getId()];
+						else
+							parentWorld = w.GetWorldMatrixNow(parent);
+					}
+					auto* t = p.entity.tryGetComponent<Transform>();
+					t->SetMatrix(glm::inverse(parentWorld) * p.world);
+					// 记录实际写回后的世界矩阵：父节点非均匀缩放 + 子节点旋转时本地 TRS 表达不出剪切，
+					// 以实际结果为准，保证后面跟着写的后代跟父节点走
+					const glm::mat4 actualWorld = parentWorld * t->GetMatrix();
+					if (p.entity.getId() < newWorlds.size())
+					{
+						newWorlds[p.entity.getId()] = actualWorld;
+						hasNewWorld[p.entity.getId()] = 1;
+					}
+				}
+
+				// 被拖实体及其后代里的物理体都要唤醒并同步世界位姿
+				for (const Entity& e : w.getAllEntity())
+				{
+					if (!e.hasComponent<Physics>())
+						continue;
+					bool affected = false;
+					for (const Pending& p : pending)
+					{
+						if (e == p.entity || w.IsDescendant(p.entity, e))
+						{
+							affected = true;
+							break;
+						}
+					}
+					if (affected)
+						SyncPhysicsTransform(e);
 				}
 			});
 	}
@@ -972,7 +1060,7 @@ namespace
 			return false;
 
 		// 和 RenderSystem::ProcessStaticModel 用同一个矩阵
-		const glm::mat4 model = transform->GetMatrix() * renderModel->trans;
+		const glm::mat4 model = world.GetWorldMatrixNow(entity) * renderModel->trans;
 		for (int i = 0; i < 8; ++i)
 		{
 			const glm::vec3 local((i & 1) ? aabb.max.x : aabb.min.x, (i & 2) ? aabb.max.y : aabb.min.y, (i & 4) ? aabb.max.z : aabb.min.z);
@@ -1278,6 +1366,7 @@ namespace
 
 		ImGui::Text("确定删除选中的 %d 个实体？", static_cast<int>(alive.size()));
 		ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "编辑器没有撤销，删除后无法恢复。");
+		ImGui::TextDisabled("有子节点的实体会连同整棵子树一起删除。");
 		ImGui::Separator();
 		const size_t listed = std::min(alive.size(), kMultiDeleteListMax);
 		for (size_t i = 0; i < listed; ++i)
@@ -1313,7 +1402,7 @@ namespace
 					for (const Entity& e : entities)
 					{
 						if (w.IsValidWorldEntity(e))
-							w.destroyEntity(e);
+							w.DestroyEntitySubtree(e);
 					}
 				});
 			Cancel3DPick(app);
@@ -1494,7 +1583,7 @@ namespace
 		world->SubmitCommand([entity = s_selection.front()](World& w)
 			{
 				if (w.IsValidWorldEntity(entity))
-					w.destroyEntity(entity);
+					w.DestroyEntitySubtree(entity);
 			});
 		Cancel3DPick(app);
 		s_pickedBy2D = Entity();
@@ -1753,123 +1842,207 @@ static bool s_editComponentRemoveArmed = false;
 
 void ImguiLayout::DrawSceneObjectList(EditorApp* editorApp)
 {
-	SyncSelection(editorApp->GetWorld());
+	World* world = editorApp->GetWorld();
+	SyncSelection(world);
 	ImGui::Begin("Scene Objects");
 	HandleDeleteShortcut(editorApp);
 	ImGui::Text("场景对象");
 	ImGui::Separator();
 
-	// 获取所有实体
-	auto entities = editorApp->GetWorld()->getAllEntity();
-
-	// 构建实体列表（缓存实体 ID 和名称）
-	struct EntityItem {
-		Entity entity;
-		std::string name;
-	};
-	std::vector<EntityItem> items;
-	items.reserve(entities.size());
-
-	for (auto& entity : entities)
+	if (!world)
 	{
-		EntityItem item;
-		item.entity = entity;
+		ImGui::End();
+		return;
+	}
 
-		if (auto tag = entity.tryGetComponent<TagEditorName>())
+	// 场景树由 World 内置的 TransformSystem 维护，统一经 World 接口访问：
+	// 结构变了先重建拓扑，再把世界矩阵求值一遍。
+	// 编辑态在 UI 线程调用是安全的；播放态由场景线程每帧更新，这里只读缓存。
+	if (!world->isRunning())
+		world->RefreshSceneTree();
+
+	// 面板数据：World 的拓扑序节点 + 没有 Transform 的实体（作为根补在后面，
+	// 保持老面板“所有实体都能看到”的行为）。parent / firstChild / nextSibling 都是本数组的下标。
+	struct TreeItem
+	{
+		Entity entity;
+		int32_t parent = -1;
+		int32_t firstChild = -1;
+		int32_t nextSibling = -1;
+	};
+	std::vector<TreeItem> items;
+	{
+		const auto& nodes = world->GetSceneTreeNodes();
+		items.reserve(nodes.size());
+		for (const auto& node : nodes)
+			items.push_back(TreeItem{ node.entity, node.parent, node.firstChild, node.nextSibling });
+	}
+	for (const Entity& entity : world->getAllEntity())
+	{
+		if (!entity.hasComponent<Transform>())
+			items.push_back(TreeItem{ entity, -1, -1, -1 });
+	}
+
+	// 扁平（先序 DFS）顺序：Shift 区间选择用它算锚点到当前行之间的范围
+	std::vector<int32_t> flatOrder;
+	std::vector<int32_t> preorderIndex(items.size(), -1);
+	flatOrder.reserve(items.size());
+	{
+		std::vector<int32_t> stack;
+		for (int32_t i = static_cast<int32_t>(items.size()) - 1; i >= 0; --i)
 		{
-			item.name = tag->name;
+			if (items[i].parent < 0)
+				stack.push_back(i);
 		}
-		else
+		std::vector<int32_t> children;
+		while (!stack.empty())
 		{
-			item.name = std::format("Unnamed_Entity_{}", entity.getId());
+			const int32_t idx = stack.back();
+			stack.pop_back();
+			preorderIndex[idx] = static_cast<int32_t>(flatOrder.size());
+			flatOrder.push_back(idx);
+
+			children.clear();
+			for (int32_t c = items[idx].firstChild; c >= 0; c = items[c].nextSibling)
+				children.push_back(c);
+			for (int32_t k = static_cast<int32_t>(children.size()) - 1; k >= 0; --k)
+				stack.push_back(children[k]);
 		}
-		items.push_back(std::move(item));
 	}
 
 	static Entity renamingEntity;
-	static uint32_t renameBufferSize = 256;
 	static char renameBuffer[256] = "";
 	static bool isRenaming = false;
 	static float renamingStartTime = 0.0f;
 
-	// 绘制列表
-	for (auto& item : items)
+	// 在 UI 线程（编辑态）立刻刷新树缓存，让同一帧后面的面板也能看到父子变化
+	auto refreshNow = [&]()
 	{
-		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Leaf |
-			ImGuiTreeNodeFlags_NoTreePushOnOpen |
-			ImGuiTreeNodeFlags_SpanAvailWidth;  // 让整行可点击
+		if (!world->isRunning())
+			world->RefreshSceneTree();
+	};
+
+	// 改父：保持世界位姿不变（走 SubmitCommand，播放态会排到场景线程执行）
+	auto reparentKeepWorld = [&](Entity child, Entity parent)
+	{
+		if (!child || !parent || child == parent)
+			return;
+		world->SubmitCommand([world, child, parent]() -> void {
+			if (!world->IsValidWorldEntity(child) || !world->IsValidWorldEntity(parent))
+				return;
+			world->SetParentKeepWorldTransform(child, parent);
+			});
+		refreshNow();
+	};
+
+	auto unparentKeepWorld = [&](Entity child)
+	{
+		if (!child)
+			return;
+		world->SubmitCommand([world, child]() -> void {
+			if (!world->IsValidWorldEntity(child))
+				return;
+			world->SetParentKeepWorldTransform(child, Entity());
+			});
+		refreshNow();
+	};
+
+	std::function<void(int32_t)> drawNode = [&](int32_t index)
+	{
+		TreeItem& item = items[index];
+		const bool hasChildren = item.firstChild >= 0;
+
+		std::string name;
+		if (auto tag = item.entity.tryGetComponent<TagEditorName>())
+			name = tag->name;
+		else
+			name = std::format("Unnamed_Entity_{}", item.entity.getId());
 
 		ImGui::PushID(item.entity.getId());
 
-		// 高亮选中的实体
-		bool isSelected = IsSelected(item.entity);
+		const bool isSelected = IsSelected(item.entity);
 		bool isShowRename = false;
 		if (isSelected)
 		{
-			flags |= ImGuiTreeNodeFlags_Selected;
-
-			// ========== 判断是否处于重命名状态 ==========
 			isShowRename = isRenaming && renamingEntity == item.entity;
-			if (isShowRename)
-			{
-				// 重命名模式：显示输入框
-				// 自动聚焦
-				ImGui::SetKeyboardFocusHere();
-				if (ImGui::InputText("##RenameInput", renameBuffer, sizeof(renameBuffer),
-					ImGuiInputTextFlags_EnterReturnsTrue))
-				{
-					// 按回车确认
-					if (strlen(renameBuffer) > 0)
-					{
-						editorApp->GetWorld()->SubmitCommand([entity = item.entity, newName = std::string(renameBuffer)]() -> void {
-							if (!entity) return;
-							SetNameTag(entity, newName);
-							});
-					}
-					isRenaming = false;
-					renamingEntity = Entity();
-				}
-
-				// 按 ESC 取消
-				if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-				{
-					isRenaming = false;
-					renamingEntity = Entity();
-				}
-
-				// 点击其他地方取消重命名
-				if (!ImGui::IsItemActive() && !ImGui::IsItemHovered())
-				{
-					if (ImGui::GetTime() - renamingStartTime > 0.2f)
-					{
-						isRenaming = false;
-						renamingEntity = Entity();
-					}
-				}
-			}
-
 		}
 
-		if (!isShowRename)
-		{
-			// 使用实体 ID 作为树节点的唯一 ID
-			ImGui::TreeNodeEx("##node", flags, "%s", item.name.c_str());
+		bool pushed = false;
+		bool open = false;
 
-			// 处理点击选中：Ctrl 切换、Shift 从上一次点的那一行选到这一行（加入）、否则只选这一个
+		if (isShowRename)
+		{
+			// 重命名模式：输入框替换这一行的文字
+			ImGui::SetKeyboardFocusHere();
+			if (ImGui::InputText("##RenameInput", renameBuffer, sizeof(renameBuffer),
+				ImGuiInputTextFlags_EnterReturnsTrue))
+			{
+				if (strlen(renameBuffer) > 0)
+				{
+					world->SubmitCommand([entity = item.entity, newName = std::string(renameBuffer)]() -> void {
+						if (!entity) return;
+						SetNameTag(entity, newName);
+						});
+				}
+				isRenaming = false;
+				renamingEntity = Entity();
+			}
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+			{
+				isRenaming = false;
+				renamingEntity = Entity();
+			}
+			if (!ImGui::IsItemActive() && !ImGui::IsItemHovered())
+			{
+				if (ImGui::GetTime() - renamingStartTime > 0.2f)
+				{
+					isRenaming = false;
+					renamingEntity = Entity();
+				}
+			}
+			// 重命名时没走 TreeNodeEx，子节点先按展开画出来，避免这一帧子树消失
+			open = hasChildren;
+		}
+		else
+		{
+			ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow;
+			if (hasChildren)
+				flags |= ImGuiTreeNodeFlags_DefaultOpen;
+			else
+				flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+			if (isSelected)
+				flags |= ImGuiTreeNodeFlags_Selected;
+
+			// 用实体 ID 当 PushID，节点文字只做显示
+			open = ImGui::TreeNodeEx("##node", flags, "%s", name.c_str());
+			if (hasChildren)
+				pushed = true;
+
+			// 点击选中：Ctrl 切换、Shift 从上次点的那一行选到这一行（区间）、否则只选这一个
 			if (ImGui::IsItemClicked())
 			{
 				const SelectMode mode = SelectModeFromKeys();
 				if (mode == SelectMode::Add && s_hierarchyRangeAnchor && s_hierarchyRangeAnchor != item.entity)
 				{
-					const auto anchorIt = std::find_if(items.begin(), items.end(), [](const auto& other) { return other.entity == s_hierarchyRangeAnchor; });
-					if (anchorIt != items.end())
+					int32_t anchorItem = -1;
+					for (int32_t k = 0; k < static_cast<int32_t>(items.size()); ++k)
 					{
-						const size_t from = static_cast<size_t>(anchorIt - items.begin());
-						const size_t to = static_cast<size_t>(&item - items.data());
+						if (items[k].entity == s_hierarchyRangeAnchor)
+						{
+							anchorItem = k;
+							break;
+						}
+					}
+					if (anchorItem >= 0 && preorderIndex[anchorItem] >= 0 && preorderIndex[index] >= 0)
+					{
+						int32_t from = preorderIndex[anchorItem];
+						int32_t to = preorderIndex[index];
+						if (from > to)
+							std::swap(from, to);
 						std::vector<Entity> range;
-						for (size_t k = std::min(from, to); k <= std::max(from, to); ++k)
-							range.push_back(items[k].entity);
-						// 区间里点的那一行之外的按列表顺序；手柄和面板跟着原来的第一个（没有就是区间起点）
+						range.reserve(static_cast<size_t>(to - from + 1));
+						for (int32_t k = from; k <= to; ++k)
+							range.push_back(items[flatOrder[k]].entity);
 						ApplySelection(range, SelectMode::Add);
 					}
 					else
@@ -1882,7 +2055,7 @@ void ImguiLayout::DrawSceneObjectList(EditorApp* editorApp)
 				}
 			}
 
-			// 处理右键菜单：点在没选中的行上先只选它；点在选中的行上保留多选
+			// 右键菜单：点在没选中的行上先只选它；点在选中的行上保留多选
 			if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
 			{
 				if (!IsSelected(item.entity))
@@ -1895,17 +2068,37 @@ void ImguiLayout::DrawSceneObjectList(EditorApp* editorApp)
 
 			if (isSelected && s_selection.size() <= 1 && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
 			{
-				// 填充当前名称
-				strncpy_s(renameBuffer, item.name.c_str(), sizeof(renameBuffer) - 1);
+				strncpy_s(renameBuffer, name.c_str(), sizeof(renameBuffer) - 1);
 				renamingEntity = selectedEntity;
 				isRenaming = true;
 				renamingStartTime = ImGui::GetTime();
 			}
 
-			// 右键菜单（可选功能）
+			// 拖动源：把拖起的实体挂到落点实体下面
+			if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None))
+			{
+				const EntityID draggedId = item.entity.getId();
+				ImGui::SetDragDropPayload("SCENE_ENTITY", &draggedId, sizeof(draggedId));
+				ImGui::Text("移动 %s", name.c_str());
+				ImGui::EndDragDropSource();
+			}
+			if (ImGui::BeginDragDropTarget())
+			{
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("SCENE_ENTITY"))
+				{
+					if (payload->DataSize == static_cast<int>(sizeof(EntityID)))
+					{
+						const EntityID draggedId = *static_cast<const EntityID*>(payload->Data);
+						const Entity dragged(world, draggedId);
+						// 自身 / 成环 / 没有 Transform 由 World 内部校验拒绝
+						reparentKeepWorld(dragged, item.entity);
+					}
+				}
+				ImGui::EndDragDropTarget();
+			}
+
 			if (ImGui::BeginPopup("EntityContextMenu"))
 			{
-				// 多选：删除全部选中（先弹确认框）；复制不可用
 				const bool multi = s_selection.size() > 1;
 				if (multi)
 				{
@@ -1914,24 +2107,42 @@ void ImguiLayout::DrawSceneObjectList(EditorApp* editorApp)
 				}
 				else if (ImGui::MenuItem("Delete"))
 				{
-					editorApp->GetWorld()->SubmitCommand([entity = item.entity, world = editorApp->GetWorld()]() -> void {
+					world->SubmitCommand([entity = item.entity, world]() -> void {
 						if (!entity || !world)
 							return;
-						world->destroyEntity(entity);
-						}
-					);
+						world->DestroyEntitySubtree(entity);
+						});
 				}
 				if (ImGui::MenuItem("Duplicate", nullptr, false, !multi))
 				{
 					if (Entity newEntity; editorApp->Scene().DuplicateEntity(item.entity, newEntity) && newEntity)
 						selectedEntity = newEntity;
 				}
-
+				if (!multi && item.parent >= 0)
+				{
+					ImGui::Separator();
+					if (ImGui::MenuItem("解除父子关系（保持世界变换）"))
+						unparentKeepWorld(item.entity);
+				}
 				ImGui::EndPopup();
 			}
 		}
 
+		if (hasChildren && open)
+		{
+			for (int32_t child = item.firstChild; child >= 0; child = items[child].nextSibling)
+				drawNode(child);
+			if (pushed)
+				ImGui::TreePop();
+		}
+
 		ImGui::PopID();
+	};
+
+	for (int32_t i = 0; i < static_cast<int32_t>(items.size()); ++i)
+	{
+		if (items[i].parent < 0)
+			drawNode(i);
 	}
 
 	ImGui::End();
@@ -2705,7 +2916,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 				editorApp->GetWorld()->SubmitCommand([entity = selectedEntity, world = editorApp->GetWorld()]() -> void {
 					if (!entity || !world)
 						return;
-					world->destroyEntity(entity);
+					world->DestroyEntitySubtree(entity);
 					}
 				);
 				selectedEntity = Entity();

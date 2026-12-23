@@ -57,6 +57,7 @@ T& World::addComponent(const Entity& entity, Args&&... args) {
 	// 更新实体掩码
 	ComponentSlotID slot = m_componentManager->getComponentSlot<T>();
 	m_entityManager->addComponent(entity.getId(), slot);
+	++m_structureVersion;
 
 	return component;
 }
@@ -72,6 +73,7 @@ void World::removeComponent(const Entity& entity) {
 	// 2. 更新实体掩码
 	ComponentSlotID slot = m_componentManager->getComponentSlot<T>();
 	m_entityManager->removeComponent(entity.getId(), slot);
+	++m_structureVersion;
 }
 
 

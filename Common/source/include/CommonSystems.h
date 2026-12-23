@@ -5,3 +5,4 @@
 #include "Systems/DestroySystem.h"
 #include "Systems/ScriptSystem.h"
 #include "Systems/CameraFollowSystem.h"
+#include "Systems/TransformSystem.h"

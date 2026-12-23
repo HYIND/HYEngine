@@ -1,5 +1,7 @@
 #include "SceneCodec/SceneCodec.h"
 #include "Components/Script.h"
+#include "Components/Parent.h"
+#include "Components/Transform.h"
 #include "Render/Components/RenderStaticModel.h"
 #include "Render/Components/RenderSkinnedModel.h"
 #include "Render/Components/SkeletonAnimatorGroup.h"
@@ -123,6 +125,8 @@ bool SceneCodec::Serialize(World& world, const std::function<bool(Entity)>& incl
 
 			EntityData entityData;
 			entityData.id = std::to_string(entity.getId());
+			if (auto* parent = entity.tryGetComponent<Parent>(); parent && parent->parent)
+				entityData.parentId = std::to_string(parent->parent.getId());
 			for (const auto& codec : codecs)
 			{
 				if (!codec.has(entity))
@@ -205,6 +209,21 @@ bool SceneCodec::Deserialize(
 				}
 			}
 
+		}
+
+		// Restore scene tree links after every entity and component exists.
+		for (size_t entityIndex = 0; entityIndex < _entities.size(); ++entityIndex)
+		{
+			const auto& entityData = _entities[entityIndex];
+			if (entityData.parentId.empty())
+				continue;
+			const Entity child = entityHandles[entityIndex];
+			const auto parentIt = entitiesById.find(entityData.parentId);
+			if (parentIt == entitiesById.end() || parentIt->second == child)
+				continue;
+			const Entity parent = parentIt->second;
+			if (child.hasComponent<Transform>() && parent.hasComponent<Transform>())
+				child.addComponent<Parent>().parent = parent;
 		}
 
 		for (Entity entity : entityHandles)

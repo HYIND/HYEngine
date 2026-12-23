@@ -92,7 +92,6 @@ void ParticleSystem::EmitParticle(float deltaTime)
 	std::vector<Entity> entities = m_world->getEntitiesWith<ParticleEmitter, Transform>();
 	for (auto& entity : entities)
 	{
-		auto& trans = entity.getComponent<Transform>();
 		auto& emitter = entity.getComponent<ParticleEmitter>();
 
 		auto& container = _emitters[entity.getId()];
@@ -115,12 +114,19 @@ void ParticleSystem::EmitParticle(float deltaTime)
 		const std::size_t start = particles.size();
 		particles.resize(start + count);
 
-		const glm::mat4 emitterMatrix = trans.GetMatrix();
+		// 发射器按世界变换初始化粒子（跟随父级）；粒子系统在 update 阶段跑，用现算不读缓存
+		glm::vec3 emitterPosition;
+		glm::quat emitterRotation;
+		glm::vec3 emitterScale;
+		if (!m_world->GetWorldTransformNow(entity, emitterPosition, emitterRotation, emitterScale))
+			continue;
+		const Transform emitterWorldTrans(emitterPosition, emitterRotation, emitterScale);
+		const glm::mat4 emitterMatrix = m_world->GetWorldMatrixNow(entity);
 		const EmitterParams& params = emitter.emitterParams;
 		ForEachMaybeParallel(particles.begin() + start, particles.end(),
-			[&trans, &emitterMatrix, &params](ParticleState& particle)
+			[&emitterWorldTrans, &emitterMatrix, &params](ParticleState& particle)
 			{
-				InitParticle(particle, trans, emitterMatrix, params);
+				InitParticle(particle, emitterWorldTrans, emitterMatrix, params);
 			});
 
 		_particleCount += count;

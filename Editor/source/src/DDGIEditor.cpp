@@ -82,11 +82,23 @@ namespace
 		++s.selectionVersion;
 	}
 
-	// 体积的有效形状：Gizmo 拖动缩放期间 scale != 1，按 scale 实时预览探针数
-	glm::uvec3 EffectiveCounts(const DDGIVolumeComponent& volume, const Transform* transform)
+	// 体积按世界空间求值：位置 / 缩放都取世界 TRS（跟随父节点），和 RenderSystem::ProcessDDGIVolume 一致。
+	// 体积本身永远世界轴对齐，旋转不参与（运行时同样忽略 rotation）。
+	bool GetVolumeWorldTRS(Entity entity, glm::vec3& position, glm::vec3& scale)
 	{
-		glm::vec3 scale = transform ? glm::abs(transform->scale) : glm::vec3(1.0f);
-		return glm::uvec3(glm::clamp(glm::round(glm::vec3(volume.counts) * scale), glm::vec3(1.0f), glm::vec3(255.0f)));
+		position = glm::vec3(0.0f);
+		scale = glm::vec3(1.0f);
+		World* world = entity ? entity.getWorld() : nullptr;
+		if (!world || !world->IsValidWorldEntity(entity))
+			return false;
+		glm::quat rotation;
+		return world->GetWorldTransformNow(entity, position, rotation, scale);
+	}
+
+	// 体积的有效形状：Gizmo 拖动缩放期间世界缩放 != 1，按世界缩放实时预览探针数
+	glm::uvec3 EffectiveCounts(const DDGIVolumeComponent& volume, const glm::vec3& worldScale)
+	{
+		return glm::uvec3(glm::clamp(glm::round(glm::vec3(volume.counts) * glm::abs(worldScale)), glm::vec3(1.0f), glm::vec3(255.0f)));
 	}
 
 	struct VolumeShape
@@ -101,12 +113,14 @@ namespace
 	bool GetShape(Entity entity, VolumeShape& out)
 	{
 		auto* volume = entity.tryGetComponent<DDGIVolumeComponent>();
-		auto* transform = entity.tryGetComponent<Transform>();
-		if (!volume || !transform)
+		if (!volume)
+			return false;
+		glm::vec3 worldPosition, worldScale;
+		if (!GetVolumeWorldTRS(entity, worldPosition, worldScale))
 			return false;
 		out.spacing = glm::max(volume->spacing, glm::vec3(0.25f));
-		out.counts = EffectiveCounts(*volume, transform);
-		out.originCell = DDGIVolumeOriginCell(transform->position, out.spacing, out.counts);
+		out.counts = EffectiveCounts(*volume, worldScale);
+		out.originCell = DDGIVolumeOriginCell(worldPosition, out.spacing, out.counts);
 		return true;
 	}
 
@@ -784,13 +798,20 @@ namespace DDGIEditor
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("探针埋进几何或贴得太近时自动挪开（最多 ±0.45 格）。锁定的探针不受影响");
 
-		// 只读信息
-		const auto* transform = entity.tryGetComponent<Transform>();
-		const glm::uvec3 effective = EffectiveCounts(v, transform);
+		// 只读信息：探针数按世界缩放折算，和运行时 / 叠加层一致
+		glm::vec3 volumeWorldPosition, volumeWorldScale;
+		GetVolumeWorldTRS(entity, volumeWorldPosition, volumeWorldScale);
+		const glm::uvec3 effective = EffectiveCounts(v, volumeWorldScale);
 		const uint64_t total = uint64_t(effective.x) * effective.y * effective.z;
 		const glm::vec3 extent = glm::vec3(effective) * v.spacing;
 		ImGui::TextDisabled("%.1f x %.1f x %.1f m / %llu 探针 / 约 %.1f MB",
 			extent.x, extent.y, extent.z, (unsigned long long)total, double(total) * kBytesPerProbe / (1024.0 * 1024.0));
+		if (const auto* parentComp = entity.tryGetComponent<Parent>(); parentComp && parentComp->parent)
+		{
+			ImGui::TextDisabled("挂在父节点下：位置跟随父节点；体积始终世界轴对齐，按世界缩放折算探针数");
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("父节点的旋转不会旋转体积（体积永远世界轴对齐）；松开缩放手柄时会把世界缩放折算进探针数并把世界缩放归 1。\n父节点非均匀缩放 + 本节点旋转的世界矩阵带切变，TRS 无法精确表示，建议体积挂在只有平移/均匀缩放的父节点下");
+		}
 
 		auto channel = CachedChannel();
 		if (channel)
@@ -940,17 +961,23 @@ namespace DDGIEditor
 			return;
 		world->SubmitCommand([entity]() -> void {
 			auto* volume = entity.tryGetComponent<DDGIVolumeComponent>();
-			auto* transform = entity.tryGetComponent<Transform>();
-			if (!volume || !transform)
+			World* cmdWorld = entity.getWorld();
+			if (!volume || !cmdWorld)
 				return;
-			volume->counts = EffectiveCounts(*volume, transform);
-			transform->scale = glm::vec3(1.0f);
-			transform->rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+			glm::vec3 worldCenter, worldScale;
+			if (!GetVolumeWorldTRS(entity, worldCenter, worldScale))
+				return;
 
-			// 中心吸附：最小角落在 spacing 网格上
+			// 世界缩放折算进探针数，世界旋转归零、世界缩放归 1（体积始终世界轴对齐）
+			volume->counts = EffectiveCounts(*volume, worldScale);
+
+			// 中心吸附：最小角落在世界 spacing 网格上（运行时探针格子是世界的）
 			const glm::vec3 spacing = glm::max(volume->spacing, glm::vec3(0.25f));
-			const glm::ivec3 origin = DDGIVolumeOriginCell(transform->position, spacing, volume->counts);
-			transform->position = glm::vec3(origin) * spacing + glm::vec3(volume->counts) * spacing * 0.5f;
+			const glm::ivec3 origin = DDGIVolumeOriginCell(worldCenter, spacing, volume->counts);
+			const glm::vec3 snappedCenter = glm::vec3(origin) * spacing + glm::vec3(volume->counts) * spacing * 0.5f;
+
+			// 有父节点时由 World 反算局部变换写回；根节点直接写
+			cmdWorld->SetWorldTransform(entity, snappedCenter, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::vec3(1.0f));
 
 			if (auto* physics = entity.tryGetComponent<Physics>())
 				physics->forceSyncTransform = true;

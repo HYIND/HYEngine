@@ -6,11 +6,14 @@ bool TransformScriptModule::SetPosition(Entity entity, float x, float y, float z
 	if (!IsValid(_world, entity))
 		return false;
 
-	Transform* transform = entity.tryGetComponent<Transform>();
-	if (!transform)
+	// 脚本里的位置语义是世界坐标：挂父节点时经 World 反算成本地
+	glm::vec3 currentPosition;
+	glm::quat currentRotation;
+	glm::vec3 currentScale;
+	if (!_world->GetWorldTransformNow(entity, currentPosition, currentRotation, currentScale))
 		return false;
 
-	transform->position = { x, y, z };
+	_world->SetWorldTransform(entity, glm::vec3(x, y, z), currentRotation, currentScale);
 
 	auto* physics = entity.tryGetComponent<Physics>();
 	auto* runtime = entity.tryGetComponent<PhysicsRuntime>();
@@ -32,11 +35,13 @@ bool TransformScriptModule::Translate(Entity entity, float x, float y, float z)
 	if (!IsValid(_world, entity))
 		return false;
 
-	Transform* transform = entity.tryGetComponent<Transform>();
-	if (!transform)
+	glm::vec3 currentPosition;
+	glm::quat currentRotation;
+	glm::vec3 currentScale;
+	if (!_world->GetWorldTransformNow(entity, currentPosition, currentRotation, currentScale))
 		return false;
 
-	transform->position += glm::vec3(x, y, z);
+	_world->SetWorldTransform(entity, currentPosition + glm::vec3(x, y, z), currentRotation, currentScale);
 
 	auto* physics = entity.tryGetComponent<Physics>();
 	auto* runtime = entity.tryGetComponent<PhysicsRuntime>();
@@ -422,11 +427,13 @@ std::tuple<bool, glm::vec3> TransformScriptModule::GetPosition(Entity entity) co
 	if (!IsValid(_world, entity))
 		return { false, glm::vec3(0.0) };
 
-	const Transform* transform = entity.tryGetComponent<Transform>();
-	if (!transform)
+	glm::vec3 worldPosition;
+	glm::quat worldRotation;
+	glm::vec3 worldScale;
+	if (!_world->GetWorldTransformNow(entity, worldPosition, worldRotation, worldScale))
 		return { false, glm::vec3(0.0) };
 
-	return { true, transform->position };
+	return { true, worldPosition };
 }
 
 std::tuple<bool, glm::vec3> TransformScriptModule::GetDirection(Entity entity) const
@@ -434,11 +441,13 @@ std::tuple<bool, glm::vec3> TransformScriptModule::GetDirection(Entity entity) c
 	if (!IsValid(_world, entity))
 		return { false, glm::vec3(0.0) };
 
-	const Transform* transform = entity.tryGetComponent<Transform>();
-	if (!transform)
+	glm::vec3 worldPosition;
+	glm::quat worldRotation;
+	glm::vec3 worldScale;
+	if (!_world->GetWorldTransformNow(entity, worldPosition, worldRotation, worldScale))
 		return { false, glm::vec3(0.0) };
 
-	auto dir = transform->GetDirection();
+	auto dir = glm::normalize(worldRotation * glm::vec3(0.0f, 0.0f, 1.0f));
 	return { true, dir };
 }
 

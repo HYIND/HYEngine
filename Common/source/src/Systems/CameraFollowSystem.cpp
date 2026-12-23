@@ -31,10 +31,8 @@ void CameraFollowSystem::postUpdate(float deltaTime)
 
 void CameraFollowSystem::ProcessCameraFollow(Entity& cameraEntity, Entity& targetEntity)
 {
-	auto& cameraTrans = cameraEntity.getComponent<Transform>();
+	World& world = getWorld();
 	auto& cameraFollow = cameraEntity.getComponent<CameraFollow>();
-
-	auto& trans = targetEntity.getComponent<Transform>();
 
 	if (targetEntity.hasComponent<TagFreeCamera>())
 	{
@@ -44,18 +42,32 @@ void CameraFollowSystem::ProcessCameraFollow(Entity& cameraEntity, Entity& targe
 
 	if (cameraFollow.firstPersonControl)
 	{
-
 		if (auto controller = targetEntity.tryGetComponent<Controller>())
 		{
+			// 跟随目标和相机都可能挂在父节点下：统一按世界位姿读写（现算，不依赖上一帧缓存）
+			glm::vec3 targetPosition;
+			glm::quat targetRotation;
+			glm::vec3 targetScale;
+			if (!world.GetWorldTransformNow(targetEntity, targetPosition, targetRotation, targetScale))
+				return;
+
+			glm::vec3 cameraPosition;
+			glm::quat cameraRotation;
+			glm::vec3 cameraScale;
+			if (!world.GetWorldTransformNow(cameraEntity, cameraPosition, cameraRotation, cameraScale))
+				return;
+
 			const glm::vec3 worldUp = ResolveWorldUp(cameraEntity);
 			CameraFrontData data(controller->yaw, controller->pitch, worldUp);
-
 			auto& cameraDircetion = data.cameraFront;
 
-			cameraTrans.position = trans.position + trans.rotation * cameraFollow.offset;
-			cameraTrans.rotation = glm::quatLookAt(-glm::normalize(glm::vec3(cameraDircetion.x, cameraDircetion.y, cameraDircetion.z)), worldUp);
+			cameraPosition = targetPosition + targetRotation * cameraFollow.offset;
+			cameraRotation = glm::quatLookAt(-glm::normalize(glm::vec3(cameraDircetion.x, cameraDircetion.y, cameraDircetion.z)), worldUp);
+			world.SetWorldTransform(cameraEntity, cameraPosition, cameraRotation, cameraScale);
 
-			trans.rotation = glm::quatLookAt(-glm::normalize(glm::vec3(cameraDircetion.x, 0.f, cameraDircetion.z)), worldUp);
+			// 目标只改朝向（位置 / 缩放保持）
+			targetRotation = glm::quatLookAt(-glm::normalize(glm::vec3(cameraDircetion.x, 0.f, cameraDircetion.z)), worldUp);
+			world.SetWorldTransform(targetEntity, targetPosition, targetRotation, targetScale);
 		}
 	}
 }
@@ -65,9 +77,20 @@ void CameraFollowSystem::ProcessFreeCmaeraFollow(Entity& cameraEntity, Entity& t
 	if (!targetEntity.hasComponent<Controller>())
 		return;
 
-	auto& cameraTrans = cameraEntity.getComponent<Transform>();
+	World& world = getWorld();
 
-	auto& trans = targetEntity.getComponent<Transform>();
+	glm::vec3 cameraPosition;
+	glm::quat cameraRotation;
+	glm::vec3 cameraScale;
+	if (!world.GetWorldTransformNow(cameraEntity, cameraPosition, cameraRotation, cameraScale))
+		return;
+
+	glm::vec3 targetPosition;
+	glm::quat targetRotation;
+	glm::vec3 targetScale;
+	if (!world.GetWorldTransformNow(targetEntity, targetPosition, targetRotation, targetScale))
+		return;
+
 	auto& controller = targetEntity.getComponent<Controller>();
 
 	const glm::vec3 worldUp = ResolveWorldUp(cameraEntity);
@@ -75,21 +98,21 @@ void CameraFollowSystem::ProcessFreeCmaeraFollow(Entity& cameraEntity, Entity& t
 
 	float velocity = std::max(0.05f, targetEntity.getComponent<TagFreeCamera>().velocity);
 	if (controller.getWantToForWard())
-		cameraTrans.position += data.cameraFront * velocity;
+		cameraPosition += data.cameraFront * velocity;
 	else if (controller.getWantToBackWard())
-		cameraTrans.position -= data.cameraFront * velocity;
+		cameraPosition -= data.cameraFront * velocity;
 	if (controller.getWantToLeft())
-		cameraTrans.position -= data.cameraRight * velocity;
+		cameraPosition -= data.cameraRight * velocity;
 	else if (controller.getWantToRight())
-		cameraTrans.position += data.cameraRight * velocity;
+		cameraPosition += data.cameraRight * velocity;
 	if (controller.getWantToUp())
-		cameraTrans.position += data.cameraUp * velocity;
+		cameraPosition += data.cameraUp * velocity;
 	else if (controller.getWantToDown())
-		cameraTrans.position -= data.cameraUp * velocity;
+		cameraPosition -= data.cameraUp * velocity;
 
 	auto& cameraDircetion = data.cameraFront;
-	cameraTrans.rotation = glm::quatLookAt(-glm::normalize(glm::vec3(cameraDircetion.x, cameraDircetion.y, cameraDircetion.z)), worldUp);
+	cameraRotation = glm::quatLookAt(-glm::normalize(glm::vec3(cameraDircetion.x, cameraDircetion.y, cameraDircetion.z)), worldUp);
 
-	trans.position = cameraTrans.position;
-	trans.rotation = cameraTrans.rotation;
+	world.SetWorldTransform(cameraEntity, cameraPosition, cameraRotation, cameraScale);
+	world.SetWorldTransform(targetEntity, cameraPosition, cameraRotation, targetScale);
 }

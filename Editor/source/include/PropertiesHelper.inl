@@ -1,5 +1,6 @@
 #include "PropertiesHelper.h"
 #include "ImguiLayout.h"
+#include "EditorTags.h"
 #include "SceneCodec/ComponentCodec.h"
 #include "Render/Components/ParticleEmitter.h"
 #include "PlatformRuntimeComponents.h"
@@ -2044,10 +2045,55 @@ inline bool PropertiesHelper::DrawComponent<Transform>(Transform& trans)
 	static bool s_uniformScale = false;		// 等比缩放：所有实体共用一个开关
 	const ImGuiStyle& style = ImGui::GetStyle();
 
-	if (PanelRows::Begin("##Transform", PanelRows::LabelWidth({ "Position", "Rotation", "Scale" }), true))
+	if (PanelRows::Begin("##Transform", PanelRows::LabelWidth({ "Parent", "Position", "Rotation", "Scale", "World Position", "World Rotation" }), true))
 	{
+		// ---- 父节点 ----
+		PanelRows::Row("Parent", "父节点：本地变换相对它的坐标系；改父时保持世界位姿不变。None = 根节点");
+		{
+			const Entity editEntity = s_drawingEntity;
+			World* editWorld = editEntity ? editEntity.getWorld() : nullptr;
+			Entity currentParent;
+			if (const auto* parentComp = editEntity.tryGetComponent<Parent>())
+				currentParent = parentComp->parent;
+			const auto entityName = [](const Entity& e) -> std::string {
+				if (const auto* name = e.tryGetComponent<TagEditorName>(); name && !name->name.empty())
+					return name->name;
+				return std::format("Unnamed_Entity_{}", e.getId());
+			};
+			const std::string preview = currentParent ? entityName(currentParent) : std::string("None");
+			if (ImGui::BeginCombo("##Parent", preview.c_str()))
+			{
+				if (ImGui::Selectable("None", !currentParent) && currentParent && editWorld)
+				{
+					editWorld->SubmitCommand([editEntity](World& w) {
+						if (w.IsValidWorldEntity(editEntity))
+							w.SetParentKeepWorldTransform(editEntity, Entity{});
+						});
+				}
+				if (editWorld)
+				{
+					for (const Entity& candidate : editWorld->getAllEntity())
+					{
+						if (candidate == editEntity || !candidate.hasComponent<Transform>())
+							continue;
+						if (editWorld->IsDescendant(editEntity, candidate))
+							continue;
+						const bool selected = candidate == currentParent;
+						if (ImGui::Selectable(entityName(candidate).c_str(), selected) && !selected)
+						{
+							editWorld->SubmitCommand([editEntity, candidate](World& w) {
+								if (w.IsValidWorldEntity(editEntity))
+									w.SetParentKeepWorldTransform(editEntity, candidate);
+								});
+						}
+					}
+				}
+				ImGui::EndCombo();
+			}
+		}
+
 		// ---- 位置 ----
-		PanelRows::Row("Position", "世界坐标（米）。引擎目前没有父子层级，这里就是世界位置");
+		PanelRows::Row("Position", "相对父节点的本地坐标（米）；没有父节点时就是世界位置");
 		changed |= ImGui::DragFloat3("##Position", glm::value_ptr(trans.position), 0.05f, 0.0f, 0.0f, "%.3f");
 		if (PanelRows::ResetCell("##ResetPosition", trans.position == glm::vec3(0.0f), "复位到原点 (0, 0, 0)"))
 		{
@@ -2057,7 +2103,7 @@ inline bool PropertiesHelper::DrawComponent<Transform>(Transform& trans)
 
 		// ---- 旋转 ----
 		PanelRows::Row("Rotation",
-			"欧拉角（度）：依次绕世界 X、Y、Z 轴旋转（先 X，再 Y，最后 Z）。\n"
+			"欧拉角（度）：依次绕本地 X、Y、Z 轴旋转（先 X，再 Y，最后 Z）。\n"
 			"可以超过 ±180 / ±360，显示的就是你输入的写法；Gizmo 等别处改了旋转时，\n"
 			"会换算成和当前显示最接近的写法，数值不会跳。\n"
 			"Y = ±90° 时 X 和 Z 绕的是同一根轴（万向节锁），改哪个效果一样");
@@ -2118,6 +2164,31 @@ inline bool PropertiesHelper::DrawComponent<Transform>(Transform& trans)
 			changed = true;
 		}
 
+		// ---- 世界变换（只读，按场景树父链现算）----
+		const Entity editEntity = s_drawingEntity;
+		World* editWorld = editEntity ? editEntity.getWorld() : nullptr;
+		const glm::mat4 editWorldMatrix = (editWorld && editWorld->IsValidWorldEntity(editEntity))
+			? editWorld->GetWorldMatrixNow(editEntity) : glm::mat4(1.0f);
+		PanelRows::Row("World Position", "按场景树父链现算的世界位置（只读）");
+		{
+			const glm::vec3 worldPosition(editWorldMatrix[3]);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextDisabled("(%.3f, %.3f, %.3f)", worldPosition.x, worldPosition.y, worldPosition.z);
+		}
+		PanelRows::Row("World Rotation", "按场景树父链现算的世界旋转（只读）");
+		{
+			glm::mat3 rotation(editWorldMatrix);
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				const float len = glm::length(rotation[axis]);
+				if (len > 1.0e-6f)
+					rotation[axis] /= len;
+			}
+			const glm::vec3 euler = glm::degrees(glm::eulerAngles(glm::normalize(glm::quat_cast(rotation))));
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextDisabled("(%.1f, %.1f, %.1f)", euler.x, euler.y, euler.z);
+		}
+
 		ImGui::EndTable();
 	}
 
@@ -2125,6 +2196,29 @@ inline bool PropertiesHelper::DrawComponent<Transform>(Transform& trans)
 		PanelRows::Warn("缩放有分量为 0：物体被压扁成面 / 线，法线和物理形状会出问题");
 	else if (trans.scale.x < 0.0f || trans.scale.y < 0.0f || trans.scale.z < 0.0f)
 		PanelRows::Warn("负缩放会翻转三角形绕序，开了背面剔除的材质可能显示成反面");
+
+	// 父节点非均匀缩放 + 本节点旋转：世界矩阵带切变，局部 TRS 表达不了（和 Unity/UE 同样的限制）
+	if (const Entity editEntity = s_drawingEntity; editEntity)
+	{
+		if (const auto* parentComp = editEntity.tryGetComponent<Parent>(); parentComp && parentComp->parent)
+		{
+			if (World* editWorld = editEntity.getWorld(); editWorld && editWorld->IsValidWorldEntity(parentComp->parent))
+			{
+				glm::vec3 parentPosition, parentScale;
+				glm::quat parentRotation;
+				if (editWorld->GetWorldTransformNow(parentComp->parent, parentPosition, parentRotation, parentScale))
+				{
+					const glm::vec3 absScale = glm::abs(parentScale);
+					const float maxScale = std::max({ absScale.x, absScale.y, absScale.z });
+					const float minScale = std::min({ absScale.x, absScale.y, absScale.z });
+					const bool nonUniform = maxScale - minScale > 1.0e-4f * std::max(1.0f, maxScale);
+					const bool rotated = !EditorRotation::SameRotation(trans.rotation, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+					if (nonUniform && rotated)
+						PanelRows::Warn("父节点是非均匀缩放且本节点有旋转：世界矩阵会带切变，局部 TRS 无法精确表示（Gizmo / 世界坐标写回会有误差）");
+				}
+			}
+		}
+	}
 
 	return changed;
 }
@@ -2391,22 +2485,28 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 			changed |= ImGui::DragFloat("##Intensity", &candela, 1.0f, 0.0f, 1.0e7f, "%.1f cd", kClamp);
 		}
 
-		// 方向 / 位置来自 Transform：这里只显示
-		if (auto* transform = ImguiLayout::selectedEntity ? ImguiLayout::selectedEntity.tryGetComponent<Transform>() : nullptr)
+		// 方向 / 位置来自世界变换（跟随父节点）：这里只显示
+		if (World* editWorld = ImguiLayout::selectedEntity ? ImguiLayout::selectedEntity.getWorld() : nullptr)
 		{
-			if (directional || spot || area)
+			glm::vec3 worldPosition, worldScale;
+			glm::quat worldRotation;
+			if (editWorld->IsValidWorldEntity(ImguiLayout::selectedEntity)
+				&& editWorld->GetWorldTransformNow(ImguiLayout::selectedEntity, worldPosition, worldRotation, worldScale))
 			{
-				const glm::vec3 direction = transform->GetDirection();
-				PanelRows::Row("Direction", "照射方向 = 物体 Transform 旋转后的 +Z 方向，用旋转或 Gizmo 调。\n高度角：光从上往下照为正（太阳在地平线以上）");
-				ImGui::AlignTextToFramePadding();
-				ImGui::TextDisabled("(%.2f, %.2f, %.2f)  高度角 %.1f°", direction.x, direction.y, direction.z,
-					glm::degrees(std::asin(std::clamp(-direction.y, -1.0f, 1.0f))));
-			}
-			if (!directional)
-			{
-				PanelRows::Row("Position", "灯的位置 = 物体 Transform 位置");
-				ImGui::AlignTextToFramePadding();
-				ImGui::TextDisabled("(%.2f, %.2f, %.2f)", transform->position.x, transform->position.y, transform->position.z);
+				if (directional || spot || area)
+				{
+					const glm::vec3 direction = glm::normalize(worldRotation * glm::vec3(0.0f, 0.0f, 1.0f));
+					PanelRows::Row("Direction", "照射方向 = 物体世界旋转后的 +Z 方向，用旋转或 Gizmo 调。\n高度角：光从上往下照为正（太阳在地平线以上）");
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextDisabled("(%.2f, %.2f, %.2f)  高度角 %.1f°", direction.x, direction.y, direction.z,
+						glm::degrees(std::asin(std::clamp(-direction.y, -1.0f, 1.0f))));
+				}
+				if (!directional)
+				{
+					PanelRows::Row("Position", "灯的世界位置（跟随父节点）");
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextDisabled("(%.2f, %.2f, %.2f)", worldPosition.x, worldPosition.y, worldPosition.z);
+				}
 			}
 		}
 		ImGui::EndTable();
@@ -2743,10 +2843,6 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 					ImGui::SetTooltip("第一人称叠加层：顶点阶段按相机的 First Person FOV / Scale 变形，拉近相机避免穿模");
 			}
 
-			beginInfoRow("Attach To Camera");
-			anyChanged |= ImGui::Checkbox("##AttachToCamera", &comp.attachToCamera);
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("Transform 按相机局部空间解释：位置 x=右 / y=上 / z=前，旋转叠加在相机朝向之后，每帧跟随主相机。\n用于第一人称枪械 / 手臂；编辑器 Gizmo 仍显示在实体的局部位置");
 			ImGui::EndTable();
 		}
 		ImGui::TreePop();

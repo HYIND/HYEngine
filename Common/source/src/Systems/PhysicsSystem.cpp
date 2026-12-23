@@ -527,9 +527,15 @@ void PhysicsSystem::checkNewEntity()
 			if (physics.collisionShape.children.empty())
 				continue;
 
-			auto& trans = entity.getComponent<Transform>();
+			// 初始物理体用世界位姿创建（实体可以挂在父节点下）
+			glm::vec3 worldPosition;
+			glm::quat worldRotation;
+			glm::vec3 worldScale;
+			if (!m_world->GetWorldTransformNow(entity, worldPosition, worldRotation, worldScale))
+				continue;
+			Transform worldTrans(worldPosition, worldRotation, worldScale);
 			auto& runtime = entity.addComponent<PhysicsRuntime>();
-			createBody(entity, physics, trans, runtime);
+			createBody(entity, physics, worldTrans, runtime);
 		}
 	}
 }
@@ -541,15 +547,22 @@ void PhysicsSystem::syncWorldToPhysics()
 	for (auto entity : entities)
 	{
 		auto& physics = entity.getComponent<Physics>();
-		auto& trans = entity.getComponent<Transform>();
 		auto& runtime = entity.getComponent<PhysicsRuntime>();
+
+		// 物理世界位姿读世界变换（实体可能挂在父节点下）；fixedUpdate 阶段用现算不读缓存
+		glm::vec3 worldPosition;
+		glm::quat worldRotation;
+		glm::vec3 worldScale;
+		if (!m_world->GetWorldTransformNow(entity, worldPosition, worldRotation, worldScale))
+			continue;
+		Transform worldTrans(worldPosition, worldRotation, worldScale);
 
 		if (physics.isCharacter && runtime.character)
 		{
 			if (runtime.ghostObject)
 			{
 				btTransform currentTrans = runtime.ghostObject->getWorldTransform();
-				currentTrans.setRotation(GlmToBullet(trans.rotation));
+				currentTrans.setRotation(GlmToBullet(worldRotation));
 				runtime.ghostObject->setWorldTransform(currentTrans);
 				if (!runtime.ghostObject->isActive())
 					runtime.ghostObject->activate(true);
@@ -559,7 +572,7 @@ void PhysicsSystem::syncWorldToPhysics()
 			if (auto* move = entity.tryGetComponent<Movement>())
 			{
 				float stepDisplacement = physics.walkSpeed * fixedTimeStep;
-				btVector3 walkDir = GlmToBullet(trans.rotation * move->currentMoveDirection * stepDisplacement);
+				btVector3 walkDir = GlmToBullet(worldRotation * move->currentMoveDirection * stepDisplacement);
 				runtime.character->setWalkDirection(walkDir);
 
 				// 跳跃
@@ -572,8 +585,8 @@ void PhysicsSystem::syncWorldToPhysics()
 		{
 			btTransform newTrans;
 			newTrans.setIdentity();
-			newTrans.setOrigin(GlmToBullet(trans.position));
-			newTrans.setRotation(GlmToBullet(trans.rotation));
+			newTrans.setOrigin(GlmToBullet(worldPosition));
+			newTrans.setRotation(GlmToBullet(worldRotation));
 
 			if (runtime.body)
 			{
@@ -598,9 +611,9 @@ void PhysicsSystem::syncWorldToPhysics()
 		auto& shape = runtime.shapePtr;
 		if (shape)
 		{
-			if (shape->getLocalScaling() != GlmToBullet(trans.scale))
+			if (shape->getLocalScaling() != GlmToBullet(worldScale))
 			{
-				btVector3 newScale = GlmToBullet(trans.scale);
+				btVector3 newScale = GlmToBullet(worldScale);
 				shape->setLocalScaling(newScale);
 
 				// Dynamic 物体需要重新计算惯性
@@ -678,7 +691,7 @@ void PhysicsSystem::syncWorldToPhysics()
 				if (runtime.body)
 					updateRigidBody(physics, runtime);
 				else
-					createBody(entity, physics, trans, runtime);
+					createBody(entity, physics, worldTrans, runtime);
 			}
 			else
 			{
@@ -688,7 +701,7 @@ void PhysicsSystem::syncWorldToPhysics()
 				if (runtime.character && runtime.ghostObject)
 					updateCharacter(physics, runtime);
 				else
-					createBody(entity, physics, trans, runtime);
+					createBody(entity, physics, worldTrans, runtime);
 			}
 
 			physics.forceRecalculate = false;
@@ -749,17 +762,26 @@ void PhysicsSystem::syncPhysicsToWorld()
 	auto entities = m_world->getEntitiesWith<Physics, Transform, PhysicsRuntime>();
 
 	for (auto entity : entities) {
-		auto& trans = entity.getComponent<Transform>();
 		auto& physics = entity.getComponent<Physics>();
 		auto& runtime = entity.getComponent<PhysicsRuntime>();
+
+		// 当前世界位姿：Bullet 写回的是世界位姿，挂父节点的实体需要反算回本地
+		glm::vec3 worldPosition;
+		glm::quat worldRotation;
+		glm::vec3 worldScale;
+		if (!m_world->GetWorldTransformNow(entity, worldPosition, worldRotation, worldScale))
+			continue;
+
+		bool dirty = false;
 
 		// ========================================
 		// 情况1：角色控制器
 		// ========================================
 		if (physics.isCharacter && runtime.ghostObject) {
 			btTransform bulletTrans = runtime.ghostObject->getWorldTransform();
-			trans.position = BulletToGlm(bulletTrans.getOrigin());
-			//trans.rotation = BulletToGlm(bulletTrans.getRotation());
+			worldPosition = BulletToGlm(bulletTrans.getOrigin());
+			//worldRotation = BulletToGlm(bulletTrans.getRotation());
+			dirty = true;
 		}
 		// ========================================
 		// 情况2：刚体
@@ -767,13 +789,17 @@ void PhysicsSystem::syncPhysicsToWorld()
 		else if (runtime.body && runtime.motionState) {
 			btTransform bulletTrans;
 			runtime.body->getMotionState()->getWorldTransform(bulletTrans);
-			trans.position = BulletToGlm(bulletTrans.getOrigin());
+			worldPosition = BulletToGlm(bulletTrans.getOrigin());
 
 			// 如果是 Dynamic 且不固定旋转，同步旋转
 			if (physics.bodyType == Physics::BodyType::Dynamic && !physics.fixedRotation) {
-				trans.rotation = BulletToGlm(bulletTrans.getRotation());
+				worldRotation = BulletToGlm(bulletTrans.getRotation());
 			}
+			dirty = true;
 		}
+
+		if (dirty)
+			m_world->SetWorldTransform(entity, worldPosition, worldRotation, worldScale);
 	}
 }
 

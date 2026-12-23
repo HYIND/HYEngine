@@ -227,6 +227,18 @@
     <ClInclude Include="source\include\ECSCore\LogicProfiler.h">
       <Filter>头文件\ECSCore</Filter>
     </ClInclude>
+    <ClInclude Include="source\include\Components\Parent.h">
+      <Filter>头文件\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="source\include\ECSCore\SceneTreeNode.h">
+      <Filter>头文件\ECSCore</Filter>
+    </ClInclude>
+    <ClInclude Include="source\include\Systems\TransformSystem.h">
+      <Filter>头文件\Systems</Filter>
+    </ClInclude>
+    <ClInclude Include="source\include\Components\WorldTransform.h">
+      <Filter>头文件\Components</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="source\src\Helper\DynamicPacker.cpp">
@@ -393,6 +405,9 @@
     </ClCompile>
     <ClCompile Include="source\src\UI\UiInstanceState.cpp">
       <Filter>源文件\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="source\src\Systems\TransformSystem.cpp">
+      <Filter>源文件\Systems</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

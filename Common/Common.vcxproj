@@ -159,6 +159,8 @@
     <ClInclude Include="source\include\Components\Movement.h" />
     <ClInclude Include="source\include\Components\Physics.h" />
     <ClInclude Include="source\include\Components\Renderable.h" />
+    <ClInclude Include="source\include\Components\Parent.h" />
+    <ClInclude Include="source\include\Components\WorldTransform.h" />
     <ClInclude Include="source\include\Components\RenderLight.h" />
     <ClInclude Include="source\include\Components\Script.h" />
     <ClInclude Include="source\include\Components\UIView.h" />
@@ -173,6 +175,7 @@
     <ClInclude Include="source\include\ECSCore\Entity.h" />
     <ClInclude Include="source\include\ECSCore\EntityManager.h" />
     <ClInclude Include="source\include\ECSCore\EventSystem.h" />
+    <ClInclude Include="source\include\ECSCore\SceneTreeNode.h" />
     <ClInclude Include="source\include\ECSCore\IComponent.h" />
     <ClInclude Include="source\include\ECSCore\System.h" />
     <ClInclude Include="source\include\ECSCore\SystemManager.h" />
@@ -199,6 +202,7 @@
     <ClInclude Include="source\include\Systems\LifeTimeSystem.h" />
     <ClInclude Include="source\include\Systems\PhysicsSystem.h" />
     <ClInclude Include="source\include\Systems\ScriptSystem.h" />
+    <ClInclude Include="source\include\Systems\TransformSystem.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="lua\lapi.c" />
@@ -253,6 +257,7 @@
     <ClCompile Include="source\src\Systems\LifeTimeSystem.cpp" />
     <ClCompile Include="source\src\Systems\PhysicsSystem.cpp" />
     <ClCompile Include="source\src\Systems\ScriptSystem.cpp" />
+    <ClCompile Include="source\src\Systems\TransformSystem.cpp" />
     <ClCompile Include="source\src\Systems\UIViewSystem.cpp" />
     <ClCompile Include="source\src\UI\UiDom.cpp" />
     <ClCompile Include="source\src\UI\UiInstanceState.cpp" />

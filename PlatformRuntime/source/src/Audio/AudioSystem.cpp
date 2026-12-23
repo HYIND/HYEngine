@@ -18,7 +18,7 @@ static glm::vec3 GetUpDir(const glm::vec3& dir)
 	return glm::vec3(0.0f, 1.0f, 0.0f);
 }
 
-static Audio3DParams Get3DParams(Entity& entity, AudioSource& audioSource)
+static Audio3DParams Get3DParams(World& world, Entity& entity, AudioSource& audioSource)
 {
 	Audio3DParams params;
 	params.pitch = audioSource.pitch;
@@ -29,16 +29,18 @@ static Audio3DParams Get3DParams(Entity& entity, AudioSource& audioSource)
 		return params;
 	}
 
-	auto* trans = entity.tryGetComponent<Transform>();
-	if (!trans)
+	glm::vec3 position;
+	glm::quat rotation;
+	glm::vec3 scale;
+	if (!world.GetWorldTransformNow(entity, position, rotation, scale))
 	{
 		params.is3D = false;
 		return params;
 	}
 
-	glm::vec3 dir = Tool::GetDirectionFromRotate(trans->rotation);
+	glm::vec3 dir = Tool::GetDirectionFromRotate(rotation);
 	glm::vec3 up = GetUpDir(dir);
-	params.position = GLMToX3DVector(trans->position);
+	params.position = GLMToX3DVector(position);
 	params.forward = GLMToX3DVector(dir);
 	params.up = GLMToX3DVector(up);
 	params.velocity = GLMToX3DVector(glm::vec3(0.f));
@@ -147,13 +149,16 @@ void AudioSystem::postUpdate(float deltaTime)
 	if (m_world->HasMainCameraEntity())
 	{
 		auto camera = m_world->GetMainCameraEntity();
-		if (auto* trans = camera.tryGetComponent<Transform>())
+		glm::vec3 cameraPosition;
+		glm::quat cameraRotation;
+		glm::vec3 cameraScale;
+		if (m_world->GetWorldTransformNow(camera, cameraPosition, cameraRotation, cameraScale))
 		{
-			glm::vec3 dir = Tool::GetDirectionFromRotate(trans->rotation);
+			glm::vec3 dir = Tool::GetDirectionFromRotate(cameraRotation);
 			glm::vec3 up = GetUpDir(dir);
 
 			AudioListener listener;
-			listener.position = GLMToX3DVector(trans->position);
+			listener.position = GLMToX3DVector(cameraPosition);
 			listener.forward = GLMToX3DVector(dir);
 			listener.up = GLMToX3DVector(up);
 			listener.velocity = GLMToX3DVector(glm::vec3(0.f));
@@ -183,7 +188,7 @@ void AudioSystem::UpdateAudioSource(std::shared_ptr<AudioDevice>& audioDevice, E
 	}
 	if (audioSource.status->parametersChanged.exchange(false, std::memory_order_relaxed) && audioSource.status->playHandle)
 	{
-		Audio3DParams params = Get3DParams(entity, audioSource);
+		Audio3DParams params = Get3DParams(*m_world, entity, audioSource);
 		audioDevice->UpdateAudioParameters(audioSource.status->playHandle, audioSource.volume, audioSource.pitch, audioSource.channel, params);
 	}
 	if (audioSource.status->loopChanged.exchange(false, std::memory_order_relaxed))
@@ -257,7 +262,7 @@ void AudioSystem::UpdateAudioSource(std::shared_ptr<AudioDevice>& audioDevice, E
 	// ===== 2. 计算3D参数 (如果正在播放) =====
 	if (audioSource.is3D && audioSource.status->state == AudioState::Playing && audioSource.status->playHandle)
 	{
-		Audio3DParams params = Get3DParams(entity, audioSource);
+		Audio3DParams params = Get3DParams(*m_world, entity, audioSource);
 		audioDevice->SetSource3DParams(audioSource.status->playHandle, params);
 	}
 }
@@ -273,7 +278,7 @@ void AudioSystem::PlayAudio(std::shared_ptr<AudioDevice>& audioDevice, Entity& e
 {
 	if (!audioSource.info || !audioSource.info->Valid())
 		return;
-	Audio3DParams params = Get3DParams(entity, audioSource);
+	Audio3DParams params = Get3DParams(*m_world, entity, audioSource);
 	audioSource.status->playbackSeconds.store(0.0, std::memory_order_relaxed);
 	audioSource.status->durationSeconds.store(audioSource.info->GetDurationSeconds(), std::memory_order_relaxed);
 	audioSource.status->playHandle = audioDevice->PlayAudio(audioSource.info, audioSource.channel, params, audioSource.isLooping, audioSource.volume, audioSource.pitch, [status = audioSource.status](AudioPlayHandle handle)->void {

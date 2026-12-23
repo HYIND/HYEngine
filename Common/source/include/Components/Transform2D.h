@@ -3,6 +3,7 @@
 #include "glm/glm.hpp"
 #include "ECSCore/IComponent.h"
 
+// 2D 变换：屏幕/设计分辨率空间坐标，独立组件，不参与 3D 场景树（无 Parent、不进 TransformSystem）。
 struct Transform2D :public IComponent
 {
 	glm::vec2 position;

@@ -185,10 +185,14 @@ void WeaponSystem::fireBullet(Entity& shooter, WeaponBasic& basic, WeaponState& 
 
 	if (shooter.hasComponent<Transform>())
 	{
-		auto& trans = shooter.getComponent<Transform>();
+		// 枪口射线起点/朝向取射手的世界位姿
+		glm::vec3 origin;
+		glm::quat worldRotation;
+		glm::vec3 worldScale;
+		if (!m_world->GetWorldTransformNow(shooter, origin, worldRotation, worldScale))
+			return;
 
-		glm::vec3 origin = trans.position;
-		glm::vec3 forward = trans.GetDirection();
+		glm::vec3 forward = glm::normalize(worldRotation * glm::vec3(0, 0, 1));
 		glm::vec3 end = origin + std::max(0.f, basic.range) * forward;
 
 		fireRayCast(origin, end);

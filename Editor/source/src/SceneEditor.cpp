@@ -731,14 +731,16 @@ bool SceneEditor::DuplicateEntity(Entity oriEntity, Entity& newEntity)
             return;
         }
 
-        newEntity = world->DuplicateEntity(entity);
-        if (newEntity.hasComponent<TagEditorName>())
+        // 连同整棵子树一起复制，保持内部父子关系；新根和原实体同级
+        std::vector<Entity> newEntities;
+        newEntity = world->DuplicateEntitySubtree(entity, &newEntities);
+        for (Entity copied : newEntities)
         {
-            auto& tag = newEntity.getComponent<TagEditorName>();
-            tag.name += "_copy";
+            if (auto* tag = copied.tryGetComponent<TagEditorName>(); tag)
+                tag->name += "_copy";
+            if (auto renderModel = copied.tryGetComponent<RenderStaticModel>(); renderModel && renderModel->model)
+                renderModel->model = renderModel->model->Clone(true, true);
         }
-        if (auto renderModel = newEntity.tryGetComponent<RenderStaticModel>(); renderModel && renderModel->model)
-            renderModel->model = renderModel->model->Clone(true, true);
 
         isSuccess = true;
         }

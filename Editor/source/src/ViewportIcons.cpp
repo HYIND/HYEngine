@@ -107,14 +107,14 @@ namespace
 
 	void Collect(World& world, std::vector<IconItem>& out)
 	{
-		for (auto [entity, transform] : world.getViewWith<Transform>())
+		for (const Entity& entity : world.getEntitiesWith<Transform>())
 		{
 			IconKind kind;
 			if (!Classify(entity, kind))
 				continue;
 			IconItem item;
 			item.id = entity.getId();
-			item.position = transform.position;
+			item.position = glm::vec3(world.GetWorldMatrixNow(entity)[3]);
 			item.kind = kind;
 			if (const auto* name = entity.tryGetComponent<TagEditorName>(); name && !name->name.empty())
 				item.name = name->name;

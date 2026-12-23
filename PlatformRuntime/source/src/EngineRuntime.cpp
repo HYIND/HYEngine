@@ -945,6 +945,7 @@ void EngineRuntime::StepEditorFrame(float deltaMilliseconds)
 
 	if (auto* cameraSystem = m_world->getSystem<CameraFollowSystem>())
 		cameraSystem->postUpdate(deltaMilliseconds);
+	m_world->RefreshSceneTree();
 	if (auto* animationSystem = m_world->getSystem<AnimationSystem>())
 		animationSystem->postUpdate(0.f);
 	// 编辑态不推进动图时间，但要解析资源：拖进来的精灵 / 动图马上就能看到（停在当前帧）
@@ -1212,6 +1213,7 @@ void EngineRuntime::RegisterBaseSystems(World& world)
 	world.registerSystem<PhysicsSystem>(ToSystemPriority(EngineSystemPriority::Physics));
 	world.registerSystem<DestroySystem>(ToSystemPriority(EngineSystemPriority::Destroy));
 	world.registerSystem<CameraFollowSystem>(ToSystemPriority(EngineSystemPriority::CameraFollow));
+	// TransformSystem 是 World 内置系统（随 World 创建，优先级见 TransformSystem::Priority），这里不用再注册
 	if (m_audioDevice)
 	{
 		auto& audioSystem = world.registerSystem<AudioSystem>(ToSystemPriority(EngineSystemPriority::Audio), m_audioDevice);

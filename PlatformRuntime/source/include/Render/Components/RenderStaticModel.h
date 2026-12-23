@@ -81,7 +81,6 @@ struct RenderStaticModel : public Renderable
 		materialOverrideProperties.clear();
 		trans = glm::mat4(1.0f);
 		overlayTarget = RenderOverlayDef::SceneView;
-		attachToCamera = false;
 	}
 };
 

@@ -60,19 +60,29 @@ bool LightShowSystem::isEntityLighting(Entity& entity, Entity& lightEntity)
 	auto& modelProxy = entity.getComponent<ModelProxy>();
 	if (!modelProxy.data) return false;
 
-	auto& trans = entity.getComponent<Transform>();
-	auto& physics = entity.getComponent<Physics>();
+	// 受光物体和灯光都取世界变换（跟随父级）
+	glm::vec3 entityPosition;
+	glm::quat entityRotation;
+	glm::vec3 entityScale;
+	if (!m_world->GetWorldTransformNow(entity, entityPosition, entityRotation, entityScale))
+		return false;
 
 	ModelProxyData::AABB aabb = modelProxy.data->GetAABB();
 	glm::vec3 center = aabb.min + (aabb.max - aabb.min) / 2.f;
-	center = trans.GetMatrix() * glm::vec4(center, 1.0f);
+	center = m_world->GetWorldMatrixNow(entity) * glm::vec4(center, 1.0f);
 
-	auto& lightTrans = lightEntity.getComponent<Transform>();
+	glm::vec3 lightPosition;
+	glm::quat lightRotation;
+	glm::vec3 lightScale;
+	if (!m_world->GetWorldTransformNow(lightEntity, lightPosition, lightRotation, lightScale))
+		return false;
+	const glm::vec3 lightDirection = glm::normalize(lightRotation * glm::vec3(0.0f, 0.0f, 1.0f));
+
 	auto& light = lightEntity.getComponent<RenderLight>();
 	if (light.type == LightType::Directional)
 	{
 		float virtual_distance = 800.f;
-		glm::vec3 virtual_lightPos = center - virtual_distance * lightTrans.GetDirection();
+		glm::vec3 virtual_lightPos = center - virtual_distance * lightDirection;
 		auto res = physicsSystem->raycast(center, virtual_lightPos);
 		if (res.hitEntity == entity)
 			return true;
@@ -80,7 +90,7 @@ bool LightShowSystem::isEntityLighting(Entity& entity, Entity& lightEntity)
 	}
 	else if (light.type == LightType::Point)
 	{
-		auto res = physicsSystem->raycast(center, lightTrans.position);
+		auto res = physicsSystem->raycast(center, lightPosition);
 		if (res.hitEntity == entity)
 			return true;
 		return !res.hit;
@@ -92,13 +102,13 @@ bool LightShowSystem::isEntityLighting(Entity& entity, Entity& lightEntity)
 
 		float outerCutOffAngle = std::max(data->cutOffAngle, data->outercutOffAngle);
 		float outerCutOff = glm::cos(glm::radians(outerCutOffAngle));
-		glm::vec3 lightDir = glm::normalize(center - lightTrans.position);
+		glm::vec3 lightDir = glm::normalize(center - lightPosition);
 
-		float theta = glm::dot(lightDir, lightTrans.GetDirection());
+		float theta = glm::dot(lightDir, lightDirection);
 		if (theta < outerCutOff)
 			return false;
 
-		auto res = physicsSystem->raycast(center, lightTrans.position);
+		auto res = physicsSystem->raycast(center, lightPosition);
 		if (res.hitEntity == entity)
 			return true;
 		return !res.hit;

@@ -19,13 +19,14 @@ void LightFollowSystem::postUpdate(float deltaTime)
 
 void LightFollowSystem::processLightFollow(Entity& lightEntity, Entity& targetEntity)
 {
-	auto& lightTrans = lightEntity.getComponent<Transform>();
-	auto& lightFollow = lightEntity.getComponent<LightFollow>();
+	World& world = getWorld();
 
-	auto& trans = targetEntity.getComponent<Transform>();
-
-	lightTrans.position = trans.position;
-	lightTrans.rotation = trans.rotation;
-	lightTrans.scale = trans.scale;
+	// 灯光跟随目标的世界位姿（两者都可能挂在父节点下）
+	glm::vec3 position;
+	glm::quat rotation;
+	glm::vec3 scale;
+	if (!world.GetWorldTransformNow(targetEntity, position, rotation, scale))
+		return;
+	world.SetWorldTransform(lightEntity, position, rotation, scale);
 }
 

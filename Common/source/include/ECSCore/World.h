@@ -3,6 +3,9 @@
 #include "Entity.h"
 #include "View.h"
 #include "Types.h"
+#include "SceneTreeNode.h"
+#include "glm/glm.hpp"
+#include "glm/gtc/quaternion.hpp"
 #include <vector>
 
 //#include "EntityManager.h"
@@ -24,6 +27,7 @@ class System;
 class EntityManager;
 class ComponentManager;
 class SystemManager;
+class TransformSystem;
 
 class World {
 
@@ -121,6 +125,8 @@ public:
 	bool isRunning() const;
 
 	uint64_t getFrameCount() const;
+	uint64_t GetStructureVersion() const;
+	void MarkStructureChanged();
 	float getDeltaTime() const;
 	void setTimeScale(float scale);
 	float getTimeScale() const;
@@ -158,7 +164,39 @@ public:	//Camera
 	Entity GetMainCameraEntity() const;
 	bool HasMainCameraEntity() const;
 
-public:	// 异步Command流，在每轮循环前统一处理
+public:	
+	void RefreshSceneTree();
+	const std::vector<SceneTreeNode>& GetSceneTreeNodes() const;
+
+	// 父子关系修改（校验自引用 / 成环 / 必须有 Transform）。
+	// parent 为空或无效则解除父子关系（保留本地 Transform 数值，世界位姿会跳变）。
+	bool SetParent(const Entity& child, const Entity& parent);
+	void ClearParent(const Entity& child);
+	bool IsDescendant(const Entity& candidateAncestor, const Entity& entity) const;	// candidateAncestor 是否是 entity 本身或它的祖先（成环检测、界面过滤用）。
+	bool SetParentKeepWorldTransform(const Entity& child, const Entity& parent);	// 改父但保持世界位姿不变：反算新的本地变换。
+	void DestroyEntitySubtree(const Entity& entity);	// 销毁实体及其所有子孙（先删子孙，再删实体）。
+
+	// 复制实体及其所有子孙，保持内部父子关系：新根沿用原实体的父节点（与原实体同级），
+	// 子节点挂到对应的副本下面。outNewEntities 返回所有新建实体（根在前，按先序）。
+	Entity DuplicateEntitySubtree(const Entity& entity, std::vector<Entity>* outNewEntities = nullptr);
+
+public:
+	// ---- 世界变换读取：Now = 沿 Parent 链现算（任何时刻准确）；Cached = 读 TransformSystem 本帧算好的缓存 ----
+	// 缓存缺失时退回现算。
+
+	// 取世界矩阵
+	glm::mat4 GetWorldMatrixNow(const Entity& entity) const;
+	glm::mat4 GetWorldMatrixCached(const Entity& entity) const;
+
+	// 取世界 TRS（位置 / 旋转 / 缩放）；实体不存在或没有 Transform 返回 false
+	bool GetWorldTransformNow(const Entity& entity, glm::vec3& position, glm::quat& rotation, glm::vec3& scale) const;
+	bool GetWorldTransformCached(const Entity& entity, glm::vec3& position, glm::quat& rotation, glm::vec3& scale) const;
+
+	// 写世界 TRS：有父节点时反算成本地变换再写进 Transform，根节点直接写（缓存要等下一次 TransformSystem 刷新，之前请用 Now 读）
+	bool SetWorldTransform(const Entity& entity, const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale);
+
+public:	
+	// 异步Command流，在每轮循环前统一处理
 	// 命令用 std::move_only_function 存：可以捕获只能移动的对象（unique_ptr、promise 等）。
 	// 可拷贝的 lambda / std::function 照样能传（会拷贝或移动进来），调用方不用改。
 	// 两个重载按能不能用 () / (World&) 调用来区分，和原来 std::function 的行为一致
@@ -177,6 +215,7 @@ private:
 	EntityManager* m_entityManager;
 	ComponentManager* m_componentManager;
 	SystemManager* m_systemManager;
+	TransformSystem* m_transformSystem;
 
 	std::unique_ptr<EventSystem> m_eventsystem;
 
@@ -190,6 +229,7 @@ private:
 	std::atomic<float> m_timeScale{ 1.0f };
 	float m_unscaledDeltaTime = 0.0f;
 	uint64_t m_frameCount = 0;
+	uint64_t m_structureVersion = 0;
 
 	bool m_isRunning = false;
 
