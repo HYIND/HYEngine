@@ -148,6 +148,21 @@ ImVec4 clear_color = ImVec4(0.45f, 0.55f, 0.60f, 1.00f);
 // ImGui_ImplGlfw_InitForVulkan 之前注册，两边的回调才会都收到事件。
 static EngineInputContext* g_editorInputContext = nullptr;
 
+// 编辑器 Play 态的鼠标锁定状态（定义在回调之前，ESC 兜底需要直接清除锁定）。
+namespace
+{
+	struct EditorCursorCaptureState
+	{
+		bool applied = false;
+		bool hasLast = false;
+		bool forceReleased = false;   // ESC 兜底：本次游玩期间强制不锁，直到路由自己释放过鼠标（暂停/回菜单）
+		double lastX = 0.0;
+		double lastY = 0.0;
+	};
+
+	EditorCursorCaptureState g_cursorCapture;
+}
+
 static bool ShouldForwardInputToEngine()
 {
 	if (g_editorInputContext == nullptr)
@@ -166,6 +181,23 @@ static bool ShouldForwardInputToEngine()
 
 static void glfw_key_callback(GLFWwindow* /*window*/, int key, int /*scancode*/, int action, int /*mods*/)
 {
+	// ESC 兜底：不管输入是否被文本框占用，只要正在编辑器 Play，就发 ui.escape，
+	// 并立刻强制释放编辑器这层的鼠标锁定；即使玩法模块没接住命令，光标也能出来点编辑器界面。
+	if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+	{
+		auto* app = EditorApp::Instance();
+		if (app && app->Scene().GetEditorState() == EditorWorldState::Playing)
+		{
+			if (g_cursorCapture.applied)
+				g_cursorCapture.forceReleased = true;
+
+			UI::UiEvent escape;
+			escape.command = "ui.escape";
+			escape.node = "Escape";
+			app->Runtime().GetMessageBus().Post(escape);
+		}
+	}
+
 	if (!ShouldForwardInputToEngine())
 		return;
 
@@ -216,10 +248,72 @@ static void glfw_scroll_callback(GLFWwindow* /*window*/, double /*xoffset*/, dou
 	g_editorInputContext->PushMouseWheel(static_cast<float>(yoffset));
 }
 
+// 编辑器 Play 态的鼠标锁定：玩法路由要求锁光标（EngineRuntime::IsCursorCaptured）时，
+// 在编辑器窗口里也要像 Game.exe 一样隐藏并锁定鼠标、把每帧位移送进引擎输入。
+// 菜单/暂停界面不锁，光标交还给编辑器与 UI 正常点击。
+namespace
+{
+	void FeedCapturedMouseDelta(GLFWwindow* window, EngineInputContext* inputContext)
+	{
+		if (!g_cursorCapture.applied)
+			return;
+
+		double x = 0.0;
+		double y = 0.0;
+		glfwGetCursorPos(window, &x, &y);
+		if (g_cursorCapture.hasLast)
+		{
+			const double deltaX = x - g_cursorCapture.lastX;
+			const double deltaY = y - g_cursorCapture.lastY;
+			if (deltaX != 0.0 || deltaY != 0.0)
+				inputContext->SetMouseDelta(static_cast<float>(deltaX), static_cast<float>(deltaY));
+		}
+		g_cursorCapture.lastX = x;
+		g_cursorCapture.lastY = y;
+		g_cursorCapture.hasLast = true;
+	}
+
+	void SyncEditorCursorCapture(GLFWwindow* window, bool runtimeWantsCapture)
+	{
+		// 路由（暂停/回主菜单）把光标交还后，清掉上一轮的 ESC 强制释放，下次继续游戏还能重新锁定。
+		if (!runtimeWantsCapture)
+			g_cursorCapture.forceReleased = false;
+
+		const bool wantCapture = runtimeWantsCapture && !g_cursorCapture.forceReleased;
+		if (wantCapture)
+		{
+			if (!g_cursorCapture.applied)
+			{
+				g_cursorCapture.applied = true;
+				g_cursorCapture.hasLast = false;
+				glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+			}
+			return;
+		}
+
+		if (g_cursorCapture.applied)
+		{
+			g_cursorCapture.applied = false;
+			g_cursorCapture.hasLast = false;
+			glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+
+			// 释放时把光标放回视口/窗口中心，避免停在禁用状态时的虚拟坐标上。
+			int width = 0;
+			int height = 0;
+			glfwGetWindowSize(window, &width, &height);
+			glfwSetCursorPos(window, width * 0.5, height * 0.5);
+		}
+	}
+}
+
 static void glfw_window_focus_callback(GLFWwindow* /*window*/, int focused)
 {
 	if (g_editorInputContext == nullptr)
 		return;
+
+	// 窗口失焦再回来时虚拟光标坐标可能跳变，丢掉上一帧基准避免视角猛甩。
+	if (focused == GLFW_FALSE)
+		g_cursorCapture.hasLast = false;
 
 	// 窗口失焦就收不到 keyup，必须主动清，否则相机会一直朝一个方向跑。
 	if (focused == GLFW_FALSE)
@@ -418,13 +512,30 @@ int ImGuiMain()
 			continue;
 		}
 
+		// 编辑器 Play 且玩法路由要求锁定光标（关卡内）时，在编辑器窗口里也锁定鼠标并把位移送给引擎输入；
+		// 菜单/暂停界面 IsCursorCaptured() 为 false，光标保持可见用于点 UI。
+		{
+			const bool wantCapture = editorApp->Scene().GetEditorState() == EditorWorldState::Playing
+				&& editorApp->Runtime().IsCursorCaptured();
+			SyncEditorCursorCapture(window, wantCapture);
+		}
+
 		// 引擎 UI 的拾取需要窗口坐标下的鼠标位置；视口矩形由 DrawSceneView 每帧写入。
 		if (auto inputContext = editorApp->GetInputContext())
 		{
-			double cursorX = 0.0;
-			double cursorY = 0.0;
-			glfwGetCursorPos(window, &cursorX, &cursorY);
-			inputContext->SetMousePosition(static_cast<float>(cursorX), static_cast<float>(cursorY));
+			if (g_cursorCapture.applied)
+			{
+				FeedCapturedMouseDelta(window, inputContext.get());
+				// 锁定态下虚拟光标坐标是不断累加的大数，UI 不需要、也不该拿它做命中测试。
+				inputContext->SetMousePosition(-1.0f, -1.0f);
+			}
+			else
+			{
+				double cursorX = 0.0;
+				double cursorY = 0.0;
+				glfwGetCursorPos(window, &cursorX, &cursorY);
+				inputContext->SetMousePosition(static_cast<float>(cursorX), static_cast<float>(cursorY));
+			}
 		}
 
 		editorApp->NewInputFrame();

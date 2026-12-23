@@ -14,5 +14,10 @@ namespace NComponentCodec
 		void* serviceOwner = nullptr;
 		void (*requestSceneChange)(void* serviceOwner, const char* sceneAsset) = nullptr;
 		void (*requestQuit)(void* serviceOwner) = nullptr;
+
+		// 世界时间缩放（1 = 正常运行，0 = 冻结玩法逻辑但场景线程/UI 仍可响应）
+		void (*setWorldTimeScale)(void* serviceOwner, float scale) = nullptr;
+		// 鼠标光标是否由玩法锁定（游戏内隐藏并居中捕获；菜单/暂停时释放）
+		void (*setCursorCaptured)(void* serviceOwner, bool captured) = nullptr;
 	};
 }

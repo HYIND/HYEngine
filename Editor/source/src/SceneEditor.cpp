@@ -471,6 +471,8 @@ void SceneEditor::RunWorld()
 
     // 播放态的场景线程归引擎：编辑器只管“开始播放/停止播放”这个状态转换。
     m_runtime.StartSceneThread(1000.f / 165.f, 1000.f / 60.f);
+    // 播放态不依赖视口悬停：锁定鼠标后 ImGui 光标不在视口上，但输入仍要送给玩法系统。
+    SetInputActive(true);
     _editorState = EditorWorldState::Playing;
 }
 

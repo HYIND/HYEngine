@@ -38,6 +38,7 @@
 #include "Coroutine.h"
 #include "EditorTags.h"
 #include "Input/EngineInputContext.h"
+#include "nlohmann/json.hpp"
 
 #include <Windows.h>
 #include <shellapi.h>
@@ -50,28 +51,28 @@ namespace fs = std::filesystem;
 
 namespace
 {
-	enum class CreateAssetKind { None, Material, Scene, Script, ParticleEmitter };
+	enum class CreateAssetKind { None, Material, Scene, Script, ParticleEmitter, UIDocument, UIStyle };
 	static CreateAssetKind s_createAssetKind = CreateAssetKind::None;
 	static bool s_showCreateAssetPopup = false;
 	static bool s_requestCreateAssetPopup = false;
 	static char s_createAssetName[256] = {};
 	static std::string s_createAssetParentPath;
 	static std::string s_createAssetError;
-	
-	
+
+
 	// 新建文件夹
 	bool        m_showNewFolderPopup = false;
 	char        m_newFolderBuffer[256] = {};
 	std::string m_newFolderParentPath;
-	
+
 	// 重命名
 	bool        m_showRenamePopup = false;
 	char        m_renameBuffer[256] = {};
 	std::string m_renameTarget;
 	bool        m_renameIsFolder = false;
-	
-	
-	
+
+
+
 	// ---------------- 资产浏览器：筛选 + 搜索（只作用于当前文件夹显示的项，两者取交集） ----------------
 
 	constexpr int kAssetTypeCount = static_cast<int>(AssetType::ParticleEmitter) + 1;
@@ -452,7 +453,7 @@ namespace
 	}
 
 
-std::string FindVSCodeCommand()
+	std::string FindVSCodeCommand()
 	{
 		char buffer[MAX_PATH] = {};
 		if (::SearchPathA(nullptr, "code.cmd", nullptr, MAX_PATH, buffer, nullptr) > 0)
@@ -546,7 +547,7 @@ std::string FindVSCodeCommand()
 
 		return true;
 	}
-		bool OpenWithSystemDefault(const std::string& filePath)
+	bool OpenWithSystemDefault(const std::string& filePath)
 	{
 		if (filePath.empty())
 			return false;
@@ -1168,6 +1169,10 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 				beginCreateAsset(CreateAssetKind::Scene);
 			if (ImGui::MenuItem("脚本"))
 				beginCreateAsset(CreateAssetKind::Script);
+			if (ImGui::MenuItem("UI 文档"))
+				beginCreateAsset(CreateAssetKind::UIDocument);
+			if (ImGui::MenuItem("UI 样式"))
+				beginCreateAsset(CreateAssetKind::UIStyle);
 			ImGui::EndMenu();
 		}
 
@@ -1197,11 +1202,18 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 	}
 	if (ImGui::BeginPopupModal("创建资产", &s_showCreateAssetPopup, ImGuiWindowFlags_AlwaysAutoResize))
 	{
-		const char* assetTypeName = s_createAssetKind == CreateAssetKind::Material ? "材质"
-			: s_createAssetKind == CreateAssetKind::ParticleEmitter ? "粒子发射器"
-			: s_createAssetKind == CreateAssetKind::Scene ? "场景" : "脚本";
-		const char* extension = s_createAssetKind == CreateAssetKind::Scene ? ".scene"
-			: s_createAssetKind == CreateAssetKind::Script ? ".lua" : "";
+		const char* assetTypeName = "";
+		const char* extension = "";
+		switch (s_createAssetKind)
+		{
+		case CreateAssetKind::Material: assetTypeName = "材质"; break;
+		case CreateAssetKind::ParticleEmitter: assetTypeName = "粒子发射器"; break;
+		case CreateAssetKind::Scene: assetTypeName = "场景"; extension = ".scene"; break;
+		case CreateAssetKind::Script: assetTypeName = "脚本"; extension = ".lua"; break;
+		case CreateAssetKind::UIDocument: assetTypeName = "UI 文档"; extension = ".ui"; break;
+		case CreateAssetKind::UIStyle: assetTypeName = "UI 样式"; extension = ".uistyle"; break;
+		default: break;
+		}
 		ImGui::Text("创建%s", assetTypeName);
 		ImGui::Text("目录: %s", s_createAssetParentPath.c_str());
 		ImGui::InputText("名称", s_createAssetName, sizeof(s_createAssetName));
@@ -1268,6 +1280,49 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 					{
 						scriptFile.close();
 						created = projectManager->ImportScriptAsset(targetPath.string(), targetPath.string(), &createdMetas, true);
+						if (!created)
+							fs::remove(targetPath);
+					}
+				}
+				else if (s_createAssetKind == CreateAssetKind::UIDocument || s_createAssetKind == CreateAssetKind::UIStyle)
+				{
+					// 先生成一份能被解析器接受的最小默认内容，再走与导入相同的导入流程登记资产数据库。
+					nlohmann::json root;
+					if (s_createAssetKind == CreateAssetKind::UIDocument)
+					{
+						root = {
+							{"version", 1},
+							{"docType", "UIDocument"},
+							{"name", name},
+							{"space", 1000},
+							{"aspectMode", "stretch"},
+							{"layer", 0},
+							{"styles", nlohmann::json::object()},
+							{"root", {
+								{"type", "panel"},
+								{"name", "Root"},
+								{"rect", {{"x", 0}, {"y", 0}, {"w", 1000}, {"h", 1000}}},
+								{"children", nlohmann::json::array()}
+							}}
+						};
+					}
+					else
+					{
+						root = {
+							{"name", name},
+							{"background", {{"tint", {0.10, 0.11, 0.14, 0.92}}, {"cornerRadius", 8}}},
+							{"text", {{"fontSize", 24}, {"color", {0.95, 0.95, 0.95, 1.0}}}}
+						};
+					}
+					std::ofstream assetFile(targetPath, std::ios::binary | std::ios::out);
+					if (assetFile)
+					{
+						assetFile << root.dump(2) << '\n';
+						assetFile.close();
+						if (s_createAssetKind == CreateAssetKind::UIDocument)
+							created = projectManager->ImportUIDocumentAsset(targetPath.string(), targetPath.string(), &createdMetas, true);
+						else
+							created = projectManager->ImportUIStyleAsset(targetPath.string(), targetPath.string(), &createdMetas, true);
 						if (!created)
 							fs::remove(targetPath);
 					}

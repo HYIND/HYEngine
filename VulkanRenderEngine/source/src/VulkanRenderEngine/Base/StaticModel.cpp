@@ -197,7 +197,11 @@ std::shared_ptr<StaticModel> StaticModel::Clone(const StaticModel::CloneConfig& 
 
 		StaticMeshInfo cloned;
 		cloned.mesh = mesh;
-		cloned.meshLod = config.cloneMesh ? info.meshLod->Clone() : info.meshLod;
+		if (info.meshLod)
+			cloned.meshLod = config.cloneMesh ? info.meshLod->Clone() : info.meshLod;
+		else
+			cloned.meshLod = nullptr;
+
 		cloned.material = material;
 		other->_meshes.push_back(std::move(cloned));
 	}

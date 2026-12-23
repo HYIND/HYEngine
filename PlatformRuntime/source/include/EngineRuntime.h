@@ -135,6 +135,11 @@ public:
 	void SetWorldTimeScale(float scale);
 	float GetWorldTimeScale() const;
 
+	// 玩法模块请求的鼠标锁定状态：宿主（Game 的消息循环）据此隐藏/捕获/居中光标。
+	// 菜单与暂停时为 false（光标可见，供 UI 点击），游戏进行中为 true。
+	void SetCursorCaptured(bool captured) { m_cursorCaptured.store(captured, std::memory_order_relaxed); }
+	bool IsCursorCaptured() const { return m_cursorCaptured.load(std::memory_order_relaxed); }
+
 	bool LoadModules(const std::string& directory, std::string* error = nullptr);
 
 	// 热重载：仅允许在场景已关闭（编辑态下调用方先 CloseScene）时调用。
@@ -205,6 +210,8 @@ private:
 
 	static void OnModuleRequestSceneChange(void* owner, const char* sceneAsset); // 模块经 ModuleHostServices 回调进来的切场景入口。
 	static void OnModuleRequestQuit(void* owner);   // 模块经 ModuleHostServices 回调进来的退出入口。
+	static void OnModuleSetWorldTimeScale(void* owner, float scale);
+	static void OnModuleSetCursorCaptured(void* owner, bool captured);
 
 private:
 
@@ -233,6 +240,9 @@ private:
 
 	// 待执行的退出请求
 	std::atomic<bool> m_hasQuitRequest{ false };
+
+	// 玩法模块请求的鼠标锁定状态（由宿主消息循环同步到光标）
+	std::atomic<bool> m_cursorCaptured{ false };
 
 	// 启动场景线程时用的步长，切完场景要按同样节拍重启。
 	float m_logicDeltaMilliseconds = 16.0f;

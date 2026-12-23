@@ -50,16 +50,16 @@ struct Controller :public IComponent
 	void setWantToReload(bool enabled) { wantToReload = enabled; }
 	void setNumberPress(int number) { numberPress = number; }
 
-	bool getWantToForWard() { return forwardBackward == ForwardBackward::FORWARD; }
-	bool getWantToBackWard() { return forwardBackward == ForwardBackward::BACKWARD; }
-	bool getWantToLeft() { return leftRight == LeftRight::LEFT; }
-	bool getWantToRight() { return leftRight == LeftRight::RIGHT; }
-	bool getWantToUp() { return upDown == UpDown::UP; }
-	bool getWantToDown() { return upDown == UpDown::DOWN; }
-	bool getWantToFire() { return wantToFire; }
-	bool getWantToJump() { return wantToJump; }
-	bool getWantToReload() { return wantToReload; }
-	int getNumberPress() { return numberPress; }
+	bool getWantToForWard() const { return forwardBackward == ForwardBackward::FORWARD; }
+	bool getWantToBackWard() const { return forwardBackward == ForwardBackward::BACKWARD; }
+	bool getWantToLeft() const { return leftRight == LeftRight::LEFT; }
+	bool getWantToRight() const { return leftRight == LeftRight::RIGHT; }
+	bool getWantToUp() const { return upDown == UpDown::UP; }
+	bool getWantToDown() const { return upDown == UpDown::DOWN; }
+	bool getWantToFire() const { return wantToFire; }
+	bool getWantToJump() const { return wantToJump; }
+	bool getWantToReload() const { return wantToReload; }
+	int getNumberPress() const { return numberPress; }
 
 	void addMouseDelta(float mouseDeltaX, float mouseDeltaY)
 	{

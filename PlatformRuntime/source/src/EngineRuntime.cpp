@@ -873,6 +873,8 @@ bool EngineRuntime::LoadModules(const std::string& directory, std::string* error
 	m_hostServices.serviceOwner = this;
 	m_hostServices.requestSceneChange = &EngineRuntime::OnModuleRequestSceneChange;
 	m_hostServices.requestQuit = &EngineRuntime::OnModuleRequestQuit;
+	m_hostServices.setWorldTimeScale = &EngineRuntime::OnModuleSetWorldTimeScale;
+	m_hostServices.setCursorCaptured = &EngineRuntime::OnModuleSetCursorCaptured;
 
 	if (!m_moduleManager)
 		m_moduleManager = std::make_unique<NComponentCodec::EngineModuleManager>(ToModuleHost(m_config.hostType), &m_hostServices);
@@ -1374,6 +1376,20 @@ void EngineRuntime::OnModuleRequestQuit(void* owner)
 	if (!runtime)
 		return;
 	runtime->RequestQuit();
+}
+
+void EngineRuntime::OnModuleSetWorldTimeScale(void* owner, float scale)
+{
+	auto* runtime = static_cast<EngineRuntime*>(owner);
+	if (runtime)
+		runtime->SetWorldTimeScale(scale);
+}
+
+void EngineRuntime::OnModuleSetCursorCaptured(void* owner, bool captured)
+{
+	auto* runtime = static_cast<EngineRuntime*>(owner);
+	if (runtime)
+		runtime->SetCursorCaptured(captured);
 }
 
 void EngineRuntime::RegisterEngineCommands()

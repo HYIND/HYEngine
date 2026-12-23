@@ -2930,7 +2930,10 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 			ImGui::EndPopup();
 		}
 
-		editorApp->Scene().SetInputActive(ImGui::IsItemHovered());
+		// 播放态下引擎输入要一直保持激活：第一人称视角锁定鼠标后 ImGui 光标不在视口上，
+		// IsItemHovered() 会变 false，若不强制激活，按键/鼠标增量会被输入上下文清掉，角色不能动也不能开枪。
+		const bool playing = editorApp->Scene().GetEditorState() == EditorWorldState::Playing;
+		editorApp->Scene().SetInputActive(playing || ImGui::IsItemHovered());
 		if (ImGui::IsItemHovered())
 		{
 			ImGuiIO& io = ImGui::GetIO();
