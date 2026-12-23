@@ -871,10 +871,17 @@ bool EngineRuntime::LoadModules(const std::string& directory, std::string* error
 
 	m_hostServices.messageBus = &m_messages;
 	m_hostServices.serviceOwner = this;
+	// 请求族：只登记，由宿主 Take 后裁决
 	m_hostServices.requestSceneChange = &EngineRuntime::OnModuleRequestSceneChange;
 	m_hostServices.requestQuit = &EngineRuntime::OnModuleRequestQuit;
+	m_hostServices.requestCursorCaptured = &EngineRuntime::OnModuleRequestCursorCaptured;
+	m_hostServices.requestMouseInputEnabled = &EngineRuntime::OnModuleRequestMouseInputEnabled;
+	m_hostServices.requestKeyboardInputEnabled = &EngineRuntime::OnModuleRequestKeyboardInputEnabled;
+	m_hostServices.requestInputEnabled = &EngineRuntime::OnModuleRequestInputEnabled;
+	// 设置族：引擎侧直接生效
 	m_hostServices.setWorldTimeScale = &EngineRuntime::OnModuleSetWorldTimeScale;
-	m_hostServices.setCursorCaptured = &EngineRuntime::OnModuleSetCursorCaptured;
+	// 查询族
+	m_hostServices.isKeyDown = &EngineRuntime::OnModuleIsKeyDown;
 
 	if (!m_moduleManager)
 		m_moduleManager = std::make_unique<NComponentCodec::EngineModuleManager>(ToModuleHost(m_config.hostType), &m_hostServices);
@@ -922,6 +929,9 @@ void EngineRuntime::StepEditorFrame(float deltaMilliseconds)
 	if (!m_world || m_world->isRunning())
 		return;
 
+	auto access = m_world->AcquireEditorAccess();
+	if (m_world->isRunning())
+		return;
 	m_messages.Discard();
 
 	m_world->ProcessCommands();
@@ -962,6 +972,9 @@ void EngineRuntime::StartSceneThread(float logicDeltaMilliseconds, float fixedDe
 	if (!m_world || m_sceneThread || m_world->isRunning())
 		return;
 
+	auto access = m_world->AcquireEditorAccess();
+	if (m_world->isRunning())
+		return;
 	m_world->setLogicDeltaTime(logicDeltaMilliseconds);
 	m_world->setFixedDeltaTime(fixedDeltaMilliseconds);
 	m_world->start();
@@ -988,8 +1001,19 @@ void EngineRuntime::SceneThreadLoop()
 	fpsController.reset();
 	while (!m_sceneStop)
 	{
-		PumpUiEvents();
-		world->update(fpsController.getTimeDiffMS());
+		bool waitedForEditor = false;
+		if (!world->RunFrame([&] {
+			// Exclude editor ownership time from the simulation step.
+			if (waitedForEditor) fpsController.reset();
+			// 把通过宿主闸门进来的按键状态变化广播成引擎事件，和 UI 事件同帧派发。
+			if (m_inputContext)
+			{
+				for (const auto& event : m_inputContext->TakeKeyStateEvents())
+					m_messages.Post(UI::EngineEvents::MakeKeyState(event.key, event.down));
+			}
+			PumpUiEvents();
+			world->update(fpsController.getTimeDiffMS());
+		}, &waitedForEditor)) break;
 		fpsController.run();
 	}
 }
@@ -997,15 +1021,22 @@ void EngineRuntime::SceneThreadLoop()
 void EngineRuntime::StopSceneThread()
 {
 	m_sceneStop = true;
+	if (m_world)
+		m_world->RequestFrameStop();
 	if (m_sceneThread)
 	{
 		if (m_sceneThread->joinable())
 			m_sceneThread->join();
 		m_sceneThread.reset();
 	}
-	// 场景线程停掉之后 World 才不再接受 update：先 join 再 stop，避免线程还在跑时被关。
+	// Join before stopping the world. Drain commands submitted just before
+	// the thread stopped so their futures are completed.
 	if (m_world)
+	{
 		m_world->stop();
+		auto access = m_world->AcquireEditorAccess();
+		m_world->ProcessCommands();
+	}
 }
 
 void EngineRuntime::SetTargetFps(uint32_t fps)
@@ -1378,6 +1409,59 @@ void EngineRuntime::OnModuleRequestQuit(void* owner)
 	runtime->RequestQuit();
 }
 
+void EngineRuntime::RequestHostInput(HostInputRequestKind kind, bool value)
+{
+	std::lock_guard<std::mutex> lock(m_hostInputRequestMutex);
+	m_pendingHostInputRequests.push_back({ kind, value });
+}
+
+size_t EngineRuntime::TakeHostInputRequests(HostInputRequest* out, size_t capacity)
+{
+	if (!out || capacity == 0)
+		return 0;
+
+	std::lock_guard<std::mutex> lock(m_hostInputRequestMutex);
+	const size_t count = std::min(m_pendingHostInputRequests.size(), capacity);
+	for (size_t i = 0; i < count; ++i)
+		out[i] = m_pendingHostInputRequests[i];
+	m_pendingHostInputRequests.erase(m_pendingHostInputRequests.begin(),
+		m_pendingHostInputRequests.begin() + static_cast<std::ptrdiff_t>(count));
+	return count;
+}
+
+void EngineRuntime::ClearHostInputRequests()
+{
+	std::lock_guard<std::mutex> lock(m_hostInputRequestMutex);
+	m_pendingHostInputRequests.clear();
+}
+
+void EngineRuntime::OnModuleRequestCursorCaptured(void* owner, bool captured)
+{
+	if (auto* runtime = static_cast<EngineRuntime*>(owner))
+		runtime->RequestHostInput(HostInputRequestKind::CursorCaptured, captured);
+}
+
+void EngineRuntime::OnModuleRequestMouseInputEnabled(void* owner, bool enabled)
+{
+	if (auto* runtime = static_cast<EngineRuntime*>(owner))
+		runtime->RequestHostInput(HostInputRequestKind::MouseInputEnabled, enabled);
+}
+
+void EngineRuntime::OnModuleRequestKeyboardInputEnabled(void* owner, bool enabled)
+{
+	if (auto* runtime = static_cast<EngineRuntime*>(owner))
+		runtime->RequestHostInput(HostInputRequestKind::KeyboardInputEnabled, enabled);
+}
+
+void EngineRuntime::OnModuleRequestInputEnabled(void* owner, bool enabled)
+{
+	if (auto* runtime = static_cast<EngineRuntime*>(owner))
+	{
+		runtime->RequestHostInput(HostInputRequestKind::MouseInputEnabled, enabled);
+		runtime->RequestHostInput(HostInputRequestKind::KeyboardInputEnabled, enabled);
+	}
+}
+
 void EngineRuntime::OnModuleSetWorldTimeScale(void* owner, float scale)
 {
 	auto* runtime = static_cast<EngineRuntime*>(owner);
@@ -1385,11 +1469,10 @@ void EngineRuntime::OnModuleSetWorldTimeScale(void* owner, float scale)
 		runtime->SetWorldTimeScale(scale);
 }
 
-void EngineRuntime::OnModuleSetCursorCaptured(void* owner, bool captured)
+bool EngineRuntime::OnModuleIsKeyDown(void* owner, EngineKey key)
 {
 	auto* runtime = static_cast<EngineRuntime*>(owner);
-	if (runtime)
-		runtime->SetCursorCaptured(captured);
+	return runtime && runtime->m_inputContext && runtime->m_inputContext->IsKeyDown(key);
 }
 
 void EngineRuntime::RegisterEngineCommands()
@@ -1424,6 +1507,14 @@ void EngineRuntime::ApplyEngineCommand(const UI::Message& message, World& world)
 		{
 			const AudioChannelID channel = message.GetUint32("channel");
 			m_audioDevice->SetChannelVolumn(channel, std::clamp(static_cast<float>(message.GetInteger("value")), 0.0f, 100.0f) / 100.0f);
+		}
+	}
+	else if (message.topic == UI::EngineCommands::UiInputEnabled)
+	{
+		if (m_renderer)
+		{
+			if (auto* rendererUI = m_renderer->GetRendererUI())
+				rendererUI->SetUiInputEnabled(message.Find("value") && message.GetInteger("value") != 0);
 		}
 	}
 }

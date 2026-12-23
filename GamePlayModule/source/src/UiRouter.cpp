@@ -4,7 +4,9 @@
 #include "Components/Controller.h"
 #include "Components/UIView.h"
 #include "ECSCore/World.h"
+#include "Input/EngineKey.h"
 #include "SceneCodec/ModuleHostServices.h"
+#include "UI/EngineCommands.h"
 #include "UI/MessageBus.h"
 #include "UI/UiDom.h"
 #include "UI/UiTypes.h"
@@ -19,10 +21,10 @@ namespace
 {
 	// 场景资源在工程资产库里的路径（与 .project 里登记的 path 一致）。
 	const char* const kMenuScene = "Scene\\menu.scene";
-	const char* const kGameScene = "Scene\\test.scene";
+	const char* const kGameScene = "Scene\\street_demo.scene";
 
 	const char* const kCommands[] = {
-		"ui.escape",
+		"flow.restart", "flow.menu",
 		"menu.start_game", "menu.open_settings", "menu.quit",
 		"pause.resume", "pause.open_settings", "pause.back_to_menu", "pause.quit",
 		"settings.tab_video", "settings.tab_audio", "settings.tab_game", "settings.back",
@@ -55,6 +57,10 @@ void UiRouter::Register(UI::MessageBus& bus, const std::string& moduleId)
 		bus.RegisterUiCommand(moduleId, command,
 			[this](const UI::UiEvent& event, World& world) { Handle(event, world); });
 	}
+
+	// ESC 等按键由引擎广播状态变化事件，DLL 自己决定语义；宿主不参与解释。
+	bus.Register(moduleId, UI::EngineEvents::KeyState,
+		[this](const UI::Message& message, World& world) { OnKeyState(message, world); });
 }
 
 bool UiRouter::HasView(World& world, Screen screen) const
@@ -88,14 +94,14 @@ void UiRouter::OnWorldStarted(World& world)
 {
 	m_inMenu = HasView(world, Screen::MainMenu);
 	m_paused = false;
+	m_flowFinished = false;
 	m_settingsOpen = false;
 	m_activeTab = 0;
 	m_visibilityPending = true;
 	m_sceneChangePending = false;
 
-	// 切场景/重新进关时恢复逻辑与光标默认状态，避免上一个场景残留的暂停缩放带进来。
-	SetTimeScale(1.0f);
-	SetCursorCaptured(!m_inMenu);
+	// 切场景/重新进关时恢复逻辑与输入默认状态，避免上一个场景残留的暂停缩放/请求带进来。
+	ApplyInputMode(m_inMenu ? InputMode::Menu : InputMode::Gameplay);
 	Update(world);
 }
 
@@ -202,8 +208,7 @@ void UiRouter::Pause(World& world)
 {
 	m_paused = true;
 	ApplyVisibility(world);
-	SetCursorCaptured(false);
-	SetTimeScale(0.0f);
+	ApplyInputMode(InputMode::Pause);
 }
 
 void UiRouter::Resume(World& world)
@@ -211,8 +216,7 @@ void UiRouter::Resume(World& world)
 	m_paused = false;
 	m_settingsOpen = false;
 	ApplyVisibility(world);
-	SetCursorCaptured(true);
-	SetTimeScale(1.0f);
+	ApplyInputMode(InputMode::Gameplay);
 }
 
 void UiRouter::OpenSettings(World& world)
@@ -239,8 +243,29 @@ void UiRouter::SelectSettingsTab(World& world, int tab)
 	ApplySettingsTab(world);
 }
 
+void UiRouter::ShowFlowResult(World& world)
+{
+	m_flowFinished = true;
+	m_paused = true;
+	m_settingsOpen = false;
+	if (UI::Doc hud = UI::FindDoc(world, "Hud"); hud.Valid())
+	{
+		UI::Element root = hud.Get("Root");
+		if (root.Valid()) root.SetVisible(false);
+	}
+	ApplyInputMode(InputMode::Pause);
+}
+
+void UiRouter::OnKeyState(const UI::Message& message, World& world)
+{
+	if (message.GetInteger("key") == static_cast<int64_t>(EngineKey::Escape) && message.GetFlag("down"))
+		OnEscape(world);
+}
+
 void UiRouter::OnEscape(World& world)
 {
+	if (m_flowFinished)
+		return;
 	if (m_inMenu)
 	{
 		if (m_settingsOpen)
@@ -265,9 +290,14 @@ void UiRouter::Handle(const UI::UiEvent& event, World& world)
 {
 	const std::string& command = event.command;
 
-	if (command == "ui.escape")
+	if (command == "flow.restart" || command == "flow.menu")
 	{
-		OnEscape(world);
+		if (m_flowFinished && !m_sceneChangePending)
+		{
+			m_sceneChangePending = true;
+			ApplyInputMode(InputMode::Menu);
+			RequestSceneChange(command == "flow.restart" ? kGameScene : kMenuScene);
+		}
 		return;
 	}
 
@@ -294,6 +324,9 @@ void UiRouter::Handle(const UI::UiEvent& event, World& world)
 	}
 
 	// ---- 暂停菜单 ----
+	if (m_flowFinished)
+		return;
+
 	if (command == "pause.resume")
 	{
 		if (!m_inMenu && m_paused)
@@ -311,14 +344,13 @@ void UiRouter::Handle(const UI::UiEvent& event, World& world)
 		if (m_inMenu || m_sceneChangePending)
 			return;
 
-		// 先恢复时间缩放/光标再切场景：新世界会继承宿主记录的时间缩放，
-		// 若带着 0 切过去，主菜单场景的逻辑循环也会被冻住。
+		// 先恢复时间缩放/输入请求再切场景：新世界会继承宿主记录的时间缩放，
+		// 若带着 0 切过去，主菜单场景的逻辑时间也不会推进。
 		m_sceneChangePending = true;
 		m_paused = false;
 		m_settingsOpen = false;
 		ApplyVisibility(world);
-		SetCursorCaptured(false);
-		SetTimeScale(1.0f);
+		ApplyInputMode(InputMode::Menu);
 		RequestSceneChange(kMenuScene);
 		return;
 	}
@@ -402,10 +434,24 @@ void UiRouter::SetTimeScale(float scale) const
 		m_services->setWorldTimeScale(m_services->serviceOwner, scale);
 }
 
-void UiRouter::SetCursorCaptured(bool captured) const
+void UiRouter::ApplyInputMode(InputMode mode) const
 {
-	if (m_services && m_services->setCursorCaptured)
-		m_services->setCursorCaptured(m_services->serviceOwner, captured);
+	if (!m_services)
+		return;
+
+	const bool inGame = mode == InputMode::Gameplay;
+	const bool uiInput = mode == InputMode::Menu || mode == InputMode::Pause;
+	const bool inputEnabled = mode != InputMode::Cutscene;
+
+	// 请求族由宿主裁决；菜单态保持鼠标输入开启，UI 命中由引擎侧开关控制。
+	if (m_services->requestCursorCaptured)
+		m_services->requestCursorCaptured(m_services->serviceOwner, inGame);
+	if (m_services->requestInputEnabled)
+		m_services->requestInputEnabled(m_services->serviceOwner, inputEnabled);
+	if (m_services->messageBus)
+		m_services->messageBus->Post(UI::EngineCommands::MakeUiInputEnabled(uiInput));
+
+	SetTimeScale(mode == InputMode::Pause ? 0.0f : 1.0f);
 }
 
 void UiRouter::RequestSceneChange(const char* sceneAsset) const

@@ -19,6 +19,7 @@
 #endif
 
 #include "EditorApp.h"
+#include "ECSCore/World.h"
 #include "EditorGlfwInput.h"
 #include "Input/EngineInputContext.h"
 #include "Input/EngineKey.h"
@@ -148,14 +149,13 @@ ImVec4 clear_color = ImVec4(0.45f, 0.55f, 0.60f, 1.00f);
 // ImGui_ImplGlfw_InitForVulkan 之前注册，两边的回调才会都收到事件。
 static EngineInputContext* g_editorInputContext = nullptr;
 
-// 编辑器 Play 态的鼠标锁定状态（定义在回调之前，ESC 兜底需要直接清除锁定）。
+// 编辑器 Play 态的鼠标锁定状态（纯硬件光标状态，输入裁决在 SceneEditor 的宿主状态里）。
 namespace
 {
 	struct EditorCursorCaptureState
 	{
 		bool applied = false;
 		bool hasLast = false;
-		bool forceReleased = false;   // ESC 兜底：本次游玩期间强制不锁，直到路由自己释放过鼠标（暂停/回菜单）
 		double lastX = 0.0;
 		double lastY = 0.0;
 	};
@@ -163,9 +163,10 @@ namespace
 	EditorCursorCaptureState g_cursorCapture;
 }
 
-static bool ShouldForwardInputToEngine()
+static bool ShouldForwardKeyboardInput()
 {
-	if (g_editorInputContext == nullptr)
+	auto* app = EditorApp::Instance();
+	if (g_editorInputContext == nullptr || !app || !app->Scene().GetHostInputState().ShouldForwardKeyboardInput())
 		return false;
 
 	// 正在文本框里打字时，按键归 UI，不该带着相机/角色跑；
@@ -179,26 +180,32 @@ static bool ShouldForwardInputToEngine()
 	return true;
 }
 
-static void glfw_key_callback(GLFWwindow* /*window*/, int key, int /*scancode*/, int action, int /*mods*/)
+static bool ShouldForwardMouseInput()
 {
-	// ESC 兜底：不管输入是否被文本框占用，只要正在编辑器 Play，就发 ui.escape，
-	// 并立刻强制释放编辑器这层的鼠标锁定；即使玩法模块没接住命令，光标也能出来点编辑器界面。
-	if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+	auto* app = EditorApp::Instance();
+	return g_editorInputContext != nullptr && app && app->Scene().GetHostInputState().ShouldForwardMouseInput();
+}
+
+static void glfw_key_callback(GLFWwindow* /*window*/, int key, int /*scancode*/, int action, int mods)
+{
+	// 宿主级抽身快捷键：Ctrl+Alt+Shift+E，在宿主回调里直接处理，不走消息总线，
+	// 即使玩法模块卡住也能把键鼠切回编辑器。再按一次切回 Play 输入态。
+	constexpr int kDetachMods = GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SHIFT;
+	if (key == GLFW_KEY_E && action == GLFW_PRESS && (mods & kDetachMods) == kDetachMods)
 	{
 		auto* app = EditorApp::Instance();
 		if (app && app->Scene().GetEditorState() == EditorWorldState::Playing)
 		{
-			if (g_cursorCapture.applied)
-				g_cursorCapture.forceReleased = true;
-
-			UI::UiEvent escape;
-			escape.command = "ui.escape";
-			escape.node = "Escape";
-			app->Runtime().GetMessageBus().Post(escape);
+			const EditorInputMode next = app->Scene().GetHostInputMode() == EditorInputMode::EditorInput
+				? EditorInputMode::PlayInput
+				: EditorInputMode::EditorInput;
+			app->Scene().SetHostInputMode(next);
+			g_cursorCapture.hasLast = false;
 		}
+		return;
 	}
 
-	if (!ShouldForwardInputToEngine())
+	if (!ShouldForwardKeyboardInput())
 		return;
 
 	// 按住不放的自动重复没有意义：边沿由输入上下文按"抬起 -> 按下"锁存。
@@ -212,9 +219,28 @@ static void glfw_key_callback(GLFWwindow* /*window*/, int key, int /*scancode*/,
 	g_editorInputContext->SetKeyDown(engineKey, action != GLFW_RELEASE);
 }
 
-static void glfw_mouse_button_callback(GLFWwindow* /*window*/, int button, int action, int /*mods*/)
+static void glfw_mouse_button_callback(GLFWwindow* window, int button, int action, int /*mods*/)
 {
-	if (!ShouldForwardInputToEngine())
+	auto* app = EditorApp::Instance();
+
+	// 抽身态（EditorInput）下点击 SceneView 回到 Play 输入态；这一下点击只用于收回焦点，
+	// 不转发给玩法输入。
+	if (app && app->Scene().GetEditorState() == EditorWorldState::Playing
+		&& app->Scene().GetHostInputMode() == EditorInputMode::EditorInput
+		&& button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
+	{
+		double cursorX = 0.0;
+		double cursorY = 0.0;
+		glfwGetCursorPos(window, &cursorX, &cursorY);
+		if (app->Scene().IsPointInSceneView(static_cast<float>(cursorX), static_cast<float>(cursorY)))
+		{
+			app->Scene().SetHostInputMode(EditorInputMode::PlayInput);
+			g_cursorCapture.hasLast = false;
+			return;
+		}
+	}
+
+	if (!ShouldForwardMouseInput())
 		return;
 
 	const EngineKey engineKey = EngineKeyFromGlfwMouseButton(button);
@@ -230,7 +256,7 @@ static void glfw_char_callback(GLFWwindow* /*window*/, unsigned int codepoint)
 {
 	ImGui::GetIO().AddInputCharacter(codepoint);
 
-	if (!ShouldForwardInputToEngine() || g_editorInputContext == nullptr)
+	if (!ShouldForwardKeyboardInput() || g_editorInputContext == nullptr)
 		return;
 
 	char utf8[5] = {};
@@ -242,15 +268,14 @@ static void glfw_scroll_callback(GLFWwindow* /*window*/, double /*xoffset*/, dou
 {
 	ImGui::GetIO().AddMouseWheelEvent(0.0f, static_cast<float>(yoffset));
 
-	if (!ShouldForwardInputToEngine() || g_editorInputContext == nullptr)
+	if (!ShouldForwardMouseInput() || g_editorInputContext == nullptr)
 		return;
 
 	g_editorInputContext->PushMouseWheel(static_cast<float>(yoffset));
 }
 
-// 编辑器 Play 态的鼠标锁定：玩法路由要求锁光标（EngineRuntime::IsCursorCaptured）时，
-// 在编辑器窗口里也要像 Game.exe 一样隐藏并锁定鼠标、把每帧位移送进引擎输入。
-// 菜单/暂停界面不锁，光标交还给编辑器与 UI 正常点击。
+// 编辑器 Play 态的鼠标锁定：宿主按模块请求决定是否锁光标，
+// 抽身态（EditorInput）或菜单态都不锁，光标交还给编辑器与 UI 正常点击。
 namespace
 {
 	void FeedCapturedMouseDelta(GLFWwindow* window, EngineInputContext* inputContext)
@@ -273,13 +298,8 @@ namespace
 		g_cursorCapture.hasLast = true;
 	}
 
-	void SyncEditorCursorCapture(GLFWwindow* window, bool runtimeWantsCapture)
+	void SyncEditorCursorCapture(GLFWwindow* window, bool wantCapture)
 	{
-		// 路由（暂停/回主菜单）把光标交还后，清掉上一轮的 ESC 强制释放，下次继续游戏还能重新锁定。
-		if (!runtimeWantsCapture)
-			g_cursorCapture.forceReleased = false;
-
-		const bool wantCapture = runtimeWantsCapture && !g_cursorCapture.forceReleased;
 		if (wantCapture)
 		{
 			if (!g_cursorCapture.applied)
@@ -308,16 +328,13 @@ namespace
 
 static void glfw_window_focus_callback(GLFWwindow* /*window*/, int focused)
 {
-	if (g_editorInputContext == nullptr)
-		return;
-
-	// 窗口失焦再回来时虚拟光标坐标可能跳变，丢掉上一帧基准避免视角猛甩。
 	if (focused == GLFW_FALSE)
+	{
+		// 失焦统一切到编辑器输入态：回焦后仍保持该态，等点 SceneView 再回到 Play 输入态。
+		if (auto* app = EditorApp::Instance())
+			app->Scene().SetHostInputMode(EditorInputMode::EditorInput);
 		g_cursorCapture.hasLast = false;
-
-	// 窗口失焦就收不到 keyup，必须主动清，否则相机会一直朝一个方向跑。
-	if (focused == GLFW_FALSE)
-		g_editorInputContext->ReleaseAllKeys();
+	}
 }
 
 #include "ImguiInit/VulkanInit.h"
@@ -505,6 +522,10 @@ int ImGuiMain()
 	{
 		glfwPollEvents();
 
+		// 宿主每帧取走模块对光标/键鼠输入的请求；后续事件循环按宿主裁决状态决定是否转发。
+		editorApp->Scene().TakeHostInputRequests();
+		const EditorHostInputState& hostInput = editorApp->Scene().GetHostInputState();
+
 		// 处理窗口大小变化
 		int fb_width, fb_height;
 		glfwGetFramebufferSize(window, &fb_width, &fb_height);
@@ -525,30 +546,25 @@ int ImGuiMain()
 			continue;
 		}
 
-		// 编辑器 Play 且玩法路由要求锁定光标（关卡内）时，在编辑器窗口里也锁定鼠标并把位移送给引擎输入；
-		// 菜单/暂停界面 IsCursorCaptured() 为 false，光标保持可见用于点 UI。
-		{
-			const bool wantCapture = editorApp->Scene().GetEditorState() == EditorWorldState::Playing
-				&& editorApp->Runtime().IsCursorCaptured();
-			SyncEditorCursorCapture(window, wantCapture);
-		}
+		SyncEditorCursorCapture(window, hostInput.ShouldCaptureCursor());
 
 		// 引擎 UI 的拾取需要窗口坐标下的鼠标位置；视口矩形由 DrawSceneView 每帧写入。
 		if (auto inputContext = editorApp->GetInputContext())
 		{
-			if (g_cursorCapture.applied)
+			if (hostInput.ShouldCaptureCursor())
 			{
 				FeedCapturedMouseDelta(window, inputContext.get());
 				// 锁定态下虚拟光标坐标是不断累加的大数，UI 不需要、也不该拿它做命中测试。
 				inputContext->SetMousePosition(-1.0f, -1.0f);
 			}
-			else
+			else if (hostInput.ShouldForwardMouseInput())
 			{
 				double cursorX = 0.0;
 				double cursorY = 0.0;
 				glfwGetCursorPos(window, &cursorX, &cursorY);
 				inputContext->SetMousePosition(static_cast<float>(cursorX), static_cast<float>(cursorY));
 			}
+			// 鼠标输入关闭：宿主不向引擎注入位置/增量，UI 是否响应由引擎侧 UI 输入开关决定。
 		}
 
 		editorApp->NewInputFrame();
@@ -572,12 +588,24 @@ int ImGuiMain()
 		ImguiLayout::SetDockspace(firstFrame);
 		if (firstFrame) firstFrame = false;
 		// ============ 创建各个窗口（会自动停靠到 Dockspace） ============
-		ImguiLayout::DrawSceneObjectList(editorApp);// 场景物体窗口 (左侧)
-		ImguiLayout::DrawOptions(editorApp);	// 场景物体窗口 (左侧)
-		ImguiLayout::DrawObjectProperties(projectManager);// 属性面板 (右侧)
-		ImguiLayout::DrawAssetBrowser(projectManager);	// 资产管理 (底部)
-		ImguiLayout::DrawStatusBar(editorApp);// 底部状态栏
-		ImguiLayout::DrawSceneView(editorApp, projectManager);// 场景视图 (中间)
+		// Each panel releases the World before the next one is drawn.
+		auto drawWithWorldAccess = [editorApp](auto&& draw) {
+			if (auto* world = editorApp->GetWorld())
+			{
+				auto access = world->AcquireEditorAccess();
+				draw();
+			}
+			else
+				draw();
+		};
+		drawWithWorldAccess([&] { ImguiLayout::DrawSceneObjectList(editorApp); });
+		drawWithWorldAccess([&] { ImguiLayout::DrawOptions(editorApp); });
+		drawWithWorldAccess([&] { ImguiLayout::DrawObjectProperties(projectManager); });
+		// Asset browsing can replace the scene.
+		ImguiLayout::DrawAssetBrowser(projectManager);
+		drawWithWorldAccess([&] { ImguiLayout::DrawStatusBar(editorApp); });
+		// The viewport releases access while waiting for rendering.
+		ImguiLayout::DrawSceneView(editorApp, projectManager);
 
 		// 渲染
 		ImGui::Render();

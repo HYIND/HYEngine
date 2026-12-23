@@ -464,6 +464,62 @@ void SceneEditor::RegisterSceneComponentCodecs()
         [](TagEditorName& tag, const std::string& name) { tag.name = name; });
 }
 
+void SceneEditor::TakeHostInputRequests()
+{
+	HostInputRequest requests[16];
+	for (int round = 0; round < 4; ++round)
+	{
+		const size_t count = m_runtime.TakeHostInputRequests(requests, 16);
+		if (count == 0)
+			break;
+		for (size_t i = 0; i < count; ++i)
+		{
+			switch (requests[i].kind)
+			{
+			case HostInputRequestKind::CursorCaptured:
+				m_hostInput.cursorCaptured = requests[i].value;
+				break;
+			case HostInputRequestKind::MouseInputEnabled:
+				m_hostInput.mouseInputEnabled = requests[i].value;
+				break;
+			case HostInputRequestKind::KeyboardInputEnabled:
+				m_hostInput.keyboardInputEnabled = requests[i].value;
+				break;
+			}
+		}
+	}
+}
+
+void SceneEditor::SetHostInputMode(EditorInputMode mode)
+{
+	m_hostInput.mode = mode;
+	// 切换输入归属时清掉按键电平，避免切回来时角色一直朝某个方向跑。
+	if (auto input = m_runtime.GetInputContext())
+		input->ReleaseAllKeys();
+}
+
+void SceneEditor::ResetHostInputState()
+{
+	m_runtime.ClearHostInputRequests();
+	m_hostInput = EditorHostInputState{};
+	m_hostInput.mode = EditorInputMode::EditorInput;
+}
+
+void SceneEditor::SetSceneViewRect(float x, float y, float w, float h) noexcept
+{
+	m_hostInput.sceneViewX = x;
+	m_hostInput.sceneViewY = y;
+	m_hostInput.sceneViewW = w;
+	m_hostInput.sceneViewH = h;
+}
+
+bool SceneEditor::IsPointInSceneView(float x, float y) const noexcept
+{
+	return m_hostInput.sceneViewW > 0.0f && m_hostInput.sceneViewH > 0.0f
+		&& x >= m_hostInput.sceneViewX && x <= m_hostInput.sceneViewX + m_hostInput.sceneViewW
+		&& y >= m_hostInput.sceneViewY && y <= m_hostInput.sceneViewY + m_hostInput.sceneViewH;
+}
+
 void SceneEditor::RunWorld()
 {
     if (!_world || _world->isRunning())
@@ -471,8 +527,11 @@ void SceneEditor::RunWorld()
 
     // 播放态的场景线程归引擎：编辑器只管“开始播放/停止播放”这个状态转换。
     m_runtime.StartSceneThread(1000.f / 165.f, 1000.f / 60.f);
+    if (!_world->isRunning())
+        return;
     // 播放态不依赖视口悬停：锁定鼠标后 ImGui 光标不在视口上，但输入仍要送给玩法系统。
     SetInputActive(true);
+	SetHostInputMode(EditorInputMode::PlayInput);
     _editorState = EditorWorldState::Playing;
 }
 
@@ -487,9 +546,10 @@ bool SceneEditor::PlayWorld()
         return true;
     }
 
-    RegisterSceneComponentCodecs();
+    auto access = _world->AcquireEditorAccess();
     if (_world->isRunning())
-        _world->stop();
+        return false;
+    RegisterSceneComponentCodecs();
 
     static auto IsEditorEntity = [](Entity entity) {
         if (auto follow = entity.tryGetComponent<CameraFollow>())
@@ -573,6 +633,14 @@ void SceneEditor::StopPlayback()
         return;
 
     m_runtime.StopSceneThread();
+    // Play session state must not leak into the next world. In particular a
+    // paused world cannot run its bootstrap system to restore time scale.
+    m_runtime.SetWorldTimeScale(1.0f);
+    ResetHostInputState();
+    std::string pendingScene;
+    m_runtime.TakeSceneChangeRequest(pendingScene);
+    m_runtime.TakeQuitRequest();
+    m_runtime.GetMessageBus().Discard();
     _editorState = EditorWorldState::Editing;
     if (_playSnapshot)
     {
@@ -617,6 +685,7 @@ void SceneEditor::PauseWorld()
     if (!_world || _editorState != EditorWorldState::Playing)
         return;
     m_runtime.StopSceneThread();
+	SetHostInputMode(EditorInputMode::EditorInput);
     _editorState = EditorWorldState::Paused;
 }
 
@@ -633,6 +702,7 @@ void SceneEditor::StopWorld()
     m_runtime.CloseScene();
     _world = nullptr;
     _playSnapshot.reset();
+	ResetHostInputState();
     _editorState = EditorWorldState::Editing;
 }
 
@@ -881,10 +951,7 @@ void SceneEditor::ReloadUIAssets()
             view.needReload = true;
         };
 
-    if (_world->isRunning())
-        _world->SubmitCommand(apply);
-    else
-        apply(*_world);
+    _world->SubmitCommand(apply);
 }
 
 void SceneEditor::ReloadScriptAssets(const std::vector<std::shared_ptr<ScriptSourceData>>& changed)
@@ -909,10 +976,7 @@ void SceneEditor::ReloadScriptAssets(const std::vector<std::shared_ptr<ScriptSou
         }
         };
 
-    if (_world->isRunning())
-        _world->SubmitCommand(apply);
-    else
-        apply(*_world);
+    _world->SubmitCommand(apply);
 }
 
 void SceneEditor::ReloadParticleEmitterAsset(const AssetGUID& guid, const EmitterParams& params)
@@ -931,10 +995,7 @@ void SceneEditor::ReloadParticleEmitterAsset(const AssetGUID& guid, const Emitte
         }
         };
 
-    if (_world->isRunning())
-        _world->SubmitCommand(apply);
-    else
-        apply(*_world);
+    _world->SubmitCommand(apply);
 }
 
 World* SceneEditor::GetWorld()

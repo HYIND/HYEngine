@@ -3,7 +3,7 @@
 #include "EngineExport.h"
 #include "SegmentBufferBase.h"
 
-#include "Helper/Buffer.h"
+#include "Net/Helper/Buffer.h"
 #include "VulkanRenderEngine/Base/DynamicBlock.h"
 
 class HY_ENGINE_API MemorySegmentBuffer :public SegmentBufferBase

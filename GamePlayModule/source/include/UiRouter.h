@@ -3,16 +3,15 @@
 #include <string>
 
 class World;
-namespace UI { class MessageBus; struct UiEvent; }
+namespace UI { class MessageBus; struct UiEvent; struct Message; }
 namespace NComponentCodec { struct ModuleHostServices; }
 
 // 单机菜单流程路由：主菜单 / 暂停菜单 / 设置（主菜单与暂停共用同一份设置界面）。
 //
 // 界面显隐统一改文档 Root 节点的 visible 状态，而不是 UIView::enabled：
-// 暂停时世界时间缩放为 0，RenderSystem::ProcessUI 不再收集视图，但渲染线程每帧仍按
-// 实例状态绘制最后一次收集到的视图列表——Root.visible 在渲染线程每帧现读，所以暂停菜单
-// 与设置界面仍能即时显示/切换/接收点击。
-// 场景里的 UIView 实体因此保持 enabled，只由这里控制 Root 显隐。
+// 场景里的 UIView 实体保持 enabled，只由这里控制 Root 显隐。
+// 输入相关状态通过 ModuleHostServices 的 request* 族向宿主提请求，
+// 引擎 UI 输入开关通过 engine.ui_input_enabled 命令设置，究竟是否转发由宿主裁决。
 class UiRouter
 {
 public:
@@ -29,9 +28,13 @@ public:
 	void Update(World& world);
 	// 当前场景是否是主菜单场景（没有 MainMenu 视图即视为关卡）。
 	bool InMenu() const { return m_inMenu; }
+	void ShowFlowResult(World& world);
 
 private:
+	enum class InputMode { Gameplay, Menu, Pause, Cutscene };
+
 	void Handle(const UI::UiEvent& event, World& world);
+	void OnKeyState(const UI::Message& message, World& world);
 	void OnEscape(World& world);
 
 	void Pause(World& world);
@@ -49,13 +52,14 @@ private:
 	bool ApplyAndSaveSettings() const;
 
 	void SetTimeScale(float scale) const;
-	void SetCursorCaptured(bool captured) const;
+	void ApplyInputMode(InputMode mode) const;
 	void RequestSceneChange(const char* sceneAsset) const;
 	void RequestQuit() const;
 
 	const NComponentCodec::ModuleHostServices* m_services = nullptr;
 	bool m_inMenu = true;
 	bool m_paused = false;
+	bool m_flowFinished = false;
 	bool m_settingsOpen = false;
 	bool m_visibilityPending = false;
 	bool m_sceneChangePending = false;   // 已报名切场景、等宿主切完（防连点重复切）

@@ -43,6 +43,19 @@ enum class EngineRuntimeModule : uint32_t
 	Render,      // 渲染服务：RenderUI、Render2D和Render3D
 };
 
+enum class HostInputRequestKind : uint8_t
+{
+	CursorCaptured,        // 鼠标显隐/捕获请求
+	MouseInputEnabled,     // 鼠标输入开关请求
+	KeyboardInputEnabled,  // 键盘输入开关请求
+};
+
+struct HostInputRequest
+{
+	HostInputRequestKind kind = HostInputRequestKind::CursorCaptured;
+	bool value = false;
+};
+
 struct EngineRuntimeConfig
 {
 	EngineHostType hostType;
@@ -136,10 +149,10 @@ public:
 	void SetWorldTimeScale(float scale);
 	float GetWorldTimeScale() const;
 
-	// 玩法模块请求的鼠标锁定状态：宿主（Game 的消息循环）据此隐藏/捕获/居中光标。
-	// 菜单与暂停时为 false（光标可见，供 UI 点击），游戏进行中为 true。
-	void SetCursorCaptured(bool captured) { m_cursorCaptured.store(captured, std::memory_order_relaxed); }
-	bool IsCursorCaptured() const { return m_cursorCaptured.load(std::memory_order_relaxed); }
+	// 玩法模块向宿主提出的输入请求（只登记，不裁决）。宿主每帧事件循环开头取走，
+	// 自己记录状态并在事件循环里决定是否转发输入、是否锁定光标。取走即清空。
+	size_t TakeHostInputRequests(HostInputRequest* out, size_t capacity);
+	void ClearHostInputRequests();
 
 	bool LoadModules(const std::string& directory, std::string* error = nullptr);
 
@@ -209,10 +222,16 @@ private:
 	void RegisterEngineCommands();
 	void ApplyEngineCommand(const UI::Message& message, World& world);
 
-	static void OnModuleRequestSceneChange(void* owner, const char* sceneAsset); // 模块经 ModuleHostServices 回调进来的切场景入口。
-	static void OnModuleRequestQuit(void* owner);   // 模块经 ModuleHostServices 回调进来的退出入口。
+	void RequestHostInput(HostInputRequestKind kind, bool value);
+	static void OnModuleRequestSceneChange(void* owner, const char* sceneAsset);
+	static void OnModuleRequestQuit(void* owner);
+	static void OnModuleRequestCursorCaptured(void* owner, bool captured);
+	static void OnModuleRequestMouseInputEnabled(void* owner, bool enabled);
+	static void OnModuleRequestKeyboardInputEnabled(void* owner, bool enabled);
+	static void OnModuleRequestInputEnabled(void* owner, bool enabled);
+
 	static void OnModuleSetWorldTimeScale(void* owner, float scale);
-	static void OnModuleSetCursorCaptured(void* owner, bool captured);
+	static bool OnModuleIsKeyDown(void* owner, EngineKey key);
 
 private:
 
@@ -242,8 +261,9 @@ private:
 	// 待执行的退出请求
 	std::atomic<bool> m_hasQuitRequest{ false };
 
-	// 玩法模块请求的鼠标锁定状态（由宿主消息循环同步到光标）
-	std::atomic<bool> m_cursorCaptured{ false };
+	// 玩法模块向宿主提出的输入请求队列（登记和执行分开，宿主 Take 后自行裁决）
+	std::mutex m_hostInputRequestMutex;
+	std::vector<HostInputRequest> m_pendingHostInputRequests;
 
 	// 启动场景线程时用的步长，切完场景要按同样节拍重启。
 	float m_logicDeltaMilliseconds = 16.0f;

@@ -192,9 +192,7 @@ bool ImguiLayout::SaveCurrentScene(ProjectManager* projectManager)
 
 			try
 			{
-				if (!world->isRunning())
-					return serialize(*world);
-
+				// SubmitCommand also acquires access when the World is stopped.
 				bool result = false;
 				world->SubmitCommand([&](World& activeWorld) {
 					result = serialize(activeWorld);

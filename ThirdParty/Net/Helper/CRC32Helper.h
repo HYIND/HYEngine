@@ -2,7 +2,7 @@
 
 #include "Buffer.h"
 
-#include "NetExportMarco.h"
+#include "../NetExportMarco.h"
 
 class NET_API CRC32Helper {
 private:

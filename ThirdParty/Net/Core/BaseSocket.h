@@ -29,7 +29,7 @@ using BaseSocket = SOCKET;
 #endif
 #endif
 
-#include "NetExportMarco.h"
+#include "../NetExportMarco.h"
 
 bool NET_API CloseSocket(BaseSocket);
 bool NET_API IsInvaildSocket(BaseSocket);

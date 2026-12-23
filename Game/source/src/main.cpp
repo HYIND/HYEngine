@@ -346,12 +346,56 @@ namespace MouseCapture
 	}
 }
 
-// 光标锁定状态由玩法模块（UiRouter）经 EngineRuntime 决定：
-// 主菜单/暂停/设置时可见（供 UI 点击），游戏进行中锁定并居中喂鼠标增量。
+// 宿主侧的输入裁决状态：模块请求由宿主每 tick Take 出来自行记录，
+// 事件循环里按这份状态 + 窗口聚焦决定是否转发键鼠、是否锁定光标。
+namespace GameHostInput
+{
+	bool cursorCaptured = false;
+	bool mouseInputEnabled = true;
+	bool keyboardInputEnabled = true;
+
+	void TakeHostInputRequests()
+	{
+		auto& runtime = GameEngine::Instance().Runtime();
+		HostInputRequest requests[16];
+		for (int round = 0; round < 4; ++round)
+		{
+			const size_t count = runtime.TakeHostInputRequests(requests, 16);
+			if (count == 0)
+				break;
+			for (size_t i = 0; i < count; ++i)
+			{
+				switch (requests[i].kind)
+				{
+				case HostInputRequestKind::CursorCaptured:
+					cursorCaptured = requests[i].value;
+					break;
+				case HostInputRequestKind::MouseInputEnabled:
+					mouseInputEnabled = requests[i].value;
+					break;
+				case HostInputRequestKind::KeyboardInputEnabled:
+					keyboardInputEnabled = requests[i].value;
+					break;
+				}
+			}
+		}
+	}
+
+	bool ShouldForwardKeyboardInput()
+	{
+		return keyboardInputEnabled && FocusManager::Instance()->ShouldProcessInput();
+	}
+
+	bool ShouldForwardMouseInput()
+	{
+		return mouseInputEnabled && FocusManager::Instance()->ShouldProcessInput();
+	}
+}
+
 static void SyncMouseCapture(HWND hWnd)
 {
 	const bool captured = GameEngine::Instance().IsInitialized()
-		&& GameEngine::Instance().Runtime().IsCursorCaptured();
+		&& GameHostInput::cursorCaptured;
 	MouseCapture::SetEnabled(hWnd, captured, FocusManager::Instance()->ShouldProcessInput());
 }
 
@@ -472,7 +516,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				}
 			}
 
-			// 模块切菜单/暂停/设置时只改标志，这里每 tick 同步一次光标锁定
+			// 宿主每 tick 取走模块的光标/键鼠输入请求，并按裁决状态同步光标
+			GameHostInput::TakeHostInputRequests();
 			SyncMouseCapture(hWnd);
 
 			break;
@@ -490,20 +535,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_KEYDOWN:
 	case WM_KEYUP:
 	{
+		if (!GameHostInput::ShouldForwardKeyboardInput())
+			break;
 		const bool isKeyDown = (message == WM_KEYDOWN);
-		// ESC 只发一条 ui.escape 给玩法模块的流程路由：
-		// 在主菜单关设置、在关卡里暂停/继续，由路由决定时间缩放与光标锁定（首次按下，忽略自动重复）。
-		if (isKeyDown && wParam == VK_ESCAPE && (lParam & 0x40000000) == 0)
-		{
-			auto& runtime = GameEngine::Instance().Runtime();
-			if (runtime.IsSceneOpen())
-			{
-				UI::UiEvent escape;
-				escape.command = "ui.escape";
-				escape.node = "Escape";
-				runtime.GetMessageBus().Post(escape);
-			}
-		}
 		if (auto input = GameEngine::Instance().Input())
 			input->SetKeyDown(EngineKeyFromVirtualKey(int(wParam)), isKeyDown);
 		break;
@@ -511,6 +545,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_CHAR:
 	{
+		if (!GameHostInput::ShouldForwardKeyboardInput())
+			break;
 		if (auto input = GameEngine::Instance().Input())
 		{
 			const unsigned int code = static_cast<unsigned int>(wParam);
@@ -529,6 +565,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_MOUSEWHEEL:
 	{
+		if (!GameHostInput::ShouldForwardMouseInput())
+			break;
 		if (auto input = GameEngine::Instance().Input())
 			input->PushMouseWheel(static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / static_cast<float>(WHEEL_DELTA));
 		break;
@@ -587,8 +625,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	{
 		const int mouseX = LOWORD(lParam);
 		const int mouseY = HIWORD(lParam);
-		if (auto input = GameEngine::Instance().Input())
-			input->SetMousePosition(static_cast<float>(mouseX), static_cast<float>(mouseY));
+		const bool forwardMouse = GameHostInput::ShouldForwardMouseInput();
+		if (forwardMouse)
+		{
+			if (auto input = GameEngine::Instance().Input())
+				input->SetMousePosition(static_cast<float>(mouseX), static_cast<float>(mouseY));
+		}
 
 		if (FocusManager::Instance()->ShouldProcessInput())
 		{
@@ -604,8 +646,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				const int deltaY = mouseY - centerY;
 				if (deltaX != 0 || deltaY != 0)
 				{
-					if (auto input = GameEngine::Instance().Input())
-						input->SetMouseDelta(float(deltaX), float(deltaY));
+					if (forwardMouse)
+					{
+						if (auto input = GameEngine::Instance().Input())
+							input->SetMouseDelta(float(deltaX), float(deltaY));
+					}
 					POINT center{ centerX, centerY };
 					ClientToScreen(hWnd, &center);
 					SetCursorPos(center.x, center.y);
@@ -626,8 +671,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_LBUTTONDOWN:
 	{
-		if (auto input = GameEngine::Instance().Input())
-			input->SetKeyDown(EngineKey::MouseLeft, true);
+		if (GameHostInput::ShouldForwardMouseInput())
+		{
+			if (auto input = GameEngine::Instance().Input())
+				input->SetKeyDown(EngineKey::MouseLeft, true);
+		}
 
 		if (!FocusManager::Instance()->ShouldProcessInput())
 			break;
@@ -641,15 +689,21 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_LBUTTONUP:
 	{
-		if (auto input = GameEngine::Instance().Input())
-			input->SetKeyDown(EngineKey::MouseLeft, false);
+		if (GameHostInput::ShouldForwardMouseInput())
+		{
+			if (auto input = GameEngine::Instance().Input())
+				input->SetKeyDown(EngineKey::MouseLeft, false);
+		}
 		break;
 	}
 
 	case WM_RBUTTONDOWN:
 	{
-		if (auto input = GameEngine::Instance().Input())
-			input->SetKeyDown(EngineKey::MouseRight, true);
+		if (GameHostInput::ShouldForwardMouseInput())
+		{
+			if (auto input = GameEngine::Instance().Input())
+				input->SetKeyDown(EngineKey::MouseRight, true);
+		}
 
 		if (!FocusManager::Instance()->ShouldProcessInput())
 			break;
@@ -663,22 +717,31 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_RBUTTONUP:
 	{
-		if (auto input = GameEngine::Instance().Input())
-			input->SetKeyDown(EngineKey::MouseRight, false);
+		if (GameHostInput::ShouldForwardMouseInput())
+		{
+			if (auto input = GameEngine::Instance().Input())
+				input->SetKeyDown(EngineKey::MouseRight, false);
+		}
 		break;
 	}
 
 	case WM_MBUTTONDOWN:
 	{
-		if (auto input = GameEngine::Instance().Input())
-			input->SetKeyDown(EngineKey::MouseMiddle, true);
+		if (GameHostInput::ShouldForwardMouseInput())
+		{
+			if (auto input = GameEngine::Instance().Input())
+				input->SetKeyDown(EngineKey::MouseMiddle, true);
+		}
 		break;
 	}
 
 	case WM_MBUTTONUP:
 	{
-		if (auto input = GameEngine::Instance().Input())
-			input->SetKeyDown(EngineKey::MouseMiddle, false);
+		if (GameHostInput::ShouldForwardMouseInput())
+		{
+			if (auto input = GameEngine::Instance().Input())
+				input->SetKeyDown(EngineKey::MouseMiddle, false);
+		}
 		break;
 	}
 

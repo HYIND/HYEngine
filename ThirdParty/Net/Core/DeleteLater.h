@@ -1,6 +1,6 @@
 #pragma once
 
-#include "NetExportMarco.h"
+#include "../NetExportMarco.h"
 
 class NET_API DeleteLaterImpl {
 public:

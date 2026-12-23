@@ -20,6 +20,9 @@
 #include <future>
 #include <queue>
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include "CriticalSectionLock.h"
 
 class Entity;
@@ -35,6 +38,30 @@ class HY_ENGINE_API World {
 public:
 	World();
 	~World();
+
+	// Exclusive access to ECS between complete scene frames. The guard must be
+	// destroyed on the acquiring thread and before the World is destroyed.
+	class HY_ENGINE_API EditorAccess
+	{
+	public:
+		~EditorAccess();
+		EditorAccess(const EditorAccess&) = delete;
+		EditorAccess& operator=(const EditorAccess&) = delete;
+		EditorAccess(EditorAccess&&) = delete;
+		EditorAccess& operator=(EditorAccess&&) = delete;
+	private:
+		friend class World;
+		explicit EditorAccess(World& world);
+		World& m_world;
+	};
+
+	[[nodiscard]] EditorAccess AcquireEditorAccess();
+	bool IsEditorAccessOwner() const;
+
+	// Host scene-thread protocol. RunFrame includes UI dispatch and all world
+	// updates. RequestFrameStop wakes a frame waiting for editor access.
+	bool RunFrame(const std::function<void()>& frame, bool* waitedForEditor = nullptr);
+	void RequestFrameStop();
 
 	bool IsValidWorldEntity(Entity entity) const;
 
@@ -119,7 +146,7 @@ public:
 
 	std::vector<std::string> getSystemNames() const;
 
-	void update(float deltaTime);
+	void update(float unscaledDeltaTime);
 
 	void start();
 	void stop();
@@ -128,10 +155,11 @@ public:
 	uint64_t getFrameCount() const;
 	uint64_t GetStructureVersion() const;
 	void MarkStructureChanged();
-	float getDeltaTime() const;
 	void setTimeScale(float scale);
 	float getTimeScale() const;
 	float getUnscaledDeltaTime() const;
+	float getUnscaledWorldTime() const;  // World 运行以来累计的无缩放时间（毫秒）
+	float getScaledWorldTime() const;    // World 运行以来累计的缩放后世界时间（毫秒）
 	float getLogicDeltaTime() const;
 	void setLogicDeltaTime(float dt);
 	float getFixedDeltaTime() const;
@@ -220,19 +248,22 @@ private:
 
 	std::unique_ptr<EventSystem> m_eventsystem;
 
-	float m_logicDeltaTime = 1000.f / 60.0f; // 60Hz逻辑更新
-	float m_logicAccumulator = 0.0f;
+	float m_logicDeltaTime = 1000.f / 60.0f; // 60Hz逻辑更新（真实时间节拍）
+	float m_logicUnscaledAccumulator = 0.0f;
 
-	float m_fixedDeltaTime = 1000.f / 60.0f; // 60Hz物理更新
-	float m_fixedAccumulator = 0.0f;
+	float m_fixedDeltaTime = 1000.f / 60.0f; // 60Hz物理更新（真实时间节拍）
+	float m_fixedUnscaledAccumulator = 0.0f;
 
-	float m_deltaTime = 0.0f;
 	std::atomic<float> m_timeScale{ 1.0f };
-	float m_unscaledDeltaTime = 0.0f;
+
+	float m_unscaledDeltaTime = 0.0f;		// 当前帧的无缩放时间
+	float m_unscaledWorldTime = 0.0f;		// World 运行以来累计的无缩放时间（真实时间，毫秒）
+	float m_scaledWorldTime = 0.0f;			// World 运行以来累计的缩放后世界时间（毫秒）
+
 	uint64_t m_frameCount = 0;
 	uint64_t m_structureVersion = 0;
 
-	bool m_isRunning = false;
+	std::atomic<bool> m_isRunning{ false };
 
 	Entity m_MainCameraEntity;
 
@@ -245,6 +276,18 @@ private:
 		std::move_only_function<void()> command;
 		std::promise<void> promise;
 	};
+
+	// Protects the handoff state, never held while executing ECS code.
+	mutable std::mutex m_accessMutex;
+	std::condition_variable m_accessChanged;
+	std::thread::id m_editorOwner;
+	std::thread::id m_frameOwner;
+	size_t m_editorDepth = 0;
+	size_t m_editorRequests = 0;
+	bool m_frameActive = false;
+	bool m_frameStopping = false;
+	void ReleaseEditorAccess();
+	void FinishFrame();
 
 	std::queue<CommandTask> m_commandQueue;
 	CriticalSectionLock m_commandMutex;

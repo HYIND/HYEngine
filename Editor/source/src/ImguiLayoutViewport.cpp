@@ -1,4 +1,5 @@
 #include "ImguiLayout.h"
+#include "ECSCore/World.h"
 #include "ImguiLayoutInternal.h"
 
 #include "Helper/FileIO.h"
@@ -1857,7 +1858,7 @@ void ImguiLayout::DrawSceneObjectList(EditorApp* editorApp)
 
 	// 场景树由 World 内置的 TransformSystem 维护，统一经 World 接口访问：
 	// 结构变了先重建拓扑，再把世界矩阵求值一遍。
-	// 编辑态在 UI 线程调用是安全的；播放态由场景线程每帧更新，这里只读缓存。
+	// The caller holds World access while reading the tree.
 	if (!world->isRunning())
 		world->RefreshSceneTree();
 
@@ -2389,6 +2390,15 @@ void ImguiLayout::DrawObjectProperties(ProjectManager* projectManager)
 }
 void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectManager)
 {
+	// The viewport cannot hold World access while waiting for a rendered image.
+	World* const viewportWorld = editorApp->GetWorld();
+	std::optional<AssetGUID> pendingScene;
+	std::unique_ptr<World::EditorAccess> worldAccess;
+	auto acquireWorld = [&] {
+		if (viewportWorld && !worldAccess)
+			worldAccess.reset(new World::EditorAccess(viewportWorld->AcquireEditorAccess()));
+	};
+	acquireWorld();
 	// 鼠标在视口画面上（上一帧的矩形）或正在框选时不让左键拖动移动窗口，标题栏 / 标签照常能拖
 	{
 		const ImVec2 mouse = ImGui::GetMousePos();
@@ -2409,6 +2419,8 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 	// 引擎 UI（ImGui 拾取）要知道渲染目标摆在窗口的哪块矩形里。
 	if (auto inputContext = editorApp->GetInputContext())
 		inputContext->SetViewportRect(viewportPos.x, viewportPos.y, viewportSize.x, viewportSize.y);
+	// 宿主也要知道视口矩形：抽身态下点 SceneView 才切回 Play 输入态。
+	editorApp->Scene().SetSceneViewRect(viewportPos.x, viewportPos.y, viewportSize.x, viewportSize.y);
 	ImGuizmo::SetRect(viewportPos.x, viewportPos.y,
 		viewportSize.x, viewportSize.y);
 
@@ -2535,6 +2547,8 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 		}
 	}
 
+	// Rendering and target resizing may wait for other threads.
+	worldAccess.reset();
 	// 显示场景渲染
 	if (editorApp->IsRenderDeviceReady() && viewportSize.x > 0 && viewportSize.y > 0)
 	{
@@ -2746,6 +2760,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 		}
 
 
+		acquireWorld();
 		if (ImGui::BeginDragDropTarget())
 		{
 			// 拖在视口上方的每一帧：持续拾取鼠标下的目标，松手时直接用（见 DragHoverPick）
@@ -2763,8 +2778,13 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 					AssetGUID guid(data);
 					if (auto meta = projectManager->GetDatabase()->GetAssetMetaByGuid(guid))
 					{
-						const ViewportDropTarget target = ResolveDropTarget(editorApp, dropMouse, viewportPos, viewportSize);
-						HandleAssetDrop(*meta, editorApp, projectManager, viewportPos, viewportSize, target);
+						if (meta->type == AssetType::Scene)
+							pendingScene = guid;
+						else
+						{
+							const ViewportDropTarget target = ResolveDropTarget(editorApp, dropMouse, viewportPos, viewportSize);
+							HandleAssetDrop(*meta, editorApp, projectManager, viewportPos, viewportSize, target);
+						}
 					}
 				}
 				EndDragHover(editorApp);
@@ -3041,8 +3061,16 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 
 	ImGui::End();
 
+	acquireWorld();
 	// 多选删除的确认框（在所有窗口之外打开 / 绘制）
 	DrawMultiDeleteConfirm(editorApp);
+	worldAccess.reset();
+	// Scene loading destroys the old World, so do it after releasing access.
+	if (pendingScene && editorApp->Scene().LoadSceneAsset(*pendingScene))
+	{
+		m_currentSceneAssetGuid = *pendingScene;
+		selectedEntity = Entity();
+	}
 }
 void ImguiLayout::DrawStatusBar(EditorApp* editorApp)
 {
@@ -3097,7 +3125,8 @@ void ImguiLayout::DrawStatusBar(EditorApp* editorApp)
 
 		// ---- 第1列：场景信息 ----
 		ImGui::TableNextColumn();
-		ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "实体数量: %d", editorApp->GetWorld()->getAllEntityCount());
+		auto* world = editorApp->GetWorld();
+		ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "实体数量: %d", world ? world->getAllEntityCount() : 0u);
 
 		// ---- 第2列：选中的物体 ----
 		ImGui::TableNextColumn();

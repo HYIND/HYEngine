@@ -11,7 +11,10 @@
 #include "Systems/TransformSystem.h"
 #include "CommonComponent.h"
 
-thread_local bool isProcessCommandsThread = false;
+namespace
+{
+	thread_local World* commandWorld = nullptr;
+}
 
 World::World() {
 	m_entityManager = new EntityManager();
@@ -176,7 +179,7 @@ std::vector<std::string> World::getSystemNames() const
 	return m_systemManager->getSystemNames();
 }
 
-void World::update(float deltaTime)
+void World::update(float unscaledDeltaTime)
 {
 	if (!m_isRunning)
 		return;
@@ -200,18 +203,19 @@ void World::update(float deltaTime)
 	m_currentLogicProfile = profile.get();
 	m_systemManager->BeginProfileFrame(profile.get());
 
-	// 时间膨胀：真实 dt 乘上系数后再喂给逻辑/固定步长
-	// 系统里拿到的 deltaTime 一律是膨胀后的值，物理的固定步长频率也跟着变慢/变快。
-	const float scaledDeltaTime = deltaTime * m_timeScale.load(std::memory_order_relaxed);
-	m_unscaledDeltaTime = deltaTime;
-	m_deltaTime = scaledDeltaTime;
+	const float timeScale = m_timeScale.load(std::memory_order_relaxed);
+	const float scaledDeltaTime = unscaledDeltaTime * timeScale;
+
+	m_unscaledDeltaTime = unscaledDeltaTime;
+	m_unscaledWorldTime += unscaledDeltaTime;
+	m_scaledWorldTime += scaledDeltaTime;
 	m_frameCount++;
 
 	if (profile)
 	{
 		profile->frameIndex = m_frameCount;
 		profile->logicBudgetMs = m_logicDeltaTime;
-		profile->timeScale = m_timeScale.load(std::memory_order_relaxed);
+		profile->timeScale = timeScale;
 		const int64_t commandsStart = LogicProfileNowUs();
 		ProcessCommands();
 		profile->commandsUs = LogicProfileNowUs() - commandsStart;
@@ -219,46 +223,42 @@ void World::update(float deltaTime)
 	else
 		ProcessCommands();
 
-	m_logicAccumulator += scaledDeltaTime;
-	bool shouupdateLogic = m_logicAccumulator >= m_logicDeltaTime;
+	m_logicUnscaledAccumulator += unscaledDeltaTime;
+	bool shouupdateLogic = m_logicUnscaledAccumulator >= m_logicDeltaTime;
 	if (shouupdateLogic)
 	{
-		m_systemManager->preUpdate(m_logicAccumulator);
-		m_systemManager->update(m_logicAccumulator);
+		m_logicUnscaledAccumulator -= m_logicDeltaTime;
+		const float logicStep = m_logicDeltaTime * timeScale;
+		m_systemManager->preUpdate(logicStep);
+		m_systemManager->update(logicStep);
 	}
 
 	int fixedSteps = 0;
 	bool fixedCatchUp = false;
 	{
-		// 固定时间步长更新
+		// 固定时间步长更新（真实时间节拍，步长按 timeScale 缩放）
 		const int MAX_ITERATIONS = 6;
 
 		int iterations = 0;
-		m_fixedAccumulator += scaledDeltaTime;
-		while (m_fixedAccumulator >= m_fixedDeltaTime && iterations < MAX_ITERATIONS)
+		m_fixedUnscaledAccumulator += unscaledDeltaTime;
+		while (m_fixedUnscaledAccumulator >= m_fixedDeltaTime && iterations < MAX_ITERATIONS)
 		{
-			m_systemManager->fixedUpdate(m_fixedDeltaTime);
-			m_fixedAccumulator -= m_fixedDeltaTime;
+			m_systemManager->fixedUpdate(m_fixedDeltaTime * timeScale);
+			m_fixedUnscaledAccumulator -= m_fixedDeltaTime;
 			iterations++;
 		}
-		//if (iterations >= MAX_ITERATIONS && m_fixedAccumulator > m_fixedDeltaTime)
+		//if (iterations >= MAX_ITERATIONS && m_fixedUnscaledAccumulator > m_fixedDeltaTime)
 		//{
-		//	m_fixedAccumulator = m_fixedDeltaTime;
+		//	m_fixedUnscaledAccumulator = m_fixedDeltaTime;
 		//}
 
 		if (iterations >= MAX_ITERATIONS &&
-			m_fixedAccumulator > m_fixedDeltaTime * 3)
+			m_fixedUnscaledAccumulator > m_fixedDeltaTime * 3)
 		{
-			// 严重落后（>50ms），需要特殊处理
-			//LOG_WARNING("Physics severely behind: {}ms", m_fixedAccumulator * 1000);
-
-			// 方案A：丢弃部分累积（保持游戏运行）
-			//m_fixedAccumulator = m_fixedDeltaTime;  // 保留一帧
-
-			// 方案B：执行一次大步长更新（精度降低但能追赶）
-			float largeStep = std::min(m_fixedAccumulator, m_fixedDeltaTime * 3);
-			m_systemManager->fixedUpdate(largeStep);
-			m_fixedAccumulator -= largeStep;
+			// 严重落后（>50ms），执行一次大步长更新追赶真实时间
+			float largeStep = std::min(m_fixedUnscaledAccumulator, m_fixedDeltaTime * 3);
+			m_systemManager->fixedUpdate(largeStep * timeScale);
+			m_fixedUnscaledAccumulator -= largeStep;
 			fixedCatchUp = true;
 		}
 		fixedSteps = iterations + (fixedCatchUp ? 1 : 0);
@@ -266,8 +266,7 @@ void World::update(float deltaTime)
 
 	if (shouupdateLogic)
 	{
-		m_systemManager->postUpdate(m_logicAccumulator);
-		m_logicAccumulator = 0;
+		m_systemManager->postUpdate(m_logicDeltaTime * timeScale);
 	}
 
 	if (profile)
@@ -283,17 +282,26 @@ void World::update(float deltaTime)
 	}
 }
 
-void World::start() { m_isRunning = true; }
+void World::start()
+{
+	std::lock_guard lock(m_accessMutex);
+	m_frameStopping = false;
+	m_isRunning = true;
+}
 
-void World::stop() { m_isRunning = false; }
+void World::stop()
+{
+	std::lock_guard lock(m_accessMutex);
+	m_isRunning = false;
+	m_frameStopping = false;
+	m_accessChanged.notify_all();
+}
 
-bool World::isRunning() const { return m_isRunning; }
+bool World::isRunning() const { return m_isRunning.load(); }
 
 uint64_t World::getFrameCount() const { return m_frameCount; }
 
 uint64_t World::GetStructureVersion() const { return m_structureVersion; }
-
-float World::getDeltaTime() const { return m_deltaTime; }
 
 void World::setTimeScale(float scale)
 {
@@ -305,6 +313,8 @@ void World::setTimeScale(float scale)
 float World::getTimeScale() const { return m_timeScale.load(std::memory_order_relaxed); }
 
 float World::getUnscaledDeltaTime() const { return m_unscaledDeltaTime; }
+float World::getUnscaledWorldTime() const { return m_unscaledWorldTime; }
+float World::getScaledWorldTime() const { return m_scaledWorldTime; }
 
 float World::getLogicDeltaTime() const { return m_logicDeltaTime; }
 
@@ -582,30 +592,133 @@ bool World::SetWorldTransform(const Entity& entity, const glm::vec3& position, c
 	return true;
 }
 
+World::EditorAccess::EditorAccess(World& world) : m_world(world)
+{
+	const auto self = std::this_thread::get_id();
+	std::unique_lock lock(world.m_accessMutex);
+	if (world.m_frameActive && world.m_frameOwner == self)
+		throw std::logic_error("Cannot acquire editor access inside a scene frame");
+	if (world.m_editorOwner == self)
+	{
+		++world.m_editorDepth;
+		return;
+	}
+	++world.m_editorRequests;
+	world.m_accessChanged.notify_all();
+	world.m_accessChanged.wait(lock, [&] {
+		return (!world.m_frameActive && world.m_editorDepth == 0)
+			|| (world.m_frameStopping && world.m_isRunning.load());
+	});
+	--world.m_editorRequests;
+	if (world.m_frameStopping && world.m_isRunning.load())
+	{
+		world.m_accessChanged.notify_all();
+		throw std::runtime_error("World is stopping");
+	}
+	world.m_editorOwner = self;
+	world.m_editorDepth = 1;
+}
+
+World::EditorAccess::~EditorAccess()
+{
+	m_world.ReleaseEditorAccess();
+}
+
+World::EditorAccess World::AcquireEditorAccess()
+{
+	return EditorAccess(*this);
+}
+
+bool World::IsEditorAccessOwner() const
+{
+	std::lock_guard lock(m_accessMutex);
+	return m_editorDepth != 0 && m_editorOwner == std::this_thread::get_id();
+}
+
+void World::ReleaseEditorAccess()
+{
+	std::lock_guard lock(m_accessMutex);
+	if (!m_editorDepth || m_editorOwner != std::this_thread::get_id())
+		std::terminate();
+	if (--m_editorDepth == 0)
+	{
+		m_editorOwner = {};
+		m_accessChanged.notify_all();
+	}
+}
+
+bool World::RunFrame(const std::function<void()>& frame, bool* waitedForEditor)
+{
+	{
+		std::unique_lock lock(m_accessMutex);
+		if (waitedForEditor) *waitedForEditor = m_editorDepth != 0 || m_editorRequests != 0;
+		m_accessChanged.wait(lock, [&] {
+			return m_frameStopping || (!m_frameActive && !m_editorDepth && !m_editorRequests);
+		});
+		if (m_frameStopping || !m_isRunning.load()) return false;
+		m_frameActive = true;
+		m_frameOwner = std::this_thread::get_id();
+	}
+	try
+	{
+		frame();
+	}
+	catch (...)
+	{
+		FinishFrame();
+		throw;
+	}
+	FinishFrame();
+	return true;
+}
+
+void World::FinishFrame()
+{
+	std::lock_guard lock(m_accessMutex);
+	m_frameActive = false;
+	m_frameOwner = {};
+	m_accessChanged.notify_all();
+}
+
+void World::RequestFrameStop()
+{
+	std::lock_guard lock(m_accessMutex);
+	m_frameStopping = true;
+	m_accessChanged.notify_all();
+}
+
 std::future<void> World::SubmitCommand(std::move_only_function<void()> command)
 {
 	std::promise<void> promise;
 	auto future = promise.get_future();
-	if (isProcessCommandsThread)
+	if (commandWorld == this || IsEditorAccessOwner())
 	{
-		if (command)
-			command();
-		promise.set_value();
+		try
+		{
+			if (command) command();
+			promise.set_value();
+		}
+		catch (...) { promise.set_exception(std::current_exception()); }
+		return future;
 	}
-	else
+
 	{
 		LockGuard guard(m_commandMutex);
 		if (isRunning())
 		{
 			m_commandQueue.push({ std::move(command), std::move(promise) });
-		}
-		else
-		{
-			if (command)
-				command();
-			promise.set_value();
+			return future;
 		}
 	}
+	try
+	{
+		// A stopped world has no scene thread to drain the queue. Acquire
+		// ownership here so other stopped-world callers cannot overlap.
+		auto access = AcquireEditorAccess();
+		if (command) command();
+		promise.set_value();
+	}
+	catch (...) { promise.set_exception(std::current_exception()); }
 	return future;
 }
 
@@ -618,26 +731,24 @@ std::future<void> World::SubmitCommand(std::move_only_function<void(World&)> com
 
 void World::ProcessCommands()
 {
-	if (m_commandQueue.empty())
-		return;
-
-	isProcessCommandsThread = true;
-
 	std::queue<CommandTask> localQueue;
-
 	{
 		LockGuard guard(m_commandMutex);
 		m_commandQueue.swap(localQueue);
 	}
 
+	World* previous = commandWorld;
+	commandWorld = this;
 	while (!localQueue.empty())
 	{
 		auto& task = localQueue.front();
-		if (task.command)
-			task.command();
-		task.promise.set_value();
+		try
+		{
+			if (task.command) task.command();
+			task.promise.set_value();
+		}
+		catch (...) { task.promise.set_exception(std::current_exception()); }
 		localQueue.pop();
 	}
-
-	isProcessCommandsThread = false;
+	commandWorld = previous;
 }

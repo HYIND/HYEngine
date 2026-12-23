@@ -1,6 +1,13 @@
 #include "GamePlayModule.h"
 
 #include "GamePlayComponents.h"
+#include "Components/DemoFlow.h"
+#include "Components/DemoGate.h"
+#include "Components/PatrolAgent.h"
+#include "Components/CharacterState.h"
+#include "Systems/CharacterStateSystem.h"
+#include "Systems/PatrolSystem.h"
+#include "Systems/DemoFlowSystem.h"
 #include "CommonComponent.h"
 #include "EngineSystemPriority.h"
 #include "GamePlaySystems.h"
@@ -220,6 +227,122 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
     RegisterEmptyComponent<TagCharacter>(registry, "gameplay.tag_character", "TagCharacter");
     RegisterEmptyComponent<TagWeapon>(registry, "gameplay.tag_weapon", "TagWeapon");
     RegisterEmptyComponent<TagEnemy>(registry, "gameplay.tag_enemy", "TagEnemy");
+    RegisterEmptyComponent<TagDemoBoss>(registry, "gameplay.tag_demo_boss", "TagDemoBoss");
+    NComponentCodec::RegisterComponentCodec<DemoGate>(registry, "gameplay.demo_gate", "DemoGate",
+        [](const DemoGate& g) {
+            return Json{{"opensAtStage", g.opensAtStage}, {"openX", g.openX}, {"openY", g.openY},
+                {"openZ", g.openZ}, {"seconds", g.seconds}};
+        },
+        [](DemoGate& g, const Json& data) {
+            if (!data.is_object()) return false;
+            if (data.contains("opensAtStage"))
+            {
+                if (!data["opensAtStage"].is_number_integer()) return false;
+                g.opensAtStage = data["opensAtStage"].get<int>();
+            }
+            auto read = [&data](const char* key, float& value) {
+                if (!data.contains(key)) return true;
+                if (!data[key].is_number()) return false;
+                value = data[key].get<float>();
+                return std::isfinite(value);
+            };
+            g.initialized = false;
+            g.progress = 0.0f;
+            return read("openX", g.openX) && read("openY", g.openY) && read("openZ", g.openZ)
+                && read("seconds", g.seconds) && g.opensAtStage >= 0 && g.opensAtStage <= 4 && g.seconds > 0;
+        }, {}, {}, {}, 1, {
+            NComponentCodec::MakeComponentProperty<DemoGate>("opensAtStage", "Opens At Stage", &DemoGate::opensAtStage, NComponentCodec::EditorPropertyKind::Integer, false, 0, 4),
+            NComponentCodec::MakeComponentProperty<DemoGate>("openX", "Open Offset X", &DemoGate::openX, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoGate>("openY", "Open Offset Y", &DemoGate::openY, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoGate>("openZ", "Open Offset Z", &DemoGate::openZ, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoGate>("seconds", "Open Seconds", &DemoGate::seconds, NComponentCodec::EditorPropertyKind::Float, false, 0.05, 10, 0.05)
+        });
+    NComponentCodec::RegisterComponentCodec<CharacterState>(registry, "gameplay.character_state", "CharacterState",
+        [](const CharacterState& state) { return Json{{"hitSeconds", state.hitSeconds}}; },
+        [](CharacterState& state, const Json& data) {
+            if (!data.is_object()) return false;
+            if (data.contains("hitSeconds"))
+            {
+                if (!data["hitSeconds"].is_number()) return false;
+                state.hitSeconds = data["hitSeconds"].get<float>();
+            }
+            return std::isfinite(state.hitSeconds) && state.hitSeconds >= 0.0f;
+        }, {}, {}, {}, 1, {
+            NComponentCodec::MakeComponentProperty<CharacterState>("hitSeconds", "Hit Duration",
+                &CharacterState::hitSeconds, NComponentCodec::EditorPropertyKind::Float, false, 0, 10, 0.05)
+        });
+    NComponentCodec::RegisterComponentCodec<PatrolAgent>(registry, "gameplay.patrol_agent", "PatrolAgent",
+        [](const PatrolAgent& p) {
+            return Json{{"offsetX", p.offsetX}, {"offsetZ", p.offsetZ}, {"speed", p.speed},
+                {"waitSeconds", p.waitSeconds}, {"turnRadiansPerSecond", p.turnRadiansPerSecond},
+                {"probeDistance", p.probeDistance}, {"enabled", p.enabled}};
+        },
+        [](PatrolAgent& p, const Json& data) {
+            if (!data.is_object()) return false;
+            auto read = [&data](const char* key, float& value) {
+                if (!data.contains(key)) return true;
+                if (!data[key].is_number()) return false;
+                value = data[key].get<float>();
+                return std::isfinite(value);
+            };
+            if (!read("offsetX", p.offsetX) || !read("offsetZ", p.offsetZ) || !read("speed", p.speed)
+                || !read("waitSeconds", p.waitSeconds) || !read("turnRadiansPerSecond", p.turnRadiansPerSecond)
+                || !read("probeDistance", p.probeDistance)) return false;
+            if (data.contains("enabled"))
+            {
+                if (!data["enabled"].is_boolean()) return false;
+                p.enabled = data["enabled"].get<bool>();
+            }
+            p.initialized = false;
+            p.walking = false;
+            return p.speed >= 0 && p.waitSeconds >= 0 && p.turnRadiansPerSecond >= 0 && p.probeDistance > 0;
+        }, {}, {}, {}, 1, {
+            NComponentCodec::MakeComponentProperty<PatrolAgent>("offsetX", "Waypoint Offset X", &PatrolAgent::offsetX, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<PatrolAgent>("offsetZ", "Waypoint Offset Z", &PatrolAgent::offsetZ, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<PatrolAgent>("speed", "Speed", &PatrolAgent::speed, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<PatrolAgent>("waitSeconds", "Wait Seconds", &PatrolAgent::waitSeconds, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<PatrolAgent>("turnRadiansPerSecond", "Turn Rate", &PatrolAgent::turnRadiansPerSecond, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<PatrolAgent>("probeDistance", "Probe Distance", &PatrolAgent::probeDistance, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<PatrolAgent>("enabled", "Enabled", &PatrolAgent::enabled, NComponentCodec::EditorPropertyKind::Boolean)
+        });
+    NComponentCodec::RegisterComponentCodec<DemoFlow>(registry, "gameplay.demo_flow", "DemoFlow",
+        [](const DemoFlow& v) {
+            return Json{{"streetAX", v.streetAX}, {"streetAZ", v.streetAZ},
+                {"streetBX", v.streetBX}, {"streetBZ", v.streetBZ}, {"exitX", v.exitX}, {"exitZ", v.exitZ},
+                {"radius", v.radius}, {"introSeconds", v.introSeconds},
+                {"bossIntroSeconds", v.bossIntroSeconds}, {"useExitForVictory", v.useExitForVictory}};
+        },
+        [](DemoFlow& v, const Json& data) {
+            if (!data.is_object()) return false;
+            auto read = [&data](const char* key, float& value) {
+                if (!data.contains(key)) return true;
+                if (!data[key].is_number()) return false;
+                value = data[key].get<float>();
+                return std::isfinite(value);
+            };
+            if (!read("streetAX", v.streetAX) || !read("streetAZ", v.streetAZ)
+                || !read("streetBX", v.streetBX) || !read("streetBZ", v.streetBZ)
+                || !read("exitX", v.exitX) || !read("exitZ", v.exitZ)
+                || !read("radius", v.radius) || !read("introSeconds", v.introSeconds)
+                || !read("bossIntroSeconds", v.bossIntroSeconds)) return false;
+            if (data.contains("useExitForVictory"))
+            {
+                if (!data["useExitForVictory"].is_boolean()) return false;
+                v.useExitForVictory = data["useExitForVictory"].get<bool>();
+            }
+            return v.radius > 0 && v.introSeconds >= 0 && v.bossIntroSeconds >= 0;
+        }, {}, {}, {}, 1, {
+            NComponentCodec::MakeComponentProperty<DemoFlow>("streetAX", "Street A X", &DemoFlow::streetAX, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("streetAZ", "Street A Z", &DemoFlow::streetAZ, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("streetBX", "Street B X", &DemoFlow::streetBX, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("streetBZ", "Street B Z", &DemoFlow::streetBZ, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("exitX", "Exit X", &DemoFlow::exitX, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("exitZ", "Exit Z", &DemoFlow::exitZ, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("radius", "Checkpoint Radius", &DemoFlow::radius, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("introSeconds", "Intro Seconds", &DemoFlow::introSeconds, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("bossIntroSeconds", "Boss Intro Seconds", &DemoFlow::bossIntroSeconds, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("useExitForVictory", "Use Exit For Victory", &DemoFlow::useExitForVictory, NComponentCodec::EditorPropertyKind::Boolean)
+        });
 }
 
 static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::EngineModuleContext& context)
@@ -243,17 +366,15 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     auto& feedback = world.registerSystem<FeedbackSystem>();
     auto& lightShow = world.registerSystem<LightShowSystem>();
     auto& lightFollow = world.registerSystem<LightFollowSystem>();
-    // 俄罗斯方块玩法桥：onAttach 里向 ScriptSystem 注册 TetrisModule（set_ui_text / clear_row_fx 等）。
-    // 引擎系统（含 ScriptSystem）在 RegisterBaseSystems 里先注册，这里一定晚于 VM 初始化。
-    auto& tetris = world.registerSystem<TetrisSystem>(ToSystemPriority(EngineSystemPriority::Script) - 40);
 
+    world.registerSystem<PatrolSystem>(movementPriority - 50);
+    world.registerSystem<CharacterStateSystem>(movementPriority - 100);
     movement.setPriority(movementPriority);
     weapon.setPriority(weaponPriority);
     hud.setPriority(hudPriority);
     feedback.setPriority(feedbackPriority);
     cameraFollow.setPriority(ToSystemPriority(EngineSystemPriority::CameraFollow));
     lightFollow.setPriority(lightFollowPriority);
-    (void)tetris;
 
     (void)health;
     (void)enemy;
@@ -273,6 +394,7 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     // 首帧就能拿到已加载的 UI 文档实例，在渲染收集前把菜单/暂停界面的显隐定下来。
     auto& demoBootstrap = world.registerSystem<DemoBootstrapSystem>(ToSystemPriority(EngineSystemPriority::Render) + 75);
     (void)demoBootstrap;
+    world.registerSystem<DemoFlowSystem>(ToSystemPriority(EngineSystemPriority::Render) + 65);
 }
 
 namespace

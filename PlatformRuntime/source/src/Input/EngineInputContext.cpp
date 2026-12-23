@@ -9,6 +9,8 @@ void EngineInputContext::SetActive(bool active)
 		return;
 
 	m_frame.active = active;
+	if (!active)
+		EmitKeyUpForHeldKeys();
 	m_keysDown.reset();
 	m_pressedLatch.reset();
 	m_releasedLatch.reset();
@@ -30,13 +32,19 @@ void EngineInputContext::SetKeyDown(EngineKey key, bool down)
 	{
 		// 只在真正从抬起到按下时锁存按下边沿：按住不放的自动重复不会再触发一次。
 		if (!m_keysDown.test(index))
+		{
 			m_pressedLatch.set(index);
+			QueueKeyStateEvent(key, true);
+		}
 		m_keysDown.set(index);
 	}
 	else
 	{
 		if (m_keysDown.test(index))
+		{
 			m_releasedLatch.set(index);
+			QueueKeyStateEvent(key, false);
+		}
 		m_keysDown.reset(index);
 	}
 }
@@ -44,6 +52,7 @@ void EngineInputContext::SetKeyDown(EngineKey key, bool down)
 void EngineInputContext::ReleaseAllKeys()
 {
     LockGuard lock(m_mutex);
+	EmitKeyUpForHeldKeys();
 	m_keysDown.reset();
 	m_pressedLatch.reset();
 	m_releasedLatch.reset();
@@ -142,4 +151,28 @@ EngineUiInput EngineInputContext::TakeUiInput()
 	m_textInput.clear();
 	m_mouseWheel = 0.0f;
 	return input;
+}
+
+std::vector<EngineKeyStateEvent> EngineInputContext::TakeKeyStateEvents()
+{
+	std::lock_guard lock(m_mutex);
+	std::vector<EngineKeyStateEvent> events;
+	events.swap(m_keyStateEvents);
+	return events;
+}
+
+void EngineInputContext::QueueKeyStateEvent(EngineKey key, bool down)
+{
+	if (m_keyStateEvents.size() >= kMaxKeyStateEvents)
+		m_keyStateEvents.erase(m_keyStateEvents.begin());
+	m_keyStateEvents.push_back(EngineKeyStateEvent{ key, down });
+}
+
+void EngineInputContext::EmitKeyUpForHeldKeys()
+{
+	for (size_t index = 0; index < kEngineKeyCount; ++index)
+	{
+		if (m_keysDown.test(index))
+			QueueKeyStateEvent(static_cast<EngineKey>(index), false);
+	}
 }

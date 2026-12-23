@@ -5,6 +5,7 @@
 #include "CommonComponent.h"
 #include "PlatformRuntimeComponents.h"
 #include "GamePlayComponents.h"
+#include "Components/CharacterState.h"
 #include "GamePlayEventDef.h"
 #include "Helper/AnimatorEventHelper.h"
 
@@ -26,7 +27,7 @@ void EnemySystem::onEntityDeath(const EntityDeathEvent& event)
 		return;
 
 	// 蒙皮角色：播放 Death 动画（之后可由动画事件或计时隐藏/销毁尸体，当前保留尸体）
-	if (AnimatorEventHelper::HasAnimatorGroup(entity))
+	if (!entity.hasComponent<CharacterState>() && AnimatorEventHelper::HasAnimatorGroup(entity))
 	{
 		AnimatorEventHelper::ResetAnimatorGroup(entity);
 		AnimatorEventHelper::PlayAnimator(entity, "Death", 1);

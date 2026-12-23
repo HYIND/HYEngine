@@ -1,6 +1,10 @@
 #include "Systems/DemoBootstrapSystem.h"
 #include "Factory/PlayerFactory.h"
 #include "Factory/EnemyFactory.h"
+#include "Components/PatrolAgent.h"
+#include "Components/CharacterState.h"
+#include "Components/Movement.h"
+#include "Components/Physics.h"
 
 #include "ECSCore/World.h"
 #include "GamePlayComponents.h"
@@ -54,16 +58,28 @@ void DemoBootstrapSystem::update(float deltaTime)
 
 			// 假人目标：正前方一个 + 两侧各一个，验证射线命中、扣血与死亡。
 			const glm::vec3 dummyPositions[] = {
-				glm::vec3(0.0f, 1.4f, 2.0f),
-				glm::vec3(-2.5f, 1.4f, 5.0f),
-				glm::vec3(2.5f, 1.4f, 7.0f),
+				glm::vec3(-2.5f, 1.4f, 2.0f),
+				glm::vec3(14.0f, 1.4f, 8.0f),
+				glm::vec3(24.0f, 1.4f, 25.0f),
 			};
 			for (const glm::vec3& position : dummyPositions)
 			{
 				DummySpawnParams params;
 				params.position = position;
 				params.maxHealth = 100;
-				const Entity dummy = EnemyFactory::CreateDummy(world, params);
+				Entity dummy = EnemyFactory::CreateDummy(world, params);
+				// The left placeholder demonstrates a two-point patrol.
+				if (position.x < 0.0f)
+				{
+					dummy.addComponent<Movement>();
+					dummy.addComponent<PatrolAgent>();
+					dummy.addComponent<CharacterState>();
+					auto& physics = dummy.getComponent<Physics>();
+					physics.bodyType = Physics::BodyType::Dynamic;
+					physics.isCharacter = true;
+					physics.walkSpeed = 1.6f;
+					physics.stepHeight = 0.3f;
+				}
 				std::cout << "[DemoBootstrap] spawned dummy entity=" << dummy.getId()
 					<< " at (" << position.x << ", " << position.y << ", " << position.z << ")" << std::endl;
 			}

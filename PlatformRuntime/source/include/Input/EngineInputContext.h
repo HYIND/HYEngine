@@ -5,6 +5,7 @@
 
 #include <bitset>
 #include <string>
+#include <vector>
 #include "CriticalSectionLock.h"
 
 struct EngineInputFrame
@@ -40,6 +41,14 @@ struct EngineInputFrame
     }
 };
 
+// 按键状态变化事件（键盘与鼠标键共用 EngineKey）。
+// 只在电平真正翻转时产生，由场景线程每帧取走广播到消息总线。
+struct EngineKeyStateEvent
+{
+    EngineKey key = EngineKey::Unknown;
+    bool down = false;
+};
+
 // UI 专用的瞬态输入：文字与滚轮。
 // 两样和按键/鼠标位置不一样——它们是"事件"，只能被消费一次
 struct EngineUiInput
@@ -72,6 +81,14 @@ public:
 
     EngineUiInput TakeUiInput();
 
+    std::vector<EngineKeyStateEvent> TakeKeyStateEvents();
+
+private:
+    // 在已持锁状态下调用：记录一条状态变化，满了丢最旧
+    void QueueKeyStateEvent(EngineKey key, bool down);
+    // 在已持锁状态下调用：为当前仍按下的键补发抬起事件（失焦 / 强制清键）
+    void EmitKeyUpForHeldKeys();
+
 private:
     mutable CriticalSectionLock m_mutex;
     EngineInputFrame m_frame;
@@ -87,4 +104,7 @@ private:
     float m_viewportWidth = 0.0f;
     float m_viewportHeight = 0.0f;
     std::string m_textInput;
+
+    static constexpr size_t kMaxKeyStateEvents = 512;
+    std::vector<EngineKeyStateEvent> m_keyStateEvents;
 };

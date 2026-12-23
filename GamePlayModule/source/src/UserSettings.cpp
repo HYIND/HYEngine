@@ -29,7 +29,6 @@ namespace
 
 void UserSettings::Load(const TCHAR* path)
 {
-	// 键名和 Game 原来的 option.ini 保持一致，老文件不用改。
 	m_targetFps = std::clamp(ReadInt(path, _T("Video"), _T("FPS"), 144), 0, 500);
 	m_masterVolume = std::clamp(ReadInt(path, _T("Audio"), _T("MasterVolume"), 80), 0, 100);
 	m_musicVolume = std::clamp(ReadInt(path, _T("Audio"), _T("MusicVolume"), 80), 0, 100);

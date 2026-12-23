@@ -4,7 +4,7 @@
 #include <string.h>
 #include <iostream>
 
-#include "NetExportMarco.h"
+#include "../NetExportMarco.h"
 
 class NET_API Buffer
 {

@@ -3,6 +3,7 @@
 #include "EngineExport.h"
 #include "vkstdafx.h"
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 
@@ -40,6 +41,11 @@ namespace Render
 
 		// 输入源：宿主把鼠标/文字喂进 EngineInputContext，这里每帧读一次翻成 ImGuiIO 事件。
 		void SetInputContext(std::shared_ptr<EngineInputContext> context) { m_input = std::move(context); }
+
+		// 引擎内部 UI 输入开关：关闭时不再把输入喂给 ImGui，也不产出 UI 交互事件。
+		// 这是引擎内部事件循环的事，与宿主的键鼠转发闸门相互独立。
+		void SetUiInputEnabled(bool enabled) noexcept { m_uiInputEnabled.store(enabled, std::memory_order_relaxed); }
+		bool IsUiInputEnabled() const noexcept { return m_uiInputEnabled.load(std::memory_order_relaxed); }
 
 		// 这一帧 UI 上发生的交互事件（取走即清空）。事件结构体由 Common 的 UI::UiEvent 定义，
 		// 渲染层只负责产出，派发是 UI::MessageBus 的事。
@@ -80,6 +86,7 @@ namespace Render
 
 		std::shared_ptr<FrameBuffer> m_frameBuffer;
 		std::shared_ptr<EngineInputContext> m_input;
+		std::atomic<bool> m_uiInputEnabled{ true };
 		std::vector<UI::UiEvent> m_events;
 
 		// 本上下文的贴图描述符缓存（随后端创建 / 重建时清空）

@@ -188,13 +188,14 @@ void RendererUI::FeedInput(float targetWidth, float targetHeight)
 	if (!m_input)
 		return;
 
-	const EngineInputFrame frame = m_input->ReadFrame();
+	const bool uiInputEnabled = m_uiInputEnabled.load(std::memory_order_relaxed);
+	const EngineInputFrame frame = uiInputEnabled ? m_input->ReadFrame() : EngineInputFrame{};
 	ImGuiIO& io = ImGui::GetIO();
 
-	// 窗口坐标 -> 渲染目标像素坐标；没有视口矩形时把鼠标挪到画面外（不命中任何节点）。
+	// 窗口坐标 -> 渲染目标像素坐标；没有视口矩形或 UI 输入关闭时把鼠标挪到画面外（不命中任何节点）。
 	float mouseX = -FLT_MAX;
 	float mouseY = -FLT_MAX;
-	if (frame.viewportWidth > 0.0f && frame.viewportHeight > 0.0f && targetWidth > 0.0f && targetHeight > 0.0f)
+	if (uiInputEnabled && frame.viewportWidth > 0.0f && frame.viewportHeight > 0.0f && targetWidth > 0.0f && targetHeight > 0.0f)
 	{
 		mouseX = (frame.mouseX - frame.viewportX) * (targetWidth / frame.viewportWidth);
 		mouseY = (frame.mouseY - frame.viewportY) * (targetHeight / frame.viewportHeight);
@@ -206,13 +207,17 @@ void RendererUI::FeedInput(float targetWidth, float targetHeight)
 	io.AddMouseButtonEvent(2, frame.active && frame.IsKeyDown(EngineKey::MouseMiddle));
 
 	// 文字与滚轮是事件，取走即清空：渲染帧比场景帧密，读快照会把同一份输入重复喂进去。
+	// UI 输入关闭时仍然取走并丢弃，避免重开瞬间补喂一堆积压事件。
 	const EngineUiInput uiInput = m_input->TakeUiInput();
-	if (!uiInput.text.empty())
-		io.AddInputCharactersUTF8(uiInput.text.c_str());
+	if (uiInputEnabled)
+	{
+		if (!uiInput.text.empty())
+			io.AddInputCharactersUTF8(uiInput.text.c_str());
 
-	// 滚轮：UI 列表/文本滚动靠它。
-	if (uiInput.wheel != 0.0f)
-		io.AddMouseWheelEvent(0.0f, uiInput.wheel);
+		// 滚轮：UI 列表/文本滚动靠它。
+		if (uiInput.wheel != 0.0f)
+			io.AddMouseWheelEvent(0.0f, uiInput.wheel);
+	}
 
 	// 键盘：每帧同步一次电平，边沿和重复都由 ImGui 自己处理。
 	const auto down = [&frame](EngineKey key) { return frame.active && frame.IsKeyDown(key); };

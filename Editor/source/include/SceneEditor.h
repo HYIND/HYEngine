@@ -22,6 +22,36 @@ void SetNameTag(Entity entity, const std::string& name);
 enum class GeometryType { Cube = 0, Sphere };
 enum class EditorWorldState { Editing, Playing, Paused };
 
+// 编辑器宿主自己的输入裁决状态（不属于引擎）：PlayInput 按模块请求生效，
+// EditorInput 下键鼠全部归编辑器。所有失焦 / Ctrl+Alt / 点 SceneView / StopPlayback
+// 都走 SetHostInputMode，不各自存快照。
+enum class EditorInputMode : uint8_t { PlayInput, EditorInput };
+
+struct EditorHostInputState
+{
+	EditorInputMode mode = EditorInputMode::PlayInput;
+	bool cursorCaptured = false;       // 来自模块 requestCursorCaptured
+	bool mouseInputEnabled = true;     // 来自模块 requestMouseInputEnabled
+	bool keyboardInputEnabled = true;  // 来自模块 requestKeyboardInputEnabled
+	float sceneViewX = 0.0f;
+	float sceneViewY = 0.0f;
+	float sceneViewW = 0.0f;
+	float sceneViewH = 0.0f;
+
+	bool ShouldCaptureCursor() const noexcept
+	{
+		return mode == EditorInputMode::PlayInput && cursorCaptured;
+	}
+	bool ShouldForwardMouseInput() const noexcept
+	{
+		return mode == EditorInputMode::PlayInput && mouseInputEnabled;
+	}
+	bool ShouldForwardKeyboardInput() const noexcept
+	{
+		return mode == EditorInputMode::PlayInput && keyboardInputEnabled;
+	}
+};
+
 class SceneEditor
 {
 public:
@@ -55,6 +85,15 @@ public:
 	World* GetWorld();
 
 	void SetInputActive(bool enable);
+
+	// 宿主输入裁决：每帧从引擎 Take 出模块请求，由宿主统一记录状态并在事件循环里决定是否转发
+	void TakeHostInputRequests();
+	void SetHostInputMode(EditorInputMode mode);
+	EditorInputMode GetHostInputMode() const noexcept { return m_hostInput.mode; }
+	const EditorHostInputState& GetHostInputState() const noexcept { return m_hostInput; }
+	void ResetHostInputState();
+	void SetSceneViewRect(float x, float y, float w, float h) noexcept;
+	bool IsPointInSceneView(float x, float y) const noexcept;
 
 	// 视口相机操作：相机数学在 ViewportCamera 里，这里只把当前场景和视口高度递过去。
 	void RotateCamera(float deltaX, float deltaY);
@@ -98,6 +137,7 @@ private:
 
 	World* _world = nullptr;
 	EditorWorldState _editorState = EditorWorldState::Editing;
+	EditorHostInputState m_hostInput;
 	std::shared_ptr<SceneCodec> _playSnapshot;
 	std::unordered_map<std::string, bool> _prePauseSystemStates;
 };

@@ -7,7 +7,7 @@ namespace NComponentCodec { struct ModuleHostServices; }
 class UserSettings
 {
 public:
-	static constexpr const TCHAR* DefaultPath = _T("./option.ini");
+	static constexpr const TCHAR* DefaultPath = _T("./HYOption.ini");
 
 	void Load(const TCHAR* path = DefaultPath);
 	bool Save(const TCHAR* path = DefaultPath) const;
