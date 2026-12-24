@@ -27,6 +27,7 @@
 #include "Systems/UIViewSystem.h"
 #include "Render/Systems/Render2DResourceSystem.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
+#include "VulkanRenderEngine/General/HDRIEnvironment.h"
 #include "UI/EngineCommands.h"
 #include "UI/UiTypes.h"
 
@@ -829,7 +830,17 @@ bool EngineRuntime::OpenScene(const std::shared_ptr<SceneCodec>& scene, const Sc
 			return RenderHelper::BuildAreaLightTexture(source);
 			};
 
-		if (!scene->Deserialize(world, resolveScriptAsset, resolveModelAsset, resolveSkinnedModelAsset, resolveSkeletonAsset, resolveAnimationClipAsset, resolveMaterialAsset, resolveAreaLightTextureAsset))
+		auto resolveEnvironmentCubeAsset = [project](const AssetGUID& guid) -> std::shared_ptr<TextureCube> {
+			auto database = project ? project->GetDatabase() : nullptr;
+			auto meta = database ? database->GetAssetMetaByGuid(guid) : nullptr;
+			if (!meta || meta->type != AssetType::HdrEnvironment)
+				return nullptr;
+			auto asset = project->LoadAsset(guid);
+			auto environment = asset ? asset->AsEnvironment() : nullptr;
+			return environment ? environment->GetBackground() : nullptr;
+			};
+
+		if (!scene->Deserialize(world, resolveScriptAsset, resolveModelAsset, resolveSkinnedModelAsset, resolveSkeletonAsset, resolveAnimationClipAsset, resolveMaterialAsset, resolveAreaLightTextureAsset, resolveEnvironmentCubeAsset))
 			return false;
 
 		ApplySceneRenderOption(*scene);
@@ -1137,6 +1148,7 @@ namespace
 		case AssetType::UiDocument: return "UiDocument";
 		case AssetType::UiStyle: return "UiStyle";
 		case AssetType::Audio: return "Audio";
+		case AssetType::HdrEnvironment: return "HdrEnvironment";
 		default: return "其他类型";
 		}
 	}

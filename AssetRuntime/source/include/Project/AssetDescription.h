@@ -232,6 +232,30 @@ private:
 	AssetPath _path;
 };
 
+// HDR 环境导入配置：cubeSize 是每面边长的覆盖值，0 表示自动（按源图宽度 / 4 推导）。
+// .hdr 是线性数据，没有 sRGB / 环绕 / 过滤这类 2D 贴图配置。
+struct HdrEnvironmentConfig
+{
+	uint32_t cubeSize = 0;
+};
+
+class HY_ENGINE_API HdrEnvironmentAssetDescription : public AssetDescription
+{
+public:
+	virtual bool LoadFromFile(const std::string& filePath) override;
+	virtual bool SaveToFile(const std::string& filePath) override;
+
+	AssetPath GetPath() const { return _path; }
+	HdrEnvironmentConfig GetConfig() const { return _config; }
+
+	void SetPath(const AssetPath& assetPath) { _path = assetPath; }
+	void SetConfig(const HdrEnvironmentConfig& config) { _config = config; }
+
+private:
+	AssetPath _path;
+	HdrEnvironmentConfig _config;
+};
+
 class HY_ENGINE_API AnimationClipAssetDescription : public AssetDescription
 {
 public:

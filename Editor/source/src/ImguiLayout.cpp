@@ -1221,6 +1221,23 @@ void ImguiLayout::HandleAssetDrop(const AssetMeta& meta, EditorApp* editorApp, P
 			ApplyUIAsset(entity, meta, projectManager);
 		break;
 	}
+	case AssetType::HdrEnvironment:
+	{
+		auto environment = assetObject->AsEnvironment();
+		auto cube = environment ? environment->GetBackground() : nullptr;
+		editorApp->GetWorld()->SubmitCommand([&](World& world)
+			{
+				Entity entity = dropEntity(world);
+				if (!entity)
+					return;
+				auto* skybox = entity.tryGetComponent<SkyBox>();
+				if (!skybox)
+					return;
+				skybox->environmentGuid = meta.guid;
+				skybox->cube = cube;
+			}).get();
+		break;
+	}
 	}
 }
 

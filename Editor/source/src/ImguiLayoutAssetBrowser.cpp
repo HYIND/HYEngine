@@ -75,7 +75,7 @@ namespace
 
 	// ---------------- 资产浏览器：筛选 + 搜索（只作用于当前文件夹显示的项，两者取交集） ----------------
 
-	constexpr int kAssetTypeCount = static_cast<int>(AssetType::ParticleEmitter) + 1;
+	constexpr int kAssetTypeCount = static_cast<int>(AssetType::MaxEnumLabel);
 
 	const char* BrowserTypeLabel(AssetType type)
 	{
@@ -92,6 +92,7 @@ namespace
 		case AssetType::AnimationClip: return "动画片段";
 		case AssetType::Material: return "材质";
 		case AssetType::ParticleEmitter: return "粒子发射器";
+		case AssetType::HdrEnvironment: return "HDR 环境";
 		case AssetType::UiDocument: return "UI 文档";
 		case AssetType::UiStyle: return "UI 样式";
 		case AssetType::Scene: return "场景";
@@ -112,7 +113,7 @@ namespace
 		static const std::vector<BrowserFilterGroup> groups = {
 			{ "图像", { AssetType::Texture, AssetType::Sprite, AssetType::AnimatedImage } },
 			{ "3D", { AssetType::StaticModel, AssetType::StaticMesh, AssetType::SkinnedModel, AssetType::SkinnedMesh,
-				AssetType::Skeleton, AssetType::AnimationClip, AssetType::Material, AssetType::ParticleEmitter } },
+				AssetType::Skeleton, AssetType::AnimationClip, AssetType::Material, AssetType::ParticleEmitter, AssetType::HdrEnvironment } },
 			{ "UI", { AssetType::UiDocument, AssetType::UiStyle } },
 			{ "其他", { AssetType::Scene, AssetType::Script, AssetType::Audio, AssetType::Unknown } },
 		};
@@ -1036,6 +1037,39 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 				RequestSpriteFromTexture(meta.guid, projectManager);
 			if (isAssetFile && meta.type == AssetType::Sprite && ImGui::MenuItem("生成贴图"))
 				RequestTextureFromSprite(meta.guid, projectManager);
+			if (isAssetFile && meta.type == AssetType::HdrEnvironment && ImGui::MenuItem("设为当前天空盒"))
+			{
+				if (auto editorApp = EditorApp::Instance())
+				{
+					auto asset = projectManager ? projectManager->LoadAsset(meta.guid) : nullptr;
+					auto environment = asset ? asset->AsEnvironment() : nullptr;
+					auto cube = environment ? environment->GetBackground() : nullptr;
+					if (auto world = editorApp->GetWorld())
+					{
+						world->SubmitCommand([guid = meta.guid, cube](World& w)
+							{
+								for (Entity entity : w.getAllEntity())
+								{
+									if (auto* skybox = entity.tryGetComponent<SkyBox>())
+									{
+										skybox->environmentGuid = guid;
+										skybox->cube = cube;
+										return;
+									}
+								}
+								Entity entity = w.createEntity();
+								auto& skybox = entity.addComponent<SkyBox>();
+								skybox.environmentGuid = guid;
+								skybox.cube = cube;
+								if (!entity.hasComponent<TagEditorName>())
+								{
+									auto& tag = entity.addComponent<TagEditorName>();
+									tag.name = "SkyBox";
+								}
+							}).get();
+					}
+				}
+			}
 
 			ImGui::Separator();
 

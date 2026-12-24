@@ -18,6 +18,7 @@ public:
 	void SetAssetType(AssetType type) { m_importAssetType = type; }
 	void SetTextureConfig(const TextureConfig& config) { m_config = config; }
 	void SetImage2DConfig(const TextureConfig& config) { m_image2DConfig = config; }
+	void SetHdrConfig(const HdrEnvironmentConfig& config) { m_hdrConfig = config; }
 	// 弹窗顶部的一行说明，关闭弹窗时清掉
 	void SetHint(const std::string& hint) { m_hint = hint; }
 
@@ -26,6 +27,7 @@ public:
 private:
 	void DrawTextureConfig();
 	void DrawImage2DConfig();
+	void DrawHdrEnvironmentConfig();
 	int GetFilterIndex(unsigned int currentValue, unsigned int* values, int count);
 
 private:
@@ -40,4 +42,6 @@ private:
 	TextureConfig m_config;
 	// 精灵 / 动图的导入配置：只用 min/magFilter 和 gammaCorrection
 	TextureConfig m_image2DConfig{ .minFilter = vk::Filter::eLinear, .magFilter = vk::Filter::eLinear };
+	// HDR 环境导入配置：cubeSize = 0 时按源图宽度 / 4 自动推导
+	HdrEnvironmentConfig m_hdrConfig;
 };

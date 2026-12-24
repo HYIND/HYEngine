@@ -863,6 +863,7 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 				auto renderdata = std::make_shared<VKRenderContext::PointLightRenderData>();
 				renderdata->light = std::make_shared<PointLight>(position, data->color, data->cdIntensity);
 				setLightBaseParams(renderdata->light.get(), data);
+				renderdata->light->SetRadius(data->radiusUseDefault ? 0.0f : std::max(data->radius, __LightDataDefault::__min_lightRadius));
 				renderdata->renderCube = renderLight.renderCube;
 
 				auto context = std::make_shared<VKRenderContext::RenderContext>();
@@ -883,6 +884,7 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 				auto renderdata = std::make_shared<VKRenderContext::SpotLightRenderData>();
 				renderdata->light = std::make_shared<SpotLight>(position, direction, data->cutOffAngle, data->outercutOffAngle, data->color, data->cdIntensity);
 				setLightBaseParams(renderdata->light.get(), data);
+				renderdata->light->SetRadius(data->radiusUseDefault ? 0.0f : std::max(data->radius, __LightDataDefault::__min_lightRadius));
 				renderdata->renderCube = renderLight.renderCube;
 
 				auto context = std::make_shared<VKRenderContext::RenderContext>();
@@ -908,6 +910,7 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 				auto renderdata = std::make_shared<VKRenderContext::AreaLightRenderData>();
 				renderdata->light = std::make_shared<AreaLight>(position, lightRotation, data->width * scaleAbs.x, data->height * scaleAbs.y, data->color, data->cdIntensity, data->twoSided, textureRuntime ? textureRuntime->texture : nullptr);
 				setLightBaseParams(renderdata->light.get(), data);
+				renderdata->light->SetRadius(data->radiusUseDefault ? 0.0f : std::max(data->radius, __LightDataDefault::__min_lightRadius));
 				// 面光源阴影(EVSM)专属参数:构造函数不收这些(有默认值),统一在这里把数据层的值灌进去。
 				// setter 自己会 clamp,这里的 data 也可能来自 UI 的半成品或老场景
 				renderdata->light->SetShadowConeAngle(data->shadowConeAngle);

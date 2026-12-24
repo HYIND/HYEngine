@@ -2,6 +2,7 @@
 #include "SceneCodec/ComponentCodec.h"
 #include "CommonComponent.h"
 #include "PlatformRuntimeComponents.h"
+#include "Render/Components/SkyBox.h"
 #include "VulkanRenderEngine/Base/StaticModel.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include <nlohmann/json.hpp>
@@ -1975,6 +1976,8 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                     { "width", d->width },
                     { "height", d->height },
                     { "twoSided", d->twoSided },
+                    { "radius", d->radius },
+                    { "radiusUseDefault", d->radiusUseDefault },
                     { "castShadow", d->castShadow },
                     { "shadowMapSize", d->shadowMapSize },
                     { "shadowNormalBias", d->shadowNormalBias },
@@ -2000,6 +2003,8 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                     { "volumetricScatteringIntensity", d->volumetricScatteringIntensity },
                     { "volumeLightEnable", d->volumeLightEnable },
                     { "volumeLightEffectByAtmospher", d->volumeLightEffectByAtmospher },
+                    { "radius", d->radius },
+                    { "radiusUseDefault", d->radiusUseDefault },
                     { "castShadow", d->castShadow },
                     { "shadowMapSize", d->shadowMapSize },
                     { "shadowNormalBias", d->shadowNormalBias },
@@ -2021,6 +2026,8 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                     { "volumeLightEffectByAtmospher", d->volumeLightEffectByAtmospher },
                     { "cutOffAngle", d->cutOffAngle },
                     { "outercutOffAngle", d->outercutOffAngle },
+                    { "radius", d->radius },
+                    { "radiusUseDefault", d->radiusUseDefault },
                     { "castShadow", d->castShadow },
                     { "shadowMapSize", d->shadowMapSize },
                     { "shadowNormalBias", d->shadowNormalBias },
@@ -2111,6 +2118,9 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 d.shadowMapSize = data.at("shadowMapSize").get<uint32_t>();
                 d.shadowNormalBias = data.value("shadowNormalBias", __LightDataDefault::__default_shadowNormalBias);
                 d.shadowSlopeBias = data.value("shadowSlopeBias", __LightDataDefault::__default_shadowSlopeBias);
+                // 老场景没有 radius：默认 0 = 按光强自动解析，行为和以前一致
+                d.radius = data.value("radius", __LightDataDefault::__default_lightRadius);
+                d.radiusUseDefault = data.value("radiusUseDefault", true);
 
                 light = RenderLight(d);
                 break;
@@ -2140,6 +2150,8 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 d.shadowMapSize = data.at("shadowMapSize").get<uint32_t>();
                 d.shadowNormalBias = data.value("shadowNormalBias", __LightDataDefault::__default_shadowNormalBias);
                 d.shadowSlopeBias = data.value("shadowSlopeBias", __LightDataDefault::__default_shadowSlopeBias);
+                d.radius = data.value("radius", __LightDataDefault::__default_lightRadius);
+                d.radiusUseDefault = data.value("radiusUseDefault", true);
 
                 light = RenderLight(d);
                 break;
@@ -2174,6 +2186,8 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 // 老场景没有这个 key:必须回落到 15,不能落 0 —— 0 会让 far 被 clamp 成 near*2,阴影几乎全丢
                 d.areaShadowDistance = data.value("areaShadowDistance", __LightDataDefault::__default_areaShadowDistance);
                 d.textureGUID = data.value("textureGUID", AssetGUID{});
+                d.radius = data.value("radius", __LightDataDefault::__default_lightRadius);
+                d.radiusUseDefault = data.value("radiusUseDefault", true);
 
                 light = RenderLight(d);
                 break;
@@ -2265,6 +2279,39 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 return false;
             }
         }));
+
+    result.push_back(GenerateComponentCodec<SkyBox>(
+        "hy.engine.component.SkyBox",
+        "SkyBox",
+        // Encode
+        [](const SkyBox& skybox) {
+            return Json{
+                { "hdr", skybox.environmentGuid },
+                { "visible", skybox.visible },
+                { "overlayTarget", static_cast<uint32_t>(skybox.overlayTarget) }
+            };
+        },
+        // Decode
+        [](SkyBox& skybox, const Json& data) -> bool {
+            if (!data.is_object())
+                return false;
+            skybox.environmentGuid = data.value("hdr", std::string{});
+            skybox.visible = data.value("visible", true);
+            skybox.overlayTarget = RenderOverlayDef::SceneView;
+            if (data.contains("overlayTarget"))
+            {
+                if (!data["overlayTarget"].is_number_unsigned())
+                    return false;
+                skybox.overlayTarget = data["overlayTarget"].get<uint32_t>();
+            }
+            skybox.cube.reset();		// 运行时缓存，由场景反序列化的环境 resolver 按 GUID 填入
+            return true;
+        },
+        {}, {}, {}, 1,
+        std::vector<ComponentProperty>{
+            MakeComponentProperty<SkyBox, bool>("visible", "Visible", &SkyBox::visible, EditorPropertyKind::Boolean)
+        }
+    ));
 
     result.push_back(GenerateComponentCodec<ParticleEmitter>(
         "engine.particle_emitter",

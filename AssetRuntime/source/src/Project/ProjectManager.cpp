@@ -31,7 +31,8 @@ static const std::map<AssetType, std::string> metaPerfix = {
 	{ AssetType::AnimationClip,"AnimationClip" },
 	{ AssetType::Sprite,"Sprite" },
 	{ AssetType::AnimatedImage,"AnimImage" },
-	{ AssetType::ParticleEmitter,"ParticleEmitter" }
+	{ AssetType::ParticleEmitter,"ParticleEmitter" },
+	{ AssetType::HdrEnvironment,"Hdr" }
 };
 
 class ProjectAssetPathProvider :public IAssetFullPathProvider
@@ -544,6 +545,33 @@ bool ProjectManager::ImportSpriteAsset(const std::string& sourcePathStr, const s
 		return false;
 
 	m_database->AddAssetMeta(meta);
+	if (out) out->push_back(meta);
+	if (autoSave) SaveProject();
+	return true;
+}
+
+bool ProjectManager::ImportHdrEnvironmentAsset(const std::string& sourcePathStr, const std::string& destPathStr, const HdrEnvironmentConfig& config, std::vector<AssetMeta>* out, bool autoSave)
+{
+	if (!m_isOpen) return false;
+	if (!fs::exists(sourcePathStr)) return false;
+	if (!Tool::IsSubDirectory(destPathStr, m_projectPath)) return false;
+
+	auto extension = fs::path(sourcePathStr).extension().string();
+	std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	if (extension != ".hdr") return false;
+
+	fs::path assetPath = fs::relative(fs::path(destPathStr), fs::path(m_projectPath));
+	if (sourcePathStr != destPathStr && !CopyToProject(sourcePathStr, assetPath.string())) return false;
+
+	AssetMeta meta = CreateAssetMeta(AssetType::HdrEnvironment, assetPath.string());
+
+	HdrEnvironmentAssetDescription desc;
+	desc.SetPath(assetPath.string());
+	desc.SetConfig(config);
+	if (!desc.SaveToFile(GetProjectAssetFullPath(meta.path)))
+		return false;
+
+	if (!m_database->AddAssetMeta(meta)) return false;
 	if (out) out->push_back(meta);
 	if (autoSave) SaveProject();
 	return true;

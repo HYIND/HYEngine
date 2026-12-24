@@ -20,6 +20,12 @@ namespace __LightDataDefault
 	constexpr inline float __default_areaShadowPenumbraScale = 1.0f;	// 半影柔和度倍率
 	constexpr inline float __default_areaShadowNearPlaneScale = 1.0f;	// 近平面缩放
 	constexpr inline float __default_areaShadowDistance = 100.0f;		// 阴影深度范围(米)
+
+	// 光照衰减阈值(照度低于它算可忽略)与 VulkanRenderEngine 侧 Light.cpp 的 radius_threshold 必须一致
+	constexpr inline float __default_lightRadiusThreshold = 0.005f;
+	// 点/聚/面光源的默认半径(米)与手动取值下限
+	constexpr inline float __default_lightRadius = 300.0f;
+	constexpr inline float __min_lightRadius = 0.1f;
 }
 
 struct HY_ENGINE_API BaseLightData
@@ -54,6 +60,12 @@ struct DirectionalLightData : public BaseLightData
 struct PointLightData : public BaseLightData
 {
 	float cdIntensity = 300.f;
+
+	// 光照范围半径(米,有效范围 >= __min_lightRadius,默认 300)。radiusUseDefault 为 true 时不参与计算(仍记在组件里);
+	// 为 false 时直接使用该设定值
+	float radius = __LightDataDefault::__default_lightRadius;
+	// 勾选 = 使用默认半径(按光强解析),渲染端忽略 radius 数值
+	bool radiusUseDefault = true;
 };
 
 struct SpotLightData : public BaseLightData
@@ -62,11 +74,20 @@ struct SpotLightData : public BaseLightData
 
 	float cutOffAngle = 25.f;
 	float outercutOffAngle = 45.f;
+
+	// 光照范围半径(米,有效范围 >= __min_lightRadius,默认 300)。radiusUseDefault 为 true 时忽略;为 false 时使用设定值
+	float radius = __LightDataDefault::__default_lightRadius;
+	bool radiusUseDefault = true;
 };
 
 struct AreaLightData : public BaseLightData
 {
 	float cdIntensity = 300.f;
+
+	// 光照范围半径(米,有效范围 >= __min_lightRadius,默认 300)。radiusUseDefault 为 true 时忽略;为 false 时使用设定值
+	// (注意与下面的 width/height 无关,那是矩形的几何尺寸)
+	float radius = __LightDataDefault::__default_lightRadius;
+	bool radiusUseDefault = true;
 
 	// 矩形面光源:width/height 为矩形的宽高(米),沿 Transform 的 right/up 轴展开
 	float width = 1.0f;

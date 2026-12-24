@@ -81,6 +81,9 @@ ImTextureID IconManager::GetIconByAssetType(AssetType type) const
 	else if (type == AssetType::Audio) {
 		return GetIcon("audio");
 	}
+	else if (type == AssetType::HdrEnvironment) {
+		return GetIcon("hdr");
+	}
 	else if (type == AssetType::Script || type == AssetType::UiDocument || type == AssetType::UiStyle) {
 		return GetIcon("file");
 	}
@@ -100,6 +103,9 @@ ImTextureID IconManager::GetIconByFilePath(const std::string& filePath) const
 	}
 	else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".gif") {
 		return GetIcon("texture");
+	}
+	else if (ext == ".hdr") {
+		return GetIcon("scene");
 	}
 	else if (ext == ".mat") {
 		return GetIcon("material");

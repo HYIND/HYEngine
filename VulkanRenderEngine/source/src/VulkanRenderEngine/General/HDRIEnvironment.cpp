@@ -3,6 +3,7 @@
 #include "VulkanRenderEngine/General/IBLImageBuilder.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/VKContext.h"
+#include "VulkanRenderEngine/VKCore/VulkanDevice.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
@@ -143,6 +144,147 @@ namespace
 			(size + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y,
 			6);
 	}
+
+	struct DecodedHDR
+	{
+		int width = 0;
+		int height = 0;
+		std::vector<uint16_t> halfPixels;	// RGBA16F，按行优先
+	};
+
+	// 读 .hdr 并解码成 RGBA16F；不占全局锁（可以在加载线程里做）
+	bool DecodeHDRToHalf(const std::string& path, std::string* error, DecodedHDR& out)
+	{
+		std::vector<unsigned char> bytes;
+		if (!ReadFileBytes(path, bytes))
+		{
+			SetError(error, std::format("读不了文件：{}", path));
+			return false;
+		}
+
+		int width = 0;
+		int height = 0;
+		int components = 0;
+		// .hdr（Radiance RGBE）读出来就是线性值；普通 8 位图片 stb 会按 gamma 2.2 转成线性
+		float* pixels = stbi_loadf_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height, &components, 4);
+		bytes.clear();
+		bytes.shrink_to_fit();
+		if (!pixels || width <= 0 || height <= 0)
+		{
+			const char* reason = stbi_failure_reason();
+			SetError(error, std::format("解码失败：{}（{}）", path, reason ? reason : "未知原因"));
+			if (pixels)
+				stbi_image_free(pixels);
+			return false;
+		}
+		if (width != height * 2)
+			std::cerr << std::format("[ HDRIEnvironment ] {} 是 {}×{}，不是 2:1 的经纬图，结果可能变形\n", path, width, height);
+
+		// 半精度：RGBA16F 一定支持线性过滤（RGBA32F 的线性过滤是可选特性），体积也小一半
+		const size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+		out.halfPixels.resize(pixelCount * 4);
+		for (size_t i = 0; i < pixelCount; ++i)
+		{
+			for (size_t c = 0; c < 3; ++c)
+			{
+				float value = pixels[i * 4 + c];
+				value = std::isfinite(value) ? std::clamp(value, 0.0f, kMaxHalfValue) : 0.0f;
+				out.halfPixels[i * 4 + c] = glm::packHalf1x16(value);
+			}
+			out.halfPixels[i * 4 + 3] = glm::packHalf1x16(1.0f);
+		}
+		stbi_image_free(pixels);
+		out.width = width;
+		out.height = height;
+		return true;
+	}
+
+	// 目标 cube 每面边长：覆盖值优先；否则自动取源图宽 / 4（2:1 经纬图时正好等于高 / 2，像素一对一）。
+	// 再按设备 maxImageDimensionCube 和设备本地显存夹取（RGBA16F 带完整 mip 约 64 字节/像素：6 面 * 4/3 * 8 字节）。
+	uint32_t ResolveBackgroundCubeSize(uint32_t sourceWidth, uint32_t overrideSize)
+	{
+		uint32_t size = overrideSize > 0 ? overrideSize : std::max(1u, sourceWidth / 4u);
+		size = std::max(size, 16u);
+
+		uint32_t maxCube = 0;
+		if (auto device = VKCONTEXT->GetDevice())
+		{
+			const auto& limits = device->GetPhysicalDeviceProperties().properties.limits;
+			if (limits.maxImageDimensionCube > 0)
+				maxCube = limits.maxImageDimensionCube;
+
+			uint64_t localBytes = 0;
+			const auto& mem = device->GetPhysicalDeviceMemoryProperties();
+			for (uint32_t i = 0; i < mem.memoryHeapCount; ++i)
+			{
+				if (mem.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal)
+					localBytes += mem.memoryHeaps[i].size;
+			}
+			if (localBytes > 0)
+			{
+				const uint64_t budget = localBytes / 8;
+				const auto maxByMemory = static_cast<uint32_t>(std::sqrt(static_cast<double>(budget / 64.0)));
+				if (maxByMemory > 0)
+					maxCube = maxCube > 0 ? std::min(maxCube, maxByMemory) : maxByMemory;
+			}
+		}
+
+		if (maxCube > 0 && size > maxCube)
+		{
+			std::cerr << std::format("[ HDRIEnvironment ] cube 尺寸 {} 超出设备上限，已降到 {}\n", size, maxCube);
+			size = maxCube;
+		}
+		return std::max(size, 16u);
+	}
+
+	// ctx 持锁后把已解码的 RGBA16F 经纬图传上 GPU 并转成背景 cube（带完整 mip，切成只读采样布局）
+	std::shared_ptr<TextureCube> CreateBackgroundCubeLocked(SharedResources& shared, int width, int height,
+		std::vector<uint16_t>& halfPixels, uint32_t backgroundSize, std::string* error)
+	{
+		TextureConfig equirectConfig;
+		equirectConfig.minFilter = vk::Filter::eLinear;
+		equirectConfig.magFilter = vk::Filter::eLinear;
+		equirectConfig.wrapU = vk::SamplerAddressMode::eRepeat;			// 经度方向首尾相接
+		equirectConfig.wrapV = vk::SamplerAddressMode::eClampToEdge;
+		auto equirect = std::make_shared<Texture2D>(static_cast<uint32_t>(width), static_cast<uint32_t>(height), kCubeFormat, equirectConfig, 1, true);
+		if (equirect->IsEmpty())
+		{
+			SetError(error, std::format("创建 {}×{} 的贴图失败", width, height));
+			return nullptr;
+		}
+		equirect->UpdateTextureData(halfPixels.data());
+		halfPixels.clear();
+		halfPixels.shrink_to_fit();
+
+		const TextureConfig cubeConfig = TextureConfig::GetDefaultSkyCubeConfig();
+		auto background = std::make_shared<TextureCube>(backgroundSize, kCubeFormat, cubeConfig, FullMipCount(backgroundSize));
+		if (background->IsEmpty())
+		{
+			SetError(error, "创建背景 cube 贴图失败");
+			return nullptr;
+		}
+
+		// 经纬图 → 背景 cube（第 0 级）
+		{
+			auto cmd = VKCONTEXT->GetCommandBuffer();
+			if (!cmd)
+			{
+				SetError(error, "拿不到命令缓冲");
+				return nullptr;
+			}
+			DispatchEquirectToCube(shared, cmd, equirect, background);
+			if (cmd->IsRecording())
+				cmd->SubmitNowAndWait();
+		}
+		equirect.reset();
+
+		// 背景 cube 的 mip：背景模糊和场景 IBL 预过滤 / 漫反射按立体角取值都要用
+		background->GenerateTextureMipMaps();
+
+		// 切成只读采样布局：之后任意线程、任意帧采样都不用再做布局转换
+		background->MakeSampledImmutable();
+		return background;
+	}
 }
 
 void HDRIEnvironment::ReleaseShared()
@@ -155,45 +297,12 @@ void HDRIEnvironment::ReleaseShared()
 std::shared_ptr<HDRIEnvironment> HDRIEnvironment::LoadFromFile(const std::string& path, std::string* error, const HDRIEnvironmentSettings& settings)
 {
 	// ---------------- 读文件、解码（不占锁） ----------------
-	std::vector<unsigned char> bytes;
-	if (!ReadFileBytes(path, bytes))
-	{
-		SetError(error, std::format("读不了文件：{}", path));
+	DecodedHDR decoded;
+	if (!DecodeHDRToHalf(path, error, decoded))
 		return nullptr;
-	}
-
-	int width = 0;
-	int height = 0;
-	int components = 0;
-	// .hdr（Radiance RGBE）读出来就是线性值；普通 8 位图片 stb 会按 gamma 2.2 转成线性
-	float* pixels = stbi_loadf_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height, &components, 4);
-	bytes.clear();
-	bytes.shrink_to_fit();
-	if (!pixels || width <= 0 || height <= 0)
-	{
-		const char* reason = stbi_failure_reason();
-		SetError(error, std::format("解码失败：{}（{}）", path, reason ? reason : "未知原因"));
-		if (pixels)
-			stbi_image_free(pixels);
-		return nullptr;
-	}
-	if (width != height * 2)
-		std::cerr << std::format("[ HDRIEnvironment ] {} 是 {}×{}，不是 2:1 的经纬图，结果可能变形\n", path, width, height);
-
-	// 半精度：RGBA16F 一定支持线性过滤（RGBA32F 的线性过滤是可选特性），体积也小一半
-	const size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
-	std::vector<uint16_t> halfPixels(pixelCount * 4);
-	for (size_t i = 0; i < pixelCount; ++i)
-	{
-		for (size_t c = 0; c < 3; ++c)
-		{
-			float value = pixels[i * 4 + c];
-			value = std::isfinite(value) ? std::clamp(value, 0.0f, kMaxHalfValue) : 0.0f;
-			halfPixels[i * 4 + c] = glm::packHalf1x16(value);
-		}
-		halfPixels[i * 4 + 3] = glm::packHalf1x16(1.0f);
-	}
-	stbi_image_free(pixels);
+	const int width = decoded.width;
+	const int height = decoded.height;
+	auto& halfPixels = decoded.halfPixels;
 
 	// ---------------- GPU 生成（整段持锁） ----------------
 	std::lock_guard lock(g_mutex);
@@ -201,52 +310,23 @@ std::shared_ptr<HDRIEnvironment> HDRIEnvironment::LoadFromFile(const std::string
 	if (!shared)
 		return nullptr;
 
-	TextureConfig equirectConfig;
-	equirectConfig.minFilter = vk::Filter::eLinear;
-	equirectConfig.magFilter = vk::Filter::eLinear;
-	equirectConfig.wrapU = vk::SamplerAddressMode::eRepeat;			// 经度方向首尾相接
-	equirectConfig.wrapV = vk::SamplerAddressMode::eClampToEdge;
-	auto equirect = std::make_shared<Texture2D>(static_cast<uint32_t>(width), static_cast<uint32_t>(height), kCubeFormat, equirectConfig, 1, true);
-	if (equirect->IsEmpty())
-	{
-		SetError(error, std::format("创建 {}×{} 的贴图失败", width, height));
+	const uint32_t backgroundSize = std::max(settings.backgroundSize, 16u);
+	auto background = CreateBackgroundCubeLocked(*shared, width, height, halfPixels, backgroundSize, error);
+	if (!background)
 		return nullptr;
-	}
-	equirect->UpdateTextureData(halfPixels.data());
-	halfPixels.clear();
-	halfPixels.shrink_to_fit();
 
 	const TextureConfig cubeConfig = TextureConfig::GetDefaultSkyCubeConfig();
-	const uint32_t backgroundSize = std::max(settings.backgroundSize, 16u);
 	const uint32_t diffuseSize = std::max(settings.diffuseSize, 4u);
 	const uint32_t prefilterSize = std::max(settings.prefilterSize, 8u);
 	const uint32_t prefilterLevels = std::clamp(settings.prefilterLevels, 2u, FullMipCount(prefilterSize));
 
-	auto background = std::make_shared<TextureCube>(backgroundSize, kCubeFormat, cubeConfig, FullMipCount(backgroundSize));
 	auto diffuse = std::make_shared<TextureCube>(diffuseSize, kCubeFormat, cubeConfig, 1);
 	auto prefilter = std::make_shared<TextureCube>(prefilterSize, kCubeFormat, cubeConfig, prefilterLevels);
-	if (background->IsEmpty() || diffuse->IsEmpty() || prefilter->IsEmpty())
+	if (diffuse->IsEmpty() || prefilter->IsEmpty())
 	{
 		SetError(error, "创建 cube 贴图失败");
 		return nullptr;
 	}
-
-	// 1) 经纬图 → 背景 cube（第 0 级）
-	{
-		auto cmd = VKCONTEXT->GetCommandBuffer();
-		if (!cmd)
-		{
-			SetError(error, "拿不到命令缓冲");
-			return nullptr;
-		}
-		DispatchEquirectToCube(*shared, cmd, equirect, background);
-		if (cmd->IsRecording())
-			cmd->SubmitNowAndWait();
-	}
-	equirect.reset();
-
-	// 2) 背景 cube 的 mip：背景模糊用，也是 IBL 预过滤 / 漫反射按立体角取值用的，自己提交
-	background->GenerateTextureMipMaps();
 
 	// 3) IBLImageBuilder：漫反射、预过滤、BRDF LUT（LUT 和环境无关，只生成一次）
 	{
@@ -298,5 +378,32 @@ std::shared_ptr<HDRIEnvironment> HDRIEnvironment::LoadFromFile(const std::string
 	environment->_diffuse = std::move(diffuse);
 	environment->_prefilter = std::move(prefilter);
 	environment->_brdfLUT = shared->brdfLUT;
+	return environment;
+}
+
+std::shared_ptr<HDRIEnvironment> HDRIEnvironment::LoadBackgroundFromFile(const std::string& path, uint32_t cubeSizeOverride, std::string* error)
+{
+	// ---------------- 读文件、解码（不占锁） ----------------
+	DecodedHDR decoded;
+	if (!DecodeHDRToHalf(path, error, decoded))
+		return nullptr;
+
+	const uint32_t backgroundSize = ResolveBackgroundCubeSize(static_cast<uint32_t>(decoded.width), cubeSizeOverride);
+
+	// ---------------- GPU 生成（整段持锁） ----------------
+	std::lock_guard lock(g_mutex);
+	SharedResources* shared = AcquireSharedLocked(error);
+	if (!shared)
+		return nullptr;
+
+	auto background = CreateBackgroundCubeLocked(*shared, decoded.width, decoded.height, decoded.halfPixels, backgroundSize, error);
+	if (!background)
+		return nullptr;
+
+	auto environment = std::make_shared<HDRIEnvironment>();
+	environment->_path = path;
+	environment->_sourceWidth = static_cast<uint32_t>(decoded.width);
+	environment->_sourceHeight = static_cast<uint32_t>(decoded.height);
+	environment->_background = std::move(background);
 	return environment;
 }

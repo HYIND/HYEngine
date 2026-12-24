@@ -256,6 +256,8 @@ namespace rfl {
 			float shadowSlopeBias = __LightDataDefault::__default_shadowSlopeBias;		// 斜率深度偏移
 
 			float cdIntensity = 300.f;
+			float radius = __LightDataDefault::__default_lightRadius;
+			bool radiusUseDefault = true;
 		};
 
 		using SrcType = PointLightData;
@@ -271,7 +273,9 @@ namespace rfl {
 				.shadowMapSize = src.shadowMapSize,
 				.shadowNormalBias = src.shadowNormalBias,
 				.shadowSlopeBias = src.shadowSlopeBias,
-				.cdIntensity = src.cdIntensity
+				.cdIntensity = src.cdIntensity,
+				.radius = src.radius,
+				.radiusUseDefault = src.radiusUseDefault
 			};
 		}
 
@@ -285,6 +289,8 @@ namespace rfl {
 			src.shadowNormalBias = std::clamp(ref.shadowNormalBias, 0.0f, 8.0f);
 			src.shadowSlopeBias = std::clamp(ref.shadowSlopeBias, 0.0f, 16.0f);
 			src.cdIntensity = ref.cdIntensity;
+			src.radius = ref.radius;
+			src.radiusUseDefault = ref.radiusUseDefault;
 		}
 	};
 
@@ -307,6 +313,8 @@ namespace rfl {
 
 			float cutOffAngle = 15.f;
 			float outercutOffAngle = 30.f;
+			float radius = __LightDataDefault::__default_lightRadius;
+			bool radiusUseDefault = true;
 		};
 
 		using SrcType = SpotLightData;
@@ -324,7 +332,9 @@ namespace rfl {
 				.shadowSlopeBias = src.shadowSlopeBias,
 				.cdIntensity = src.cdIntensity,
 				.cutOffAngle = src.cutOffAngle,
-				.outercutOffAngle = src.outercutOffAngle
+				.outercutOffAngle = src.outercutOffAngle,
+				.radius = src.radius,
+				.radiusUseDefault = src.radiusUseDefault
 			};
 		}
 
@@ -340,6 +350,8 @@ namespace rfl {
 			src.cdIntensity = ref.cdIntensity;
 			src.cutOffAngle = ref.cutOffAngle;
 			src.outercutOffAngle = ref.outercutOffAngle;
+			src.radius = ref.radius;
+			src.radiusUseDefault = ref.radiusUseDefault;
 		}
 	};
 
@@ -369,6 +381,8 @@ namespace rfl {
 			float shadowPenumbraScale = __LightDataDefault::__default_areaShadowPenumbraScale;
 			float shadowNearPlaneScale = __LightDataDefault::__default_areaShadowNearPlaneScale;
 			float areaShadowDistance = __LightDataDefault::__default_areaShadowDistance;
+			float radius = __LightDataDefault::__default_lightRadius;
+			bool radiusUseDefault = true;
 		};
 
 		using SrcType = AreaLightData;
@@ -392,7 +406,9 @@ namespace rfl {
 				.shadowEvsmExponent = src.shadowEvsmExponent,
 				.shadowPenumbraScale = src.shadowPenumbraScale,
 				.shadowNearPlaneScale = src.shadowNearPlaneScale,
-				.areaShadowDistance = src.areaShadowDistance
+				.areaShadowDistance = src.areaShadowDistance,
+				.radius = src.radius,
+				.radiusUseDefault = src.radiusUseDefault
 			};
 		}
 
@@ -416,6 +432,8 @@ namespace rfl {
 			src.shadowPenumbraScale = std::clamp(ref.shadowPenumbraScale, 0.25f, 4.0f);
 			src.shadowNearPlaneScale = std::clamp(ref.shadowNearPlaneScale, 0.5f, 4.0f);
 			src.areaShadowDistance = std::clamp(ref.areaShadowDistance, 2.0f, 100.0f);
+			src.radius = ref.radius;
+			src.radiusUseDefault = ref.radiusUseDefault;
 		}
 	};
 

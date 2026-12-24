@@ -27,6 +27,7 @@ private:
 	static std::shared_ptr<AnimationClipAsset> LoadAnimationClip(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<SpriteAsset> LoadSprite(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<AnimatedImageAsset> LoadAnimatedImage(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static std::shared_ptr<HdrEnvironmentAsset> LoadHdrEnvironment(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<ParticleEmitterAsset> LoadParticleEmitter(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 
 public:
@@ -43,6 +44,7 @@ private:
 	static bool SaveScript(std::shared_ptr<ScriptAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveSprite(std::shared_ptr<SpriteAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveAnimatedImage(std::shared_ptr<AnimatedImageAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static bool SaveHdrEnvironment(std::shared_ptr<HdrEnvironmentAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveParticleEmitter(std::shared_ptr<ParticleEmitterAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 };
 
@@ -396,6 +398,8 @@ std::shared_ptr<AssetObject> AssetStroageHelper::LoadAsset(AssetMeta& meta, std:
 		return LoadSprite(meta, pathProvider);
 	case AssetType::AnimatedImage:
 		return LoadAnimatedImage(meta, pathProvider);
+	case AssetType::HdrEnvironment:
+		return LoadHdrEnvironment(meta, pathProvider);
 	case AssetType::ParticleEmitter:
 		return LoadParticleEmitter(meta, pathProvider);
 	default:
@@ -596,6 +600,22 @@ std::shared_ptr<MaterialAsset> AssetStroageHelper::LoadMaterial(AssetMeta& meta,
 	return asset;
 }
 
+std::shared_ptr<HdrEnvironmentAsset> AssetStroageHelper::LoadHdrEnvironment(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+{
+	auto asset = std::make_shared<HdrEnvironmentAsset>();
+	if (!pathProvider)
+		return asset;
+
+	HdrEnvironmentAssetDescription desc;
+	if (!desc.LoadFromFile(pathProvider->GetFullPath(meta.path)))
+		return asset;
+
+	asset->_description = desc;
+	if (!desc.GetPath().empty())
+		asset->_sourceFullPath = pathProvider->GetFullPath(desc.GetPath());
+	return asset;
+}
+
 std::shared_ptr<ParticleEmitterAsset> AssetStroageHelper::LoadParticleEmitter(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
 {
 	auto asset = std::make_shared<ParticleEmitterAsset>();
@@ -698,6 +718,8 @@ bool AssetStroageHelper::SaveAsset(std::shared_ptr<AssetObject> asset, AssetMeta
 		return SaveSprite(std::static_pointer_cast<SpriteAsset>(asset), meta, pathProvider);
 	case AssetType::AnimatedImage:
 		return SaveAnimatedImage(std::static_pointer_cast<AnimatedImageAsset>(asset), meta, pathProvider);
+	case AssetType::HdrEnvironment:
+		return SaveHdrEnvironment(std::static_pointer_cast<HdrEnvironmentAsset>(asset), meta, pathProvider);
 	case AssetType::ParticleEmitter:
 		return SaveParticleEmitter(std::static_pointer_cast<ParticleEmitterAsset>(asset), meta, pathProvider);
 	default:
@@ -745,6 +767,18 @@ bool AssetStroageHelper::SaveMaterial(std::shared_ptr<MaterialAsset> asset, Asse
 	description.SetProperties(asset->GetProperties());
 	description.SetTexture(asset->GetTextureDependencies());
 	return description.SaveToFile(fullMetaPath);
+}
+
+bool AssetStroageHelper::SaveHdrEnvironment(std::shared_ptr<HdrEnvironmentAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+{
+	if (!asset || !pathProvider)
+		return false;
+	const std::string fullMetaPath = pathProvider->GetFullPath(meta.path);
+	if (fullMetaPath.empty())
+		return false;
+
+	HdrEnvironmentAssetDescription desc = asset->GetDescription();
+	return desc.SaveToFile(fullMetaPath);
 }
 
 bool AssetStroageHelper::SaveParticleEmitter(std::shared_ptr<ParticleEmitterAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)

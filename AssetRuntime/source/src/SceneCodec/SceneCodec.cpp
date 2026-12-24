@@ -9,6 +9,7 @@
 #include "SceneCodec/ParticleEmitterParamsCodec.h"
 #include "Components/RenderLight.h"
 #include "Render/Components/AreaLightTextureRuntime.h"
+#include "Render/Components/SkyBox.h"
 #include "VulkanRenderEngine/Base/Skeleton.h"
 #include "VulkanRenderEngine/Base/AnimationClip.h"
 #include "VulkanRenderEngine/Base/StaticModel.h"
@@ -156,7 +157,8 @@ bool SceneCodec::Deserialize(
 	const std::function<std::shared_ptr<Skeleton>(const AssetGUID&)>& resolveSkeletonAsset,
 	const std::function<std::shared_ptr<AnimationClip>(const AssetGUID&)>& resolveAnimationClipAsset,
 	const std::function<std::shared_ptr<Material>(const AssetGUID&)>& resolveMaterialAsset,
-	const std::function<std::shared_ptr<Texture2D>(const AssetGUID&)>& resolveAreaLightTextureAsset) const
+	const std::function<std::shared_ptr<Texture2D>(const AssetGUID&)>& resolveAreaLightTextureAsset,
+	const std::function<std::shared_ptr<TextureCube>(const AssetGUID&)>& resolveEnvironmentCubeAsset) const
 {
 	const auto& codecs = GetComponentCodecs();
 	std::vector<Entity> entityHandles;
@@ -384,6 +386,23 @@ bool SceneCodec::Deserialize(
 				continue;
 
 			entity.addComponent<AreaLightTextureRuntime>(texture, data->textureGUID);
+		}
+
+		// 天空盒：环境资产只在场景里记 GUID，这里统一解析成背景 cube 缓存到组件里；
+		// 没有引用 / 资产加载失败 / 不是 HDR 环境时 cube 为空（渲染端视为没有天空盒）。
+		for (Entity entity : entityHandles)
+		{
+			auto* skybox = entity.tryGetComponent<SkyBox>();
+			if (!skybox)
+				continue;
+
+			skybox->cube.reset();
+			if (skybox->environmentGuid.empty() || !resolveEnvironmentCubeAsset)
+				continue;
+
+			auto cube = resolveEnvironmentCubeAsset(skybox->environmentGuid);
+			if (cube)
+				skybox->cube = std::move(cube);
 		}
 	}
 	catch (const std::exception&)

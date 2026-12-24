@@ -262,6 +262,7 @@ static void RegisterAllComponents()
     PropertiesHelper::RegisterComponent<AnimatedImagePlayer>();
     PropertiesHelper::RegisterComponent<Camera2D>();
     PropertiesHelper::RegisterComponent<AudioSource>();
+    PropertiesHelper::RegisterComponent<SkyBox>();
     PropertiesHelper::RegisterCustomDraw(ComponentType<DDGIVolumeComponent>::getId(), &DDGIEditor::DrawVolumeComponent);
     PropertiesHelper::RegisterCustomDraw(ComponentType<TagEditorName>::getId(), &DrawEditorNameTag);
 }

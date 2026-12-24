@@ -18,6 +18,7 @@ class AssetStroage;
 class AssetStroageHelper;
 
 class AudioInfo;
+class HDRIEnvironment;
 
 struct StaticMeshAssetInfo
 {
@@ -50,6 +51,8 @@ public:
 	// 2D 图元：Sprite 资产返回自身；Texture 资产返回一个"整张贴图、无区域"的 Sprite，方便直接拿贴图当 Sprite 用
 	virtual std::shared_ptr<Render2D::Sprite> AsSprite();
 	virtual std::shared_ptr<Render2D::AnimatedImage> AsAnimatedImage();
+	// HDR 环境：懒加载并缓存只含背景 cube 的环境（不生成 IBL，场景 IBL 自己按天空盒生成）
+	virtual std::shared_ptr<HDRIEnvironment> AsEnvironment();
 
 public:
 	virtual bool NeedUpdate() { return false; }
@@ -307,6 +310,31 @@ public:
 
 private:
 	std::shared_ptr<AnimationClip> _animationClip;
+	friend AssetStroage;
+	friend AssetStroageHelper;
+};
+
+// HDR 环境资产：只引用一份 .hdr + 导入配置（cube 尺寸覆盖），运行时懒加载并缓存背景 TextureCube。
+// 场景天空盒通过 AsEnvironment()->GetBackground() 取 cube，多个 SkyBox 共用同一份。
+class HY_ENGINE_API HdrEnvironmentAsset : public AssetObject
+{
+public:
+	HdrEnvironmentAsset();
+	virtual ~HdrEnvironmentAsset();
+	virtual std::shared_ptr<HDRIEnvironment> AsEnvironment() override;
+
+	HdrEnvironmentAssetDescription GetDescription() const;
+	// 改导入配置（cube 覆盖尺寸）并立即重新生成背景 cube；sourceFullPath 为空时沿用加载时记下的源文件路径
+	bool SetConfig(const HdrEnvironmentConfig& config, const std::string& sourceFullPath = {});
+	// 丢弃已生成的背景 cube 缓存，下次 AsEnvironment() 会重新解码源 .hdr 生成
+	void InvalidateEnvironment();
+
+private:
+	mutable std::mutex _mutex;
+	std::mutex _buildMutex;
+	HdrEnvironmentAssetDescription _description;
+	std::string _sourceFullPath;
+	std::shared_ptr<HDRIEnvironment> _environment;
 	friend AssetStroage;
 	friend AssetStroageHelper;
 };

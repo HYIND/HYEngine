@@ -1,6 +1,9 @@
 ﻿#include "Project/AssetObject.h"
 #include "Project/AssetStroage.h"
 #include "SceneCodec/ParticleEmitterParamsCodec.h"
+#include "VulkanRenderEngine/General/HDRIEnvironment.h"
+#include <iostream>
+#include <format>
 
 AssetType AssetObject::GetType() const {
 	return _type;
@@ -39,6 +42,8 @@ std::shared_ptr<AnimationClip> AssetObject::AsAnimationClip() { return nullptr; 
 std::shared_ptr<Render2D::Sprite> AssetObject::AsSprite() { return nullptr; }
 
 std::shared_ptr<Render2D::AnimatedImage> AssetObject::AsAnimatedImage() { return nullptr; }
+
+std::shared_ptr<HDRIEnvironment> AssetObject::AsEnvironment() { return nullptr; }
 
 
 StaticMeshAsset::StaticMeshAsset() { _type = AssetType::StaticMesh; }
@@ -418,6 +423,98 @@ EmitterParams ParticleEmitterAsset::GetEmitterParams() const
 	}
 
 	return copy;
+}
+
+// ============================== HDR 环境 ==============================
+
+HdrEnvironmentAsset::HdrEnvironmentAsset() { _type = AssetType::HdrEnvironment; }
+
+HdrEnvironmentAsset::~HdrEnvironmentAsset()
+{
+	std::lock_guard lock(_buildMutex);
+	_environment.reset();
+}
+
+HdrEnvironmentAssetDescription HdrEnvironmentAsset::GetDescription() const
+{
+	std::lock_guard lock(_mutex);
+	return _description;
+}
+
+std::shared_ptr<HDRIEnvironment> HdrEnvironmentAsset::AsEnvironment()
+{
+	{
+		std::lock_guard lock(_mutex);
+		if (_environment)
+			return _environment;
+	}
+
+	std::lock_guard build(_buildMutex);
+	HdrEnvironmentConfig config;
+	std::string sourcePath;
+	std::string assetPath;
+	{
+		std::lock_guard lock(_mutex);
+		if (_environment)
+			return _environment;
+		config = _description.GetConfig();
+		sourcePath = _sourceFullPath;
+		assetPath = _description.GetPath();
+	}
+
+	if (sourcePath.empty())
+		return nullptr;
+
+	std::string error;
+	auto environment = HDRIEnvironment::LoadBackgroundFromFile(sourcePath, config.cubeSize, &error);
+	if (!environment)
+	{
+		std::cerr << std::format("[ Asset ] HDR 环境加载失败（{}）：{}\n", assetPath, error);
+		return nullptr;
+	}
+
+	std::lock_guard lock(_mutex);
+	if (!_environment)
+		_environment = std::move(environment);
+	return _environment;
+}
+
+bool HdrEnvironmentAsset::SetConfig(const HdrEnvironmentConfig& config, const std::string& sourceFullPath)
+{
+	std::lock_guard build(_buildMutex);
+
+	std::string sourcePath = sourceFullPath;
+	std::string assetPath;
+	{
+		std::lock_guard lock(_mutex);
+		if (sourcePath.empty())
+			sourcePath = _sourceFullPath;
+		assetPath = _description.GetPath();
+	}
+	if (sourcePath.empty())
+		return false;
+
+	std::string error;
+	auto environment = HDRIEnvironment::LoadBackgroundFromFile(sourcePath, config.cubeSize, &error);
+	if (!environment)
+	{
+		std::cerr << std::format("[ Asset ] HDR 环境重新生成失败（{}）：{}\n", assetPath, error);
+		return false;
+	}
+
+	std::lock_guard lock(_mutex);
+	_description.SetConfig(config);
+	if (!sourceFullPath.empty())
+		_sourceFullPath = sourceFullPath;
+	_environment = std::move(environment);
+	return true;
+}
+
+void HdrEnvironmentAsset::InvalidateEnvironment()
+{
+	std::lock_guard build(_buildMutex);
+	std::lock_guard lock(_mutex);
+	_environment.reset();
 }
 
 void ParticleEmitterAsset::SetEmitterParams(const EmitterParams& params)

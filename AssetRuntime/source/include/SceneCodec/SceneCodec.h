@@ -7,6 +7,7 @@
 class StaticModel;
 class SkinnedModel;
 class Texture2D;
+class TextureCube;
 class Material;
 struct Skeleton;
 class AnimationClip;
@@ -30,7 +31,8 @@ public:
 		const std::function<std::shared_ptr<Skeleton>(const AssetGUID&)>& resolveSkeletonAsset = {},
 		const std::function<std::shared_ptr<AnimationClip>(const AssetGUID&)>& resolveAnimationClipAsset = {},
 		const std::function<std::shared_ptr<Material>(const AssetGUID&)>& resolveMaterialAsset = {},
-		const std::function<std::shared_ptr<Texture2D>(const AssetGUID&)>& resolveAreaLightTextureAsset = {}) const;
+		const std::function<std::shared_ptr<Texture2D>(const AssetGUID&)>& resolveAreaLightTextureAsset = {},
+		const std::function<std::shared_ptr<TextureCube>(const AssetGUID&)>& resolveEnvironmentCubeAsset = {}) const;
 
 	const std::string& GetName() const { return _name; }
 	void SetName(const std::string& name) { _name = name; }

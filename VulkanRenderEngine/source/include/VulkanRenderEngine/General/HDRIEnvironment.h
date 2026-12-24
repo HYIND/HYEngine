@@ -36,6 +36,13 @@ public:
 	static std::shared_ptr<HDRIEnvironment> LoadFromFile(const std::string& path, std::string* error = nullptr,
 		const HDRIEnvironmentSettings& settings = {});
 
+	// 轻量入口：只生成背景 cube（带完整 mip，切成只读采样布局），不生成 diffuse / prefilter / BRDF LUT。
+	// 场景天空盒只需要背景 cube，IBL 由场景的 IBLPreCalculatePass 自己按天空盒生成，避免同一张 HDR 算两遍。
+	// cube 每面边长：cubeSizeOverride > 0 时使用该覆盖值，否则自动取源图宽度 / 4；再按设备
+	// maxImageDimensionCube 与设备本地显存夹取上限。返回的环境里只有 background 与源尺寸有效。
+	static std::shared_ptr<HDRIEnvironment> LoadBackgroundFromFile(const std::string& path, uint32_t cubeSizeOverride = 0,
+		std::string* error = nullptr);
+
 	// 设备销毁前释放共用的管线和 BRDF LUT（第一次 LoadFromFile 时已经自动登记到 VKContext 的 shutdown 回调）
 	static void ReleaseShared();
 

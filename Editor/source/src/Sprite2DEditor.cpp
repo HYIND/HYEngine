@@ -23,6 +23,7 @@ namespace
 		case AssetType::Texture: return "贴图";
 		case AssetType::Sprite: return "精灵";
 		case AssetType::AnimatedImage: return "动图";
+		case AssetType::HdrEnvironment: return "HDR 环境";
 		default: return "资产";
 		}
 	}

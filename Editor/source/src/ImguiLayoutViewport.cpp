@@ -1644,6 +1644,7 @@ namespace
 			case AssetType::Script:
 			case AssetType::UiDocument:
 			case AssetType::Audio:
+			case AssetType::HdrEnvironment:
 				return DropKind::Entity;
 			default:
 				return DropKind::None;

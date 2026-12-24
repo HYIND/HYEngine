@@ -119,6 +119,8 @@ public:
 	void SetPosition(const glm::vec3& pos);
 	void SetPosition(float x, float y, float z);
 	void SetIntensity(float cd);
+	// 光照范围半径(米)。<= 0 恢复为按光强自动解析,> 0 直接使用设定值
+	void SetRadius(float radius);
 
 	glm::vec3 GetPosition() const;
 	float GetIntensity() const;
@@ -127,6 +129,7 @@ public:
 private:
 	glm::vec3 _position;
 	float _cdIntensity;
+	float _radius = 0.0f;
 };
 
 class HY_ENGINE_API SpotLight :public Light
@@ -154,6 +157,8 @@ public:
 	void SetPosition(const glm::vec3& pos);
 	void SetPosition(float x, float y, float z);
 	void SetIntensity(float cd);
+	// 光照范围半径(米)。<= 0 恢复为按光强自动解析,> 0 直接使用设定值
+	void SetRadius(float radius);
 
 	void SetDirection(const glm::vec3& dir);
 	void SetDirection(float x, float y, float z);
@@ -174,6 +179,7 @@ public:
 private:
 	glm::vec3 _position;
 	float _cdIntensity;
+	float _radius = 0.0f;
 	glm::vec3 _direction;
 	float _cutOffAngle;
 	float _outercutOffAngle;
@@ -201,6 +207,8 @@ public:
 	void SetRotation(const glm::quat& rotation);
 	void SetSize(float width, float height);
 	void SetTwoSided(bool value);
+	// 光照范围半径(米)。<= 0 恢复为按光强自动解析,> 0 直接使用设定值
+	void SetRadius(float radius);
 
 	glm::vec3 GetPosition() const;
 	float GetIntensity() const;
@@ -255,6 +263,7 @@ public:
 private:
 	glm::vec3 _position;
 	float _cdIntensity;
+	float _radius = 0.0f;
 	glm::quat _rotation;
 	float _width;
 	float _height;

@@ -4,6 +4,7 @@
 #include <vector>
 #include <string>
 #include <filesystem>
+#include <algorithm>
 
 #include "stdafx.h"
 #include "Helper/FileIO.h"
@@ -37,6 +38,11 @@ static bool DetectType(const std::string& path, AssetType& type)
 	if (ext == ".gif")
 	{
 		type = AssetType::AnimatedImage;
+		return true;
+	}
+	if (ext == ".hdr")
+	{
+		type = AssetType::HdrEnvironment;
 		return true;
 	}
 	if (ext == ".mat")
@@ -151,7 +157,7 @@ void AssetImportPopup::DrawPopup(ProjectManager* projectManager)
 		int currentItem = static_cast<int>(m_importAssetType);
 		// 下标就是 AssetType 的值
 		const char* items[] = { "未知", "贴图", "音频", "材质", "网格体","模型", "场景", "脚本", "UI 文档", "UI 样式",
-			"蒙皮网格", "蒙皮模型", "骨骼", "动画片段", "精灵", "动图" };
+			"蒙皮网格", "蒙皮模型", "骨骼", "动画片段", "精灵", "动图", "粒子发射器", "HDR 环境" };
 		if (ImGui::Combo("资产类型", &currentItem, items, IM_ARRAYSIZE(items)))
 			m_importAssetType = static_cast<AssetType>(currentItem);
 
@@ -182,6 +188,9 @@ void AssetImportPopup::DrawPopup(ProjectManager* projectManager)
 		case AssetType::AnimatedImage:
 		case AssetType::Sprite:
 			DrawImage2DConfig();
+			break;
+		case AssetType::HdrEnvironment:
+			DrawHdrEnvironmentConfig();
 			break;
 		default:
 			break;
@@ -229,6 +238,9 @@ void AssetImportPopup::DrawPopup(ProjectManager* projectManager)
 						break;
 					case AssetType::Sprite:
 						imported = projectManager->ImportSpriteAsset(m_wantImportFilePathBuffer, m_wantImportAssetPathBuffer, m_image2DConfig, &importedMetas);
+						break;
+					case AssetType::HdrEnvironment:
+						imported = projectManager->ImportHdrEnvironmentAsset(m_wantImportFilePathBuffer, m_wantImportAssetPathBuffer, m_hdrConfig, &importedMetas);
 						break;
 					default:
 						break;
@@ -322,6 +334,22 @@ void AssetImportPopup::DrawImage2DConfig()
 			m_image2DConfig.magFilter = (vk::Filter)filterValues[currentFilter];
 		}
 		ImGui::Checkbox("Gamma 校正（sRGB）", &m_image2DConfig.gammaCorrection);
+	}
+}
+
+void AssetImportPopup::DrawHdrEnvironmentConfig()
+{
+	if (ImGui::CollapsingHeader("HDR 环境导入配置", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		int cubeSize = static_cast<int>(m_hdrConfig.cubeSize);
+		if (ImGui::InputInt("Cube 每面尺寸覆盖", &cubeSize, 64, 256))
+			m_hdrConfig.cubeSize = static_cast<uint32_t>(std::max(0, cubeSize));
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("0 = 自动：按源图宽度 / 4 推导（2:1 经纬图时等于高度 / 2），例如 4096×2048 → 每面 1024。\n填大于 0 的值会覆盖自动结果，用于给超大尺寸 HDR 降采样。");
+		if (m_hdrConfig.cubeSize == 0)
+			ImGui::TextDisabled("自动：立方体每面 = 源图宽度 / 4（按设备上限夹取）");
+		else
+			ImGui::TextDisabled("覆盖值：立方体每面 %u（仍需满足设备上限）", m_hdrConfig.cubeSize);
 	}
 }
 

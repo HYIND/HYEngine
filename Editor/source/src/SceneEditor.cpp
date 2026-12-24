@@ -48,33 +48,11 @@ void SetNameTag(Entity entity, const std::string& name)
     }
 }
 
-// 默认场景共用的天空盒：建一次，之后的默认场景都复用；退出时由 ReleaseSharedResources 放掉
-static std::shared_ptr<TextureCube> s_defaultSkyboxCube;
-
 static void GeneralDefaultWorld(World& world)
 {
     {
         Entity entity = LightFactory::CreateDirLight(world, glm::vec3(1, -1, 1), glm::vec3(1.0f), 3.5, true, 4, 3000);
         SetNameTag(entity, "DirLight");
-    }
-
-    {
-        std::array<std::string, 6> faces
-        {
-            "Test/skybox/box2/right.png",
-            "Test/skybox/box2/left.png",
-            "Test/skybox/box2/top.png",
-            "Test/skybox/box2/bottom.png",
-            "Test/skybox/box2/front.png",
-            "Test/skybox/box2/back.png"
-        };
-        if (!s_defaultSkyboxCube)
-            // autoMipMaps：IBL 预过滤 / 漫反射要从天空盒的低分辨率 mip 取值（见 IBLImageBuilder）
-            s_defaultSkyboxCube = std::make_shared<TextureCube>(faces, TextureConfig::GetDefaultSkyCubeConfig(), true);
-        Entity entity = world.createEntity();
-        entity.addComponent<SkyBox>(s_defaultSkyboxCube);
-
-        SetNameTag(entity, "DefaultSkybox");
     }
 
     {
@@ -229,7 +207,6 @@ void SceneEditor::PanCamera(float deltaX, float deltaY)
 
 void SceneEditor::ReleaseSharedResources()
 {
-    s_defaultSkyboxCube.reset();
 }
 
 std::shared_ptr<SceneCodec> SceneEditor::CreateDefaultSceneCodec()

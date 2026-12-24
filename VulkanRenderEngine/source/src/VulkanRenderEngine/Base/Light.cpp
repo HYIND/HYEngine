@@ -334,8 +334,16 @@ float PointLight::GetIntensity() const
 	return _cdIntensity;
 }
 
+void PointLight::SetRadius(float radius)
+{
+	_radius = radius;
+}
+
 float PointLight::GetRadius() const
 {
+	// 显式设置了半径(>0)就用设定值;<=0 回落到按光强解析算出的照度衰减半径
+	if (_radius > 0.0f)
+		return _radius;
 	return sqrt(_cdIntensity / (PI * radius_threshold));
 }
 
@@ -359,6 +367,11 @@ void SpotLight::SetPosition(float x, float y, float z) {
 void SpotLight::SetIntensity(float cd)
 {
 	_cdIntensity = cd;
+}
+
+void SpotLight::SetRadius(float radius)
+{
+	_radius = radius;
 }
 
 void SpotLight::SetDirection(const glm::vec3& dir) {
@@ -418,6 +431,9 @@ glm::mat4 SpotLight::GetLightSpaceMatrix() const
 
 float SpotLight::GetRadius() const
 {
+	// 显式设置了半径(>0)就用设定值;<=0 回落到按光强解析算出的照度衰减半径
+	if (_radius > 0.0f)
+		return _radius;
 	return sqrt(_cdIntensity / (PI * radius_threshold));
 }
 
@@ -481,6 +497,10 @@ void AreaLight::SetTwoSided(bool value) {
 	_twoSided = value;
 }
 
+void AreaLight::SetRadius(float radius) {
+	_radius = radius;
+}
+
 glm::vec3 AreaLight::GetPosition() const {
 	return _position;
 }
@@ -525,6 +545,9 @@ std::shared_ptr<Texture2D> AreaLight::GetTexture() const {
 // 这是物理衰减半径,不是光源本身的几何尺寸(那个是 _width/_height),两者是不同的概念,只是刚好同名"半径"
 float AreaLight::GetRadius() const
 {
+	// 显式设置了半径(>0)就用设定值;<=0 回落到按光强解析算出的照度衰减半径
+	if (_radius > 0.0f)
+		return _radius;
 	return sqrt(_cdIntensity / (PI * radius_threshold));
 }
 

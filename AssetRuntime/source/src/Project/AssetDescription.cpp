@@ -594,6 +594,32 @@ AssetPath SkeletonAssetDescription::GetPath() const { return _path; }
 
 void SkeletonAssetDescription::SetPath(const AssetPath& assetPath) { _path = assetPath; }
 
+bool HdrEnvironmentAssetDescription::LoadFromFile(const std::string& filePath)
+{
+	Json content;
+	if (!LoadJsonFile(filePath, content))
+		return false;
+
+	if (content.contains("HdrEnvironmentSetting") && content["HdrEnvironmentSetting"].is_object())
+	{
+		const auto& a = content["HdrEnvironmentSetting"];
+		_path = a.value("path", "");
+		_config.cubeSize = a.value("cubeSize", 0u);
+	}
+	return true;
+}
+
+bool HdrEnvironmentAssetDescription::SaveToFile(const std::string& filePath)
+{
+	Json a;
+	a["path"] = _path;
+	a["cubeSize"] = _config.cubeSize;
+
+	Json content;
+	content["HdrEnvironmentSetting"] = std::move(a);
+	return SaveJsonFile(filePath, content, 1);
+}
+
 bool AnimationClipAssetDescription::LoadFromFile(const std::string& filePath)
 {
 	Json content;

@@ -43,6 +43,8 @@ public:
 	bool ImportAnimatedImageAsset(const std::string& filePath, const std::string& assetPath, const TextureConfig& config, std::vector<AssetMeta>* out = nullptr, bool autoSave = true);
 	// Sprite：原图拷进工程 + 导入配置，区域之后在 Sprite 编辑器里编辑（没有区域时整张图就是一帧）
 	bool ImportSpriteAsset(const std::string& filePath, const std::string& assetPath, const TextureConfig& config, std::vector<AssetMeta>* out = nullptr, bool autoSave = true);
+	// HDR 环境：把 .hdr 等距柱状图拷进工程 + 导入配置（cubeSize = 0 表示按源图自动推导）
+	bool ImportHdrEnvironmentAsset(const std::string& filePath, const std::string& assetPath, const HdrEnvironmentConfig& config, std::vector<AssetMeta>* out = nullptr, bool autoSave = true);
 	// 同一张原图已经导入过的 type 资产（贴图 / 精灵）：元文件和原图在同一目录、名字是"前缀_编号_原图文件名.meta"，
 	// 并且元文件里记的原图路径就是 sourcePath。转资产前用来提示重复
 	std::vector<AssetMeta> FindImageAssetsFromSource(AssetType type, const AssetPath& sourcePath);

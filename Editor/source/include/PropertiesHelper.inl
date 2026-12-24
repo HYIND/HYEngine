@@ -5,6 +5,7 @@
 #include "Render/Components/ParticleEmitter.h"
 #include "PlatformRuntimeComponents.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/General/HDRIEnvironment.h"
 #include "CommonComponent.h"
 #include "Sprite2DEditor.h"
 #include "AudioAssetEditor.h"
@@ -363,6 +364,27 @@ struct EditorSnapshot<AudioSource>
 			dst.status->parametersChanged.store(true, std::memory_order_relaxed);
 		if (audioChanged)
 			dst.status->audioChanged.store(true, std::memory_order_relaxed);
+	}
+};
+
+// 天空盒：属性面板只编辑序列化字段，运行时缓存 cube 不参与快照写回（由 OnComponentChange 按 GUID 重新解析）
+template <>
+struct EditorSnapshot<SkyBox>
+{
+	static void Make(const SkyBox& src, SkyBox& snapshot)
+	{
+		snapshot.environmentGuid = src.environmentGuid;
+		snapshot.visible = src.visible;
+		snapshot.overlayTarget = src.overlayTarget;
+		// cube 只拷进快照供面板显示/判断是否已解析，Apply 不写回（运行时缓存由 OnComponentChange 统一维护）
+		snapshot.cube = src.cube;
+	}
+
+	static void Apply(SkyBox&& snapshot, SkyBox& dst)
+	{
+		dst.environmentGuid = snapshot.environmentGuid;
+		dst.visible = snapshot.visible;
+		dst.overlayTarget = snapshot.overlayTarget;
 	}
 };
 
@@ -2379,14 +2401,16 @@ namespace LightPanelDetail
 		return std::visit([](auto& data) -> BaseLightData& { return data; }, light.data);
 	}
 
-	// 换类型时保留共有的设置（颜色、阴影、体积光），点光 / 聚光之间还保留强度
+	// 换类型时保留共有的设置（颜色、阴影、体积光），点光 / 聚光 / 面光之间还保留强度和半径
 	inline void ChangeType(RenderLight& light, LightType type)
 	{
 		const BaseLightData base = Base(light);
 		std::optional<float> candela;
-		if (const auto* point = light.GetData<PointLightData>()) candela = point->cdIntensity;
-		if (const auto* spot = light.GetData<SpotLightData>()) candela = spot->cdIntensity;
-		if (const auto* area = light.GetData<AreaLightData>()) candela = area->cdIntensity;
+		std::optional<float> radius;
+		std::optional<bool> radiusUseDefault;
+		if (const auto* point = light.GetData<PointLightData>()) { candela = point->cdIntensity; radius = point->radius; radiusUseDefault = point->radiusUseDefault; }
+		if (const auto* spot = light.GetData<SpotLightData>()) { candela = spot->cdIntensity; radius = spot->radius; radiusUseDefault = spot->radiusUseDefault; }
+		if (const auto* area = light.GetData<AreaLightData>()) { candela = area->cdIntensity; radius = area->radius; radiusUseDefault = area->radiusUseDefault; }
 
 		switch (type)
 		{
@@ -2402,6 +2426,8 @@ namespace LightPanelDetail
 			PointLightData data;
 			static_cast<BaseLightData&>(data) = base;
 			if (candela) data.cdIntensity = *candela;
+			if (radius) data.radius = *radius;
+			if (radiusUseDefault) data.radiusUseDefault = *radiusUseDefault;
 			light.data = data;
 			break;
 		}
@@ -2410,6 +2436,8 @@ namespace LightPanelDetail
 			SpotLightData data;
 			static_cast<BaseLightData&>(data) = base;
 			if (candela) data.cdIntensity = *candela;
+			if (radius) data.radius = *radius;
+			if (radiusUseDefault) data.radiusUseDefault = *radiusUseDefault;
 			light.data = data;
 			break;
 		}
@@ -2418,6 +2446,8 @@ namespace LightPanelDetail
 			AreaLightData data;
 			static_cast<BaseLightData&>(data) = base;
 			if (candela) data.cdIntensity = *candela;
+			if (radius) data.radius = *radius;
+			if (radiusUseDefault) data.radiusUseDefault = *radiusUseDefault;
 			light.data = data;
 			break;
 		}
@@ -2483,6 +2513,20 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 			float& candela = point ? point->cdIntensity : spot ? spot->cdIntensity : area->cdIntensity;
 			PanelRows::Row("Intensity", "发光强度（坎德拉 cd），乘在颜色上；照度随距离平方衰减");
 			changed |= ImGui::DragFloat("##Intensity", &candela, 1.0f, 0.0f, 1.0e7f, "%.1f cd", kClamp);
+
+			float& radius = point ? point->radius : spot ? spot->radius : area->radius;
+			bool& radiusUseDefault = point ? point->radiusUseDefault : spot ? spot->radiusUseDefault : area->radiusUseDefault;
+			PanelRows::Row("Radius", "光照范围半径（米，范围 >= 0.1，默认 300）。\n勾选右侧开关（默认值）：忽略这里的数值，按光强自动解析算出（sqrt(强度 / (π × 0.005))）；\n取消勾选：使用这里的设定值");
+			ImGui::BeginDisabled(radiusUseDefault);
+			changed |= ImGui::DragFloat("##Radius", &radius, 0.1f, __LightDataDefault::__min_lightRadius, 1.0e6f, "%.2f m", kClamp);
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			const bool radiusDefaultToggled = ImGui::Checkbox("##RadiusUseDefault", &radiusUseDefault);
+			if (radiusDefaultToggled && !radiusUseDefault && radius < __LightDataDefault::__min_lightRadius)
+				radius = __LightDataDefault::__min_lightRadius;
+			changed |= radiusDefaultToggled;
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("默认值");
 		}
 
 		// 方向 / 位置来自世界变换（跟随父节点）：这里只显示
@@ -5106,9 +5150,75 @@ inline bool PropertiesHelper::DrawComponent<Camera2D>(Camera2D& comp, ProjectMan
 	return changed;
 }
 
+template<>
+inline bool PropertiesHelper::DrawComponent<SkyBox>(SkyBox& comp, ProjectManager* assetManager)
+{
+	bool changed = false;
+	changed |= ImGui::Checkbox("可见", &comp.visible);
+	changed |= Sprite2DEditor::DrawAssetSlot("HDR 环境", comp.environmentGuid, { AssetType::HdrEnvironment }, assetManager);
+
+	auto database = assetManager ? assetManager->GetDatabase() : nullptr;
+	auto meta = (database && !comp.environmentGuid.empty()) ? database->GetAssetMetaByGuid(comp.environmentGuid) : nullptr;
+	if (meta && meta->type == AssetType::HdrEnvironment)
+	{
+		ImGui::TextDisabled("引用资产：%s", meta->name.c_str());
+		HdrEnvironmentConfig config;
+		if (auto asset = std::dynamic_pointer_cast<HdrEnvironmentAsset>(assetManager ? assetManager->LoadAsset(meta->guid) : nullptr))
+			config = asset->GetDescription().GetConfig();
+		if (config.cubeSize == 0)
+			ImGui::TextDisabled("Cube 尺寸：自动（源图宽度 / 4）");
+		else
+			ImGui::TextDisabled("Cube 尺寸：覆盖值 %u", config.cubeSize);
+		if (comp.cube)
+			ImGui::TextDisabled("当前背景 cube：每面 %u 像素", comp.cube->GetWidth());
+		else
+			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "背景 cube 未解析（资产加载失败或未刷新）");
+		ImGui::SameLine();
+		if (ImGui::SmallButton("刷新##skybox_env_refresh"))
+		{
+			// 丢弃资产内缓存的背景 cube，改回 changed=true 让 OnComponentChange 按 GUID 重新生成并写回
+			if (auto asset = std::dynamic_pointer_cast<HdrEnvironmentAsset>(assetManager ? assetManager->LoadAsset(meta->guid) : nullptr))
+				asset->InvalidateEnvironment();
+			changed = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("重新读取源 .hdr 并按当前导入配置生成背景 cube（替换了源文件 / 改过导入配置后用）");
+	}
+	else if (!comp.environmentGuid.empty())
+	{
+		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "HDR 环境资产不存在或类型错误");
+	}
+	return changed;
+}
+
 template<typename T>
 void PropertiesHelper::OnComponentChange(Entity entity, T& comp)
 {}
+
+// 天空盒环境引用同步：GUID 变了（新选资产 / 清空）时，按 GUID 重新取 HDR 资产的背景 cube 写回运行时缓存。
+template<>
+inline void PropertiesHelper::OnComponentChange(Entity entity, SkyBox& skybox)
+{
+	if (skybox.environmentGuid.empty())
+	{
+		skybox.cube.reset();
+		return;
+	}
+
+	auto* editorApp = EditorApp::Instance();
+	auto projectManager = editorApp ? editorApp->GetProjectManager() : nullptr;
+	auto database = projectManager ? projectManager->GetDatabase() : nullptr;
+	auto meta = database ? database->GetAssetMetaByGuid(skybox.environmentGuid) : nullptr;
+	if (!meta || meta->type != AssetType::HdrEnvironment)
+	{
+		skybox.cube.reset();
+		return;
+	}
+
+	auto asset = std::dynamic_pointer_cast<HdrEnvironmentAsset>(projectManager->LoadAsset(skybox.environmentGuid));
+	auto environment = asset ? asset->AsEnvironment() : nullptr;
+	skybox.cube = environment ? environment->GetBackground() : nullptr;
+}
 
 template<>
 inline void PropertiesHelper::OnComponentChange(Entity entity, Transform& trans)
