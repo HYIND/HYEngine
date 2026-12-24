@@ -373,7 +373,30 @@ void RendererUI::DrawNode(ImDrawList* drawList, const UI::UiNode& node, const UI
 	}
 
 	if (!imageDrawn && fill != 0 && node.type != "text")
-		drawList->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), fill, rounding);
+	{
+		// 正圆图元：按屏幕物理像素空间的短边直径画，避免 1000x1000 虚拟坐标被窗口比例
+		// 拉伸后圆角矩形变成椭圆/胶囊，保证两个同心圆在任何宽高比下都是正圆。
+		const std::string shape = style->shape ? *style->shape : std::string();
+		const float diameter = std::min(w, h);
+		if ((shape == "circle" || shape == "ring") && diameter > 0.0f)
+		{
+			const ImVec2 center(x + w * 0.5f, y + h * 0.5f);
+			const float radius = diameter * 0.5f;
+			if (shape == "circle")
+			{
+				drawList->AddCircleFilled(center, radius, fill, 64);
+			}
+			else
+			{
+				const float thickness = std::max(1.0f, (style->thickness ? *style->thickness : 2.0f) * std::min(scaleX, scaleY));
+				drawList->AddCircle(center, std::max(0.5f, radius - thickness * 0.5f), fill, 64, thickness);
+			}
+		}
+		else
+		{
+			drawList->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), fill, rounding);
+		}
+	}
 
 	// ---- 滚动列表：行数据来自实例，滚动交给 ImGui 子窗口 ----
 	if (node.type == "scrolllist")

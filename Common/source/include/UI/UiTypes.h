@@ -60,6 +60,11 @@ namespace UI
 		std::optional<Vec4> tint;
 		std::optional<Slice> slice;
 		std::optional<float> cornerRadius;
+		// 圆形图元：circle = 实心正圆，ring = 正圆描边（圆环）。按屏幕像素空间绘制
+		// （直径取 rect 短边），不受 1000x1000 虚拟坐标被窗口拉伸成椭圆/圆角矩形的影响；
+		// thickness = 圆环线宽（虚拟坐标）。
+		std::optional<std::string> shape;
+		std::optional<float> thickness;
 		std::optional<std::string> fit;
 
 		// 文本
@@ -263,6 +268,8 @@ namespace UI
 		if (overlay.tint) target.tint = overlay.tint;
 		if (overlay.slice) target.slice = overlay.slice;
 		if (overlay.cornerRadius) target.cornerRadius = overlay.cornerRadius;
+		if (overlay.shape) target.shape = overlay.shape;
+		if (overlay.thickness) target.thickness = overlay.thickness;
 		if (overlay.fit) target.fit = overlay.fit;
 		if (overlay.fontFamily) target.fontFamily = overlay.fontFamily;
 		if (overlay.fontSize) target.fontSize = overlay.fontSize;

@@ -208,6 +208,11 @@ namespace UI
 			}
 			if (background.contains("cornerRadius") && background["cornerRadius"].is_number())
 				fields.cornerRadius = background["cornerRadius"].get<float>();
+			// 圆形图元（正圆 / 圆环）：background 块里写 "shape": "circle" / "ring"，圆环线宽 "thickness"
+			if (background.contains("shape") && background["shape"].is_string())
+				fields.shape = background["shape"].get<std::string>();
+			if (background.contains("thickness") && background["thickness"].is_number())
+				fields.thickness = background["thickness"].get<float>();
 		}
 
 		StyleFields ReadStyleFields(const Json& object)
