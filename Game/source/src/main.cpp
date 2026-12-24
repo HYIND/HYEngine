@@ -357,6 +357,8 @@ namespace GameHostInput
 	void TakeHostInputRequests()
 	{
 		auto& runtime = GameEngine::Instance().Runtime();
+		const bool wasKeyboardEnabled = keyboardInputEnabled;
+		const bool wasMouseEnabled = mouseInputEnabled;
 		HostInputRequest requests[16];
 		for (int round = 0; round < 4; ++round)
 		{
@@ -378,6 +380,12 @@ namespace GameHostInput
 					break;
 				}
 			}
+		}
+
+		if ((wasKeyboardEnabled && !keyboardInputEnabled) || (wasMouseEnabled && !mouseInputEnabled))
+		{
+			if (auto input = GameEngine::Instance().Input())
+				input->ReleaseAllKeys();
 		}
 	}
 

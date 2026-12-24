@@ -1469,6 +1469,8 @@ void EngineRuntime::OnModuleRequestInputEnabled(void* owner, bool enabled)
 {
 	if (auto* runtime = static_cast<EngineRuntime*>(owner))
 	{
+		if (!enabled && runtime->m_inputContext)
+			runtime->m_inputContext->ReleaseAllKeys();
 		runtime->RequestHostInput(HostInputRequestKind::MouseInputEnabled, enabled);
 		runtime->RequestHostInput(HostInputRequestKind::KeyboardInputEnabled, enabled);
 	}

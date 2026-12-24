@@ -56,6 +56,11 @@ void EngineInputContext::ReleaseAllKeys()
 	m_keysDown.reset();
 	m_pressedLatch.reset();
 	m_releasedLatch.reset();
+	m_frame.keysDown.reset();
+	m_frame.keysPressed.reset();
+	m_frame.keysReleased.reset();
+	m_frame.mouseDeltaX = 0.0f;
+	m_frame.mouseDeltaY = 0.0f;
 }
 
 void EngineInputContext::NewFrame()

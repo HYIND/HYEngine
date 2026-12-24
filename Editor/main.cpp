@@ -14,6 +14,7 @@
 
 
 #include <stdio.h>
+#include <cfloat>
 #if defined(_MSC_VER) && (_MSC_VER >= 1900) && !defined(IMGUI_DISABLE_WIN32_FUNCTIONS)
 #pragma comment(lib, "legacy_stdio_definitions")
 #endif
@@ -582,6 +583,30 @@ int ImGuiMain()
 		}
 
 		editorApp->NewInputFrame();
+
+		// Play 捕获光标期间键鼠完全归玩法：屏蔽 ImGui 的鼠标/键盘交互，避免锁定后的虚拟
+		// 光标坐标继续扫过并点击编辑器控件（同一批 GLFW 事件会同时送给引擎输入与 ImGui 后端）。
+		{
+			const bool blockImGuiInput = hostInput.ShouldCaptureCursor();
+			static bool s_imGuiInputBlocked = false;
+			if (blockImGuiInput != s_imGuiInputBlocked)
+			{
+				if (blockImGuiInput)
+				{
+					io.ConfigFlags |= ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard;
+					io.ClearInputMouse();
+					io.ClearInputKeys();
+					io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+				}
+				else
+				{
+					io.ConfigFlags &= ~(ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard);
+					io.ClearInputMouse();
+					io.ClearInputKeys();
+				}
+				s_imGuiInputBlocked = blockImGuiInput;
+			}
+		}
 
 		// 开始 ImGui 帧
 		ImGui_ImplVulkan_NewFrame();

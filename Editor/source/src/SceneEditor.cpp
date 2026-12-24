@@ -443,6 +443,8 @@ void SceneEditor::RegisterSceneComponentCodecs()
 
 void SceneEditor::TakeHostInputRequests()
 {
+	const bool wasMouseEnabled = m_hostInput.mouseInputEnabled;
+	const bool wasKeyboardEnabled = m_hostInput.keyboardInputEnabled;
 	HostInputRequest requests[16];
 	for (int round = 0; round < 4; ++round)
 	{
@@ -465,12 +467,18 @@ void SceneEditor::TakeHostInputRequests()
 			}
 		}
 	}
+
+	if ((wasKeyboardEnabled && !m_hostInput.keyboardInputEnabled)
+		|| (wasMouseEnabled && !m_hostInput.mouseInputEnabled))
+	{
+		if (auto input = m_runtime.GetInputContext())
+			input->ReleaseAllKeys();
+	}
 }
 
 void SceneEditor::SetHostInputMode(EditorInputMode mode)
 {
 	m_hostInput.mode = mode;
-	// 切换输入归属时清掉按键电平，避免切回来时角色一直朝某个方向跑。
 	if (auto input = m_runtime.GetInputContext())
 		input->ReleaseAllKeys();
 }
@@ -480,6 +488,8 @@ void SceneEditor::ResetHostInputState()
 	m_runtime.ClearHostInputRequests();
 	m_hostInput = EditorHostInputState{};
 	m_hostInput.mode = EditorInputMode::EditorInput;
+	if (auto input = m_runtime.GetInputContext())
+		input->ReleaseAllKeys();
 }
 
 void SceneEditor::SetSceneViewRect(float x, float y, float w, float h) noexcept
