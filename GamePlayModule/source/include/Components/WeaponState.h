@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ECSCore/IComponent.h"
+#include "glm/glm.hpp"
 
 // 运行时武器状态：弹药 + 按逻辑 deltaTime 推进的冷却/换弹计时（暂停时自然停住）。
 struct WeaponState : public IComponent

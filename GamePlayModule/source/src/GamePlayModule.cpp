@@ -16,6 +16,7 @@
 #include "UI/MessageBus.h"
 #include "UiRouter.h"
 #include "UserSettings.h"
+#include "Helper/AssetHelper.h"
 
 #include <cmath>
 
@@ -66,7 +67,8 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
         "gameplay.health",
         "Health",
         [](const Health& value) {
-            return Json{ {"currentHealth", value.currentHealth}, {"maxHealth", value.maxHealth}, {"isInvulnerable", value.isInvulnerable} };
+            return Json{ {"currentHealth", value.currentHealth}, {"maxHealth", value.maxHealth}, {"isInvulnerable", value.isInvulnerable},
+                {"regenDelaySeconds", value.regenDelaySeconds}, {"regenPerSecond", value.regenPerSecond} };
         },
         [](Health& value, const Json& data) {
             if (!data.is_object() || !data.contains("currentHealth") || !data["currentHealth"].is_number_integer()
@@ -76,11 +78,18 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             value.currentHealth = data["currentHealth"].get<int>();
             value.maxHealth = data["maxHealth"].get<int>();
             value.isInvulnerable = data["isInvulnerable"].get<bool>();
-            return value.maxHealth >= 0 && value.currentHealth >= 0 && value.currentHealth <= value.maxHealth;
+            value.regenDelaySeconds = data.value("regenDelaySeconds", 0.0f);
+            value.regenPerSecond = data.value("regenPerSecond", 0.0f);
+            return value.maxHealth >= 0 && value.currentHealth >= 0 && value.currentHealth <= value.maxHealth
+                && std::isfinite(value.regenDelaySeconds) && std::isfinite(value.regenPerSecond)
+                && value.regenDelaySeconds >= 0.0f && value.regenDelaySeconds <= 60.0f
+                && value.regenPerSecond >= 0.0f && value.regenPerSecond <= 1000.0f;
         }, {}, {}, {}, 1, {
             NComponentCodec::MakeComponentProperty<Health>("currentHealth", "Current Health", &Health::currentHealth, NComponentCodec::EditorPropertyKind::Integer, false, 0, 1000000, 1),
             NComponentCodec::MakeComponentProperty<Health>("maxHealth", "Maximum Health", &Health::maxHealth, NComponentCodec::EditorPropertyKind::Integer, false, 0, 1000000, 1),
-            NComponentCodec::MakeComponentProperty<Health>("isInvulnerable", "Invulnerable", &Health::isInvulnerable, NComponentCodec::EditorPropertyKind::Boolean)
+            NComponentCodec::MakeComponentProperty<Health>("isInvulnerable", "Invulnerable", &Health::isInvulnerable, NComponentCodec::EditorPropertyKind::Boolean),
+            NComponentCodec::MakeComponentProperty<Health>("regenDelaySeconds", "Regen Delay (s)", &Health::regenDelaySeconds, NComponentCodec::EditorPropertyKind::Float, false, 0, 60, 0.1),
+            NComponentCodec::MakeComponentProperty<Health>("regenPerSecond", "Regen Per Second", &Health::regenPerSecond, NComponentCodec::EditorPropertyKind::Float, false, 0, 1000, 0.5)
         }
             );
 
@@ -124,8 +133,10 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
         "WeaponBasic",
         [](const WeaponBasic& value) {
             return Json{ {"weaponName", value.weaponName}, {"damage", value.damage}, {"maxAmmo", value.maxAmmo},
-                {"maxReserveAmmo", value.maxReserveAmmo}, {"fireRate", value.fireRate}, {"reloadTime", value.reloadTime},
-                {"range", value.range}, {"fireMode", static_cast<int>(value.fireMode)} };
+                {"maxReserveAmmo", value.maxReserveAmmo}, {"infiniteAmmo", value.infiniteAmmo},
+                {"fireRate", value.fireRate}, {"reloadTime", value.reloadTime},
+                {"range", value.range}, {"spreadAngle", value.spreadAngle}, {"recoilPitch", value.recoilPitch},
+                {"fireMode", static_cast<int>(value.fireMode)} };
         },
         [](WeaponBasic& value, const Json& data) {
             if (!data.is_object() || !data.contains("weaponName") || !data["weaponName"].is_string()
@@ -144,19 +155,27 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             value.damage = data["damage"].get<int>();
             value.maxAmmo = data["maxAmmo"].get<int>();
             value.maxReserveAmmo = data["maxReserveAmmo"].get<int>();
+            value.infiniteAmmo = data.value("infiniteAmmo", false);
             value.fireRate = data["fireRate"].get<int64_t>();
             value.reloadTime = data["reloadTime"].get<int64_t>();
             value.range = data["range"].get<float>();
+            value.spreadAngle = data.value("spreadAngle", 0.6f);
+            value.recoilPitch = data.value("recoilPitch", 0.35f);
             value.fireMode = static_cast<WeaponBasic::Mode>(mode);
-            return std::isfinite(value.range);
+            return std::isfinite(value.range) && std::isfinite(value.spreadAngle) && std::isfinite(value.recoilPitch)
+                && value.spreadAngle >= 0.0f && value.spreadAngle <= 45.0f
+                && value.recoilPitch >= 0.0f && value.recoilPitch <= 20.0f;
         }, {}, {}, {}, 1, {
             NComponentCodec::MakeComponentProperty<WeaponBasic>("weaponName", "Weapon Name", &WeaponBasic::weaponName, NComponentCodec::EditorPropertyKind::String),
             NComponentCodec::MakeComponentProperty<WeaponBasic>("damage", "Damage", &WeaponBasic::damage, NComponentCodec::EditorPropertyKind::Integer, false, 0, 1000000, 1),
             NComponentCodec::MakeComponentProperty<WeaponBasic>("maxAmmo", "Magazine Capacity", &WeaponBasic::maxAmmo, NComponentCodec::EditorPropertyKind::Integer, false, 0, 1000000, 1),
             NComponentCodec::MakeComponentProperty<WeaponBasic>("maxReserveAmmo", "Reserve Capacity", &WeaponBasic::maxReserveAmmo, NComponentCodec::EditorPropertyKind::Integer, false, 0, 1000000, 1),
+            NComponentCodec::MakeComponentProperty<WeaponBasic>("infiniteAmmo", "Infinite Ammo", &WeaponBasic::infiniteAmmo, NComponentCodec::EditorPropertyKind::Boolean),
             NComponentCodec::MakeComponentProperty<WeaponBasic>("fireRate", "Fire Interval (ms)", &WeaponBasic::fireRate, NComponentCodec::EditorPropertyKind::Integer64, false, 0, 0, 10),
             NComponentCodec::MakeComponentProperty<WeaponBasic>("reloadTime", "Reload Time (ms)", &WeaponBasic::reloadTime, NComponentCodec::EditorPropertyKind::Integer64, false, 0, 0, 10),
             NComponentCodec::MakeComponentProperty<WeaponBasic>("range", "Range", &WeaponBasic::range, NComponentCodec::EditorPropertyKind::Float, false, 0, 1000000, 1),
+            NComponentCodec::MakeComponentProperty<WeaponBasic>("spreadAngle", "Spread Angle", &WeaponBasic::spreadAngle, NComponentCodec::EditorPropertyKind::Float, false, 0, 45, 0.05),
+            NComponentCodec::MakeComponentProperty<WeaponBasic>("recoilPitch", "Recoil Pitch", &WeaponBasic::recoilPitch, NComponentCodec::EditorPropertyKind::Float, false, 0, 20, 0.05),
             NComponentCodec::MakeComponentProperty<WeaponBasic>("fireMode", "Fire Mode", &WeaponBasic::fireMode, NComponentCodec::EditorPropertyKind::Enumeration, false, 0, 0, 1,
                 {{WeaponBasic::Single, "Single"}, {WeaponBasic::Auto, "Automatic"}, {WeaponBasic::Burst, "Burst"}})
         }
@@ -343,6 +362,102 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             NComponentCodec::MakeComponentProperty<DemoFlow>("bossIntroSeconds", "Boss Intro Seconds", &DemoFlow::bossIntroSeconds, NComponentCodec::EditorPropertyKind::Float),
             NComponentCodec::MakeComponentProperty<DemoFlow>("useExitForVictory", "Use Exit For Victory", &DemoFlow::useExitForVictory, NComponentCodec::EditorPropertyKind::Boolean)
         });
+
+    NComponentCodec::RegisterComponentCodec<EnemyAI>(registry, "gameplay.enemy_ai", "EnemyAI",
+        [](const EnemyAI& ai) {
+            return Json{
+                {"enabled", ai.enabled}, {"sightRange", ai.sightRange}, {"sightAngle", ai.sightAngle},
+                {"loseSightTime", ai.loseSightTime}, {"attackRange", ai.attackRange},
+                {"preferredRange", ai.preferredRange}, {"moveSpeed", ai.moveSpeed}, {"turnSpeed", ai.turnSpeed},
+                {"alertSeconds", ai.alertSeconds}, {"fireInterval", ai.fireInterval},
+                {"fireDamage", ai.fireDamage}, {"bulletSpreadDegrees", ai.bulletSpreadDegrees},
+                {"staggerThreshold", ai.staggerThreshold}, {"staggerTime", ai.staggerTime},
+                {"searchTime", ai.searchTime},
+                {"patrolOffsetX", ai.patrolOffsetX}, {"patrolOffsetZ", ai.patrolOffsetZ},
+                {"patrolWaitSeconds", ai.patrolWaitSeconds},
+                {"isBoss", ai.isBoss}, {"phaseTwoHealthRatio", ai.phaseTwoHealthRatio}
+            };
+        },
+        [](EnemyAI& ai, const Json& data) {
+            if (!data.is_object()) return false;
+            auto readFloat = [&data](const char* key, float& value, float minValue, float maxValue) {
+                if (!data.contains(key)) return true;
+                if (!data[key].is_number()) return false;
+                const float v = data[key].get<float>();
+                if (!std::isfinite(v) || v < minValue || v > maxValue) return false;
+                value = v;
+                return true;
+            };
+            auto readBool = [&data](const char* key, bool& value) {
+                if (!data.contains(key)) return true;
+                if (!data[key].is_boolean()) return false;
+                value = data[key].get<bool>();
+                return true;
+            };
+            if (!readBool("enabled", ai.enabled) || !readBool("isBoss", ai.isBoss)) return false;
+            if (data.contains("fireDamage"))
+            {
+                if (!data["fireDamage"].is_number_integer()) return false;
+                ai.fireDamage = data["fireDamage"].get<int>();
+                if (ai.fireDamage < 0 || ai.fireDamage > 100000) return false;
+            }
+            if (!readFloat("sightRange", ai.sightRange, 0.0f, 500.0f)
+                || !readFloat("sightAngle", ai.sightAngle, 0.0f, 180.0f)
+                || !readFloat("loseSightTime", ai.loseSightTime, 0.0f, 60.0f)
+                || !readFloat("attackRange", ai.attackRange, 0.0f, 500.0f)
+                || !readFloat("preferredRange", ai.preferredRange, 0.0f, 500.0f)
+                || !readFloat("moveSpeed", ai.moveSpeed, 0.0f, 50.0f)
+                || !readFloat("turnSpeed", ai.turnSpeed, 0.0f, 3600.0f)
+                || !readFloat("alertSeconds", ai.alertSeconds, 0.0f, 10.0f)
+                || !readFloat("fireInterval", ai.fireInterval, 0.05f, 60.0f)
+                || !readFloat("bulletSpreadDegrees", ai.bulletSpreadDegrees, 0.0f, 45.0f)
+                || !readFloat("staggerThreshold", ai.staggerThreshold, 0.0f, 100000.0f)
+                || !readFloat("staggerTime", ai.staggerTime, 0.0f, 10.0f)
+                || !readFloat("searchTime", ai.searchTime, 0.0f, 120.0f)
+                || !readFloat("patrolOffsetX", ai.patrolOffsetX, -500.0f, 500.0f)
+                || !readFloat("patrolOffsetZ", ai.patrolOffsetZ, -500.0f, 500.0f)
+                || !readFloat("patrolWaitSeconds", ai.patrolWaitSeconds, 0.0f, 60.0f)
+                || !readFloat("phaseTwoHealthRatio", ai.phaseTwoHealthRatio, 0.0f, 1.0f))
+                return false;
+
+            // 运行时状态不序列化，读档后从头开始
+            ai.state = EnemyAIState::Patrol;
+            ai.target = Entity();
+            ai.initialized = false;
+            ai.home = glm::vec3(0.0f);
+            ai.homeYaw = 0.0f;
+            ai.stateTime = 0.0f;
+            ai.fireCooldown = 0.0f;
+            ai.lostSightTimer = 0.0f;
+            ai.staggerDamage = 0.0f;
+            ai.patrolWaitRemaining = 0.0f;
+            ai.patrolTowardEnd = true;
+            ai.hasLastSeen = false;
+            ai.lastSeenPosition = glm::vec3(0.0f);
+            ai.phase = 1;
+            return true;
+        }, {}, {}, {}, 1, {
+            NComponentCodec::MakeComponentProperty<EnemyAI>("enabled", "Enabled", &EnemyAI::enabled, NComponentCodec::EditorPropertyKind::Boolean),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("sightRange", "Sight Range", &EnemyAI::sightRange, NComponentCodec::EditorPropertyKind::Float, false, 0, 500, 0.5),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("sightAngle", "Sight Angle", &EnemyAI::sightAngle, NComponentCodec::EditorPropertyKind::Float, false, 0, 180, 1),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("loseSightTime", "Lose Sight Time", &EnemyAI::loseSightTime, NComponentCodec::EditorPropertyKind::Float, false, 0, 60, 0.1),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("attackRange", "Attack Range", &EnemyAI::attackRange, NComponentCodec::EditorPropertyKind::Float, false, 0, 500, 0.5),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("preferredRange", "Preferred Range", &EnemyAI::preferredRange, NComponentCodec::EditorPropertyKind::Float, false, 0, 500, 0.5),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("moveSpeed", "Move Speed", &EnemyAI::moveSpeed, NComponentCodec::EditorPropertyKind::Float, false, 0, 50, 0.1),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("turnSpeed", "Turn Speed", &EnemyAI::turnSpeed, NComponentCodec::EditorPropertyKind::Float, false, 0, 3600, 5),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("alertSeconds", "Alert Seconds", &EnemyAI::alertSeconds, NComponentCodec::EditorPropertyKind::Float, false, 0, 10, 0.05),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("fireInterval", "Fire Interval", &EnemyAI::fireInterval, NComponentCodec::EditorPropertyKind::Float, false, 0.05, 60, 0.05),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("fireDamage", "Fire Damage", &EnemyAI::fireDamage, NComponentCodec::EditorPropertyKind::Integer, false, 0, 100000, 1),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("bulletSpreadDegrees", "Bullet Spread", &EnemyAI::bulletSpreadDegrees, NComponentCodec::EditorPropertyKind::Float, false, 0, 45, 0.1),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("staggerThreshold", "Stagger Threshold", &EnemyAI::staggerThreshold, NComponentCodec::EditorPropertyKind::Float, false, 0, 100000, 1),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("staggerTime", "Stagger Time", &EnemyAI::staggerTime, NComponentCodec::EditorPropertyKind::Float, false, 0, 10, 0.05),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("searchTime", "Search Time", &EnemyAI::searchTime, NComponentCodec::EditorPropertyKind::Float, false, 0, 120, 0.5),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("patrolOffsetX", "Patrol Offset X", &EnemyAI::patrolOffsetX, NComponentCodec::EditorPropertyKind::Float, false, -500, 500, 0.1),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("patrolOffsetZ", "Patrol Offset Z", &EnemyAI::patrolOffsetZ, NComponentCodec::EditorPropertyKind::Float, false, -500, 500, 0.1),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("patrolWaitSeconds", "Patrol Wait Seconds", &EnemyAI::patrolWaitSeconds, NComponentCodec::EditorPropertyKind::Float, false, 0, 60, 0.1),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("isBoss", "Is Boss", &EnemyAI::isBoss, NComponentCodec::EditorPropertyKind::Boolean),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("phaseTwoHealthRatio", "Phase Two Health Ratio", &EnemyAI::phaseTwoHealthRatio, NComponentCodec::EditorPropertyKind::Float, false, 0, 1, 0.05)
+        });
 }
 
 static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::EngineModuleContext& context)
@@ -355,7 +470,7 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     constexpr int hudPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 150;
     constexpr int feedbackPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 160;
     constexpr int lightFollowPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 100;
-    constexpr int mapBoundaryPriority = ToSystemPriority(EngineSystemPriority::Physics) + 50;
+    constexpr int fallProtectionPriority = ToSystemPriority(EngineSystemPriority::Physics) + 50;
 
     auto& movement = world.registerSystem<MovementSystem>();
     auto& health = world.registerSystem<HealthSystem>();
@@ -366,6 +481,14 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     auto& feedback = world.registerSystem<FeedbackSystem>();
     auto& lightShow = world.registerSystem<LightShowSystem>();
     auto& lightFollow = world.registerSystem<LightFollowSystem>();
+    // 敌人 AI 在 update 阶段、物理固定步进之前写移动意图 / 开火
+    constexpr int enemyAIPriority = ToSystemPriority(EngineSystemPriority::Physics) + 250;
+    auto& enemyAI = world.registerSystem<EnemyAISystem>();
+    // 玩家受击镜头震动：postUpdate 排在 CameraFollowSystem 之后叠加偏移
+    constexpr int cameraShakePriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 50;
+    auto& cameraShake = world.registerSystem<CameraShakeSystem>();
+    // 跌落保护：所有宿主（编辑器 Play 与 Game）都启用
+    auto& fallProtection = world.registerSystem<FallProtectionSystem>();
 
     world.registerSystem<PatrolSystem>(movementPriority - 50);
     world.registerSystem<CharacterStateSystem>(movementPriority - 100);
@@ -375,17 +498,16 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     feedback.setPriority(feedbackPriority);
     cameraFollow.setPriority(ToSystemPriority(EngineSystemPriority::CameraFollow));
     lightFollow.setPriority(lightFollowPriority);
+    enemyAI.setPriority(enemyAIPriority);
+    cameraShake.setPriority(cameraShakePriority);
+    fallProtection.setPriority(fallProtectionPriority);
 
     (void)health;
     (void)enemy;
     (void)lightShow;
-
-    if (context.host == NComponentCodec::ModuleHost::Game)
-    {
-        auto& mapBoundary = world.registerSystem<MapBoundarySystem>();
-        mapBoundary.SetBoundaryHeight(-60.f);
-        mapBoundary.setPriority(mapBoundaryPriority);
-    }
+    (void)enemyAI;
+    (void)cameraShake;
+    (void)fallProtection;
 
     // 运行时创建第一人称玩家、相机与 UI 路由状态；编辑器 Play 模式和 Game 宿主都要跑，
     // 否则编辑器 Play 时路由从未初始化，所有 UIView 文档都按默认可见叠在一起、按钮回调也不生效。
@@ -395,6 +517,8 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     auto& demoBootstrap = world.registerSystem<DemoBootstrapSystem>(ToSystemPriority(EngineSystemPriority::Render) + 75);
     (void)demoBootstrap;
     world.registerSystem<DemoFlowSystem>(ToSystemPriority(EngineSystemPriority::Render) + 65);
+    // 过场镜头在 DemoFlow 之后读阶段（BossIntro 进入/离开都在同帧生效），渲染收集之前切主相机
+    world.registerSystem<CutsceneSystem>(ToSystemPriority(EngineSystemPriority::Render) + 60);
 }
 
 namespace
@@ -409,6 +533,8 @@ static void InitializeGamePlayModule(const NComponentCodec::EngineModuleContext&
         return;   // 宿主没开 UI 服务：静默降级，模块其它功能照常
 
     g_hostServices = services;
+    // 资产解析族即使 UI 服务没开也可以单独提供；这里和 UiRouter 一起绑定，供枪械模型/骨骼动画加载用
+    AssetHelper::SetHostServices(services);
 
     UiRouter& uiRouter = GetUiRouter();
     uiRouter.SetHostServices(services);

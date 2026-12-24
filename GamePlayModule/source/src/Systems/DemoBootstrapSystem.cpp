@@ -70,6 +70,8 @@ void DemoBootstrapSystem::update(float deltaTime)
 					DummySpawnParams params;
 					params.position = position;
 					params.maxHealth = 100;
+					// 左侧假人继续用 PatrolAgent 演示两点巡逻；其余启用 EnemyAI 主动索敌/开火
+					params.enableAI = position.x >= 0.0f;
 					Entity dummy = EnemyFactory::CreateDummy(world, params);
 					// The left placeholder demonstrates a two-point patrol.
 					if (position.x < 0.0f)

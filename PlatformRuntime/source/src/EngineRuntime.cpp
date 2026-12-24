@@ -893,6 +893,8 @@ bool EngineRuntime::LoadModules(const std::string& directory, std::string* error
 	m_hostServices.setWorldTimeScale = &EngineRuntime::OnModuleSetWorldTimeScale;
 	// 查询族
 	m_hostServices.isKeyDown = &EngineRuntime::OnModuleIsKeyDown;
+	// 资产解析：模块（如 GamePlayModule 生成枪械）按 GUID 或工程内资源路径取工程资产
+	m_hostServices.resolveAsset = &EngineRuntime::OnModuleResolveAsset;
 
 	if (!m_moduleManager)
 		m_moduleManager = std::make_unique<NComponentCodec::EngineModuleManager>(ToModuleHost(m_config.hostType), &m_hostServices);
@@ -1487,6 +1489,58 @@ bool EngineRuntime::OnModuleIsKeyDown(void* owner, EngineKey key)
 {
 	auto* runtime = static_cast<EngineRuntime*>(owner);
 	return runtime && runtime->m_inputContext && runtime->m_inputContext->IsKeyDown(key);
+}
+
+namespace
+{
+	// 模块资产解析共用：一个参数两种写法（参照 OpenScene 的资源解析）——
+	// 先当 GUID 查，再当工程内路径查（路径分隔符 / 与 \ 都尝试），最后校验类型；
+	// 类型不符 / 未打开工程一律返回空。
+	std::shared_ptr<AssetMeta> FindModuleAssetMeta(ProjectManager* project, const char* assetRef, AssetType expected)
+	{
+		if (!project || !project->IsProjectOpen() || !assetRef || !*assetRef)
+			return nullptr;
+		auto database = project->GetDatabase();
+		if (!database)
+			return nullptr;
+
+		auto meta = database->GetAssetMetaByGuid(AssetGUID(assetRef));
+		if (meta && meta->type == expected)
+			return meta;
+
+		std::string path(assetRef);
+		std::replace(path.begin(), path.end(), '/', '\\');
+		meta = database->GetAssetMetaByPath(path);
+		if (!meta || meta->type != expected)
+		{
+			std::replace(path.begin(), path.end(), '\\', '/');
+			meta = database->GetAssetMetaByPath(path);
+		}
+		if (!meta || meta->type != expected)
+			return nullptr;
+		return meta;
+	}
+}
+
+std::shared_ptr<void> EngineRuntime::OnModuleResolveAsset(void* owner, const char* assetRef, AssetType assetType)
+{
+	auto* runtime = static_cast<EngineRuntime*>(owner);
+	if (!runtime)
+		return nullptr;
+	auto meta = FindModuleAssetMeta(runtime->m_project.get(), assetRef, assetType);
+	if (!meta)
+		return nullptr;
+	auto asset = runtime->m_project->LoadAsset(meta->guid);
+	if (!asset)
+		return nullptr;
+
+	switch (assetType)
+	{
+	case AssetType::SkinnedModel:   return asset->AsSkinnedModel();
+	case AssetType::Skeleton:       return asset->AsSkeleton();
+	case AssetType::AnimationClip:  return asset->AsAnimationClip();
+	default:                        return nullptr;
+	}
 }
 
 void EngineRuntime::RegisterEngineCommands()

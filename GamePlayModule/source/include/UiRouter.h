@@ -30,6 +30,10 @@ public:
 	bool InMenu() const { return m_inMenu; }
 	void ShowFlowResult(World& world);
 
+	// 过场镜头期间冻结玩法输入、隐藏 HUD；AI 通过 InCutscene() 自行停止决策。
+	bool InCutscene() const { return m_inputMode == InputMode::Cutscene; }
+	void SetCutsceneMode(World& world, bool active);
+
 private:
 	enum class InputMode { Gameplay, Menu, Pause, Cutscene };
 
@@ -52,11 +56,12 @@ private:
 	bool ApplyAndSaveSettings() const;
 
 	void SetTimeScale(float scale) const;
-	void ApplyInputMode(InputMode mode) const;
+	void ApplyInputMode(InputMode mode);
 	void RequestSceneChange(const char* sceneAsset) const;
 	void RequestQuit() const;
 
 	const NComponentCodec::ModuleHostServices* m_services = nullptr;
+	InputMode m_inputMode = InputMode::Gameplay;
 	bool m_inMenu = true;
 	bool m_paused = false;
 	bool m_flowFinished = false;

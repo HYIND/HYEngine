@@ -5,6 +5,8 @@
 #include "CommonComponent.h"
 #include "PlatformRuntimeComponents.h"
 #include "GamePlayComponents.h"
+#include "Components/EnemyAI.h"
+#include "Components/Movement.h"
 #include "VulkanRenderEngine/Base/StaticModel.h"
 #include "VulkanRenderEngine/Base/Material.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
@@ -54,6 +56,13 @@ Entity EnemyFactory::CreateDummy(World& world, const DummySpawnParams& params)
 	}
 	renderModel.visible = true;
 	renderModel.overlayTarget = RenderOverlayDef::SceneView;
+
+	if (params.enableAI)
+	{
+		dummy.addComponent<Movement>();
+		auto& ai = dummy.addComponent<EnemyAI>();
+		ai.enabled = true;
+	}
 
 	return dummy;
 }

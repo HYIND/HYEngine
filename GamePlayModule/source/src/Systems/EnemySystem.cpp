@@ -6,6 +6,8 @@
 #include "PlatformRuntimeComponents.h"
 #include "GamePlayComponents.h"
 #include "Components/CharacterState.h"
+#include "Components/Movement.h"
+#include "Components/Physics.h"
 #include "GamePlayEventDef.h"
 #include "Helper/AnimatorEventHelper.h"
 
@@ -25,6 +27,16 @@ void EnemySystem::onEntityDeath(const EntityDeathEvent& event)
 	Entity entity = event.entity;
 	if (!entity || !entity.hasComponent<TagEnemy>())
 		return;
+
+	// 关闭碰撞与交互：移除 Physics 后 PhysicsRuntime::OnRemove 会把刚体从物理世界撤掉，
+	// 尸体不再挡子弹、也不会被玩家射线命中（保留模型作为尸体）。
+	if (entity.hasComponent<Physics>())
+		entity.removeComponent<Physics>();
+	if (auto* movement = entity.tryGetComponent<Movement>())
+	{
+		movement->setCurrentMoveDirection(glm::vec3(0.0f));
+		movement->SetCurrentJump(false);
+	}
 
 	// 蒙皮角色：播放 Death 动画（之后可由动画事件或计时隐藏/销毁尸体，当前保留尸体）
 	if (!entity.hasComponent<CharacterState>() && AnimatorEventHelper::HasAnimatorGroup(entity))

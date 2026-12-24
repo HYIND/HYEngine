@@ -8,6 +8,7 @@
 #include "Render/Components/SkeletonAnimatorGroup.h"
 
 #include <algorithm>
+#include <glm/gtc/quaternion.hpp>
 
 namespace
 {
@@ -38,16 +39,51 @@ namespace
         return data && data->animator;
     }
 
+    // 缺少 Death 动画时的程序化倒地：绕本地 X 轴向后倒下，抬高一点避免半截埋进地面。
+    void Topple(Entity entity)
+    {
+        World* world = entity.getWorld();
+        if (!world) return;
+        glm::vec3 position, scale;
+        glm::quat rotation;
+        if (!world->GetWorldTransformNow(entity, position, rotation, scale))
+            return;
+        const glm::quat fallen = rotation * glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+        position.y += 0.28f;
+        world->SetWorldTransform(entity, position, fallen, scale);
+    }
+
     void ApplyClip(Entity entity, CharacterState& state)
     {
         auto* group = entity.tryGetComponent<SkeletonAnimatorGroup>();
         if (!group) return;
 
         const char* clip = ClipFor(state.state);
+        // 有 Shoot 动画资源时，开火后短暂覆盖移动/待机动画（一次性，播完自然回 Idle）
+        if (state.shootRemaining > 0.0f && state.state != CharacterMotionState::Dead
+            && state.state != CharacterMotionState::Hit && HasClip(*group, "Shoot"))
+            clip = "Shoot";
+
         if (!HasClip(*group, clip))
         {
+            if (state.state == CharacterMotionState::Dead)
+            {
+                // 缺少 Death clip：停住骨骼动画并程序化倒地（资源补齐后自动走上面的 Death 分支）
+                if (!state.fallbackToppled)
+                {
+                    state.fallbackToppled = true;
+                    for (auto& [name, data] : group->animatorDatas)
+                        if (data) data->enable = false;
+                    group->idleAnimator.clear();
+                    if (group->defaultAnimator == "Idle") group->defaultAnimator.clear();
+                    AnimatorEventHelper::ResetAnimatorGroup(entity);
+                    state.appliedClip.clear();
+                    Topple(entity);
+                }
+                return;
+            }
             // Missing locomotion or hit clips can use Idle. Never replay Idle on death.
-            if (state.state != CharacterMotionState::Dead && HasClip(*group, "Idle"))
+            if (HasClip(*group, "Idle"))
                 clip = "Idle";
             else
             {
@@ -65,7 +101,8 @@ namespace
         if (state.appliedClip != clip || restart)
         {
             AnimatorEventHelper::ResetAnimatorGroup(entity);
-            const bool oneShot = std::string(clip) == "Hit" || std::string(clip) == "Death";
+            const std::string clipName(clip);
+            const bool oneShot = clipName == "Hit" || clipName == "Death" || clipName == "Shoot";
             AnimatorEventHelper::PlayAnimator(entity, clip, oneShot ? 1 : 0);
             state.appliedClip = clip;
         }
@@ -115,6 +152,7 @@ void CharacterStateSystem::update(float deltaMilliseconds)
         auto& state = world.getComponent<CharacterState>(entity);
         const auto& health = world.getComponent<Health>(entity);
         state.lastHealth = health.currentHealth;
+        state.shootRemaining = std::max(0.0f, state.shootRemaining - dt);
 
         if (!health.isAlive())
         {

@@ -19,8 +19,16 @@ private:
 
 	float m_hitMarkerRemaining = 0.0f;
 	bool m_hitMarkerVisible = false;
+	float m_damageFlashRemaining = 0.0f;
+	bool m_damageFlashVisible = false;
+	int m_lastPlayerHealth = -1;
 	bool m_reloadHintVisible = false;
 	bool m_initialized = false;
+
+	// Boss 血条（BossFight 阶段 + Boss 存活时显示）
+	bool m_bossBarVisible = false;
+	int m_lastBossBarPercent = -1;
+	std::string m_lastBossName;
 
 	std::string m_lastHealthText;
 	std::string m_lastAmmoText;

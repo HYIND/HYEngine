@@ -2,6 +2,7 @@
 
 #include "ECSCore/System.h"
 #include "ECSCore/Entity.h"
+#include <random>
 
 struct Controller;
 struct WeaponBasic;
@@ -22,6 +23,8 @@ private:
 	void updatePlayerWeapon(Entity player, float deltaTime);
 	void updateWeapon(Entity player, Entity weapon, const Controller& controller, const WeaponBasic& basic, WeaponState& state, float deltaTime);
 	void fireOnce(Entity player, Entity weapon, const WeaponBasic& basic, WeaponState& state);
+
+	std::mt19937 m_rng{ std::random_device{}() };
 };
 
 HY_DECLARE_ECS_TYPE(WeaponSystem, "hy.gameplay.system.Weapon");

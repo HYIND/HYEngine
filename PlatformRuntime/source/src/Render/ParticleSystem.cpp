@@ -306,3 +306,26 @@ std::size_t ParticleSystem::GetParticleCount() const
 {
 	return _particleCount;
 }
+
+bool ParticleSystem::TransformEmitterParticles(EntityID emitterId, const glm::mat4& delta)
+{
+	auto it = _emitters.find(emitterId);
+	if (it == _emitters.end() || it->second.particles.empty())
+		return false;
+
+	// 位置用完整刚体变换、速度只跟线性部分（旋转/缩放），和物理里搬运刚体一致
+	auto& particles = it->second.particles;
+	const glm::mat3 deltaLinear(delta);
+	ForEachMaybeParallel(particles.begin(), particles.end(),
+		[&delta, &deltaLinear](ParticleState& particle)
+		{
+			particle.position = glm::vec3(delta * glm::vec4(particle.position, 1.0f));
+			particle.velocity = deltaLinear * particle.velocity;
+		});
+	return true;
+}
+
+void ParticleSystem::RebuildFrameData()
+{
+	BuildFrameData();
+}

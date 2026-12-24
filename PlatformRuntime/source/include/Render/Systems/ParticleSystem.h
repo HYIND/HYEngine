@@ -20,6 +20,15 @@ public:
 	std::shared_ptr<const ParticleFrameData> GetFrameData() const;
 	std::size_t GetParticleCount() const;
 
+	// ===== 供第一人称跟随特效使用 =====
+	// 把某个发射器当前存活的所有粒子按给定世界空间刚体变换搬运（位置 + 速度朝向），返回是否有粒子被搬运。
+	// 用于发射器在逻辑 update 之后（postUpdate，相机/武器位姿已更新）才重新定位的场景：
+	// 粒子模拟在 update 阶段用的是上一帧相机，调用方在 postUpdate 搬完之后还要 RebuildFrameData()，
+	// 本帧渲染才会用搬正后的快照。
+	bool TransformEmitterParticles(EntityID emitterId, const glm::mat4& delta);
+	// 按当前粒子数据重新生成 _frameData 快照（正常每帧 update 末尾生成一次；postUpdate 改过粒子后补调）
+	void RebuildFrameData();
+
 private:
 	// 一个发射器发出的粒子，按发射顺序存放；压缩时保持相对顺序，所以渲染参数相同的粒子是连续的
 	struct EmitterParticles

@@ -4,6 +4,7 @@
 #include "Components/Physics.h"
 #include "Components/Transform.h"
 #include "Components/Health.h"
+#include "GamePlayEventDef.h"
 #include "GamePlayTags.h"
 #include "ECSCore/World.h"
 #include "UI/UiDom.h"
@@ -11,6 +12,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <string>
 
 namespace
 {
@@ -59,13 +62,28 @@ namespace
         case DemoStage::Intro: return "夜间行动 · 准备进入街区";
         case DemoStage::StreetA: return "街区 A · 前往第一个路口";
         case DemoStage::StreetB: return "街区 B · 继续前往广场";
-        case DemoStage::BossIntro: return "广场 · 准备进入下一阶段";
-        case DemoStage::BossFight: return "广场 · 完成当前目标";
+        case DemoStage::BossIntro: return "广场 · 准备迎战重装守卫";
+        case DemoStage::BossFight: return "广场 · 击败重装守卫";
         case DemoStage::Victory: return "任务完成";
         case DemoStage::Defeat: return "行动失败";
         }
         return "";
     }
+}
+
+void DemoFlowSystem::onAttach(World& world)
+{
+    m_world->Subscribe<DemoFlowSystem, EntityDeathEvent>(
+        [this](const EntityDeathEvent& event) { onDeath(event); });
+}
+
+void DemoFlowSystem::onDeath(const EntityDeathEvent& event)
+{
+    if (!event.entity || !event.entity.isValid())
+        return;
+    // 击杀统计只算敌人（Boss 同样是 TagEnemy）
+    if (event.entity.hasComponent<TagEnemy>())
+        ++m_kills;
 }
 
 void DemoFlowSystem::Enter(DemoStage stage)
@@ -106,6 +124,7 @@ void DemoFlowSystem::update(float deltaMilliseconds)
     }
 
     m_elapsed += std::max(0.0f, deltaMilliseconds) * 0.001f;
+    m_totalSeconds += std::max(0.0f, deltaMilliseconds) * 0.001f;
     if (player)
     {
         const float radius = std::max(0.01f, config->radius);
@@ -177,6 +196,14 @@ void DemoFlowSystem::update(float deltaMilliseconds)
     {
         UI::Element title = result.Get("ResultTitle");
         if (title.Valid()) title.SetText(m_stage == DemoStage::Victory ? "任务完成" : "行动失败");
+        UI::Element stats = result.Get("ResultStats");
+        if (stats.Valid())
+        {
+            const int total = std::max(0, static_cast<int>(m_totalSeconds));
+            char buffer[128] = {};
+            std::snprintf(buffer, sizeof(buffer), "击杀 %d  ·  用时 %02d:%02d", m_kills, total / 60, total % 60);
+            stats.SetText(buffer);
+        }
         root.SetVisible(true);
         m_resultShown = true;
         GetUiRouter().ShowFlowResult(world);

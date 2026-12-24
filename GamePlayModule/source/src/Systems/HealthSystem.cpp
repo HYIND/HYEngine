@@ -4,6 +4,8 @@
 #include "CommonEventDef.h"
 #include "GamePlayEventDef.h"
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 
 void HealthSystem::onAttach(World& world)
@@ -17,6 +19,60 @@ void HealthSystem::onAttach(World& world)
 			processDamageEvent(source, target, event.damage);
 		}
 	);
+}
+
+void HealthSystem::update(float deltaMilliseconds)
+{
+	const float dt = std::max(0.0f, deltaMilliseconds) * 0.001f;
+	if (dt > 0.0f)
+		updateRegeneration(dt);
+}
+
+void HealthSystem::updateRegeneration(float deltaSeconds)
+{
+	for (Entity entity : m_world->getEntitiesWith<Health>())
+	{
+		auto& health = m_world->getComponent<Health>(entity);
+		if (!health.isAlive() || health.isInvulnerable)
+			continue;
+		if (health.regenPerSecond <= 0.0f || health.regenDelaySeconds < 0.0f)
+		{
+			health.regenAccumulator = 0.0f;
+			continue;
+		}
+		if (health.currentHealth >= health.maxHealth)
+		{
+			health.timeSinceLastDamageSeconds += deltaSeconds;
+			health.regenAccumulator = 0.0f;
+			continue;
+		}
+
+		health.timeSinceLastDamageSeconds += deltaSeconds;
+		if (health.timeSinceLastDamageSeconds < health.regenDelaySeconds)
+		{
+			health.regenAccumulator = 0.0f;
+			continue;
+		}
+
+		health.regenAccumulator += health.regenPerSecond * deltaSeconds;
+		const int healAmount = static_cast<int>(health.regenAccumulator);
+		if (healAmount <= 0)
+			continue;
+
+		health.regenAccumulator -= static_cast<float>(healAmount);
+		const int previous = health.currentHealth;
+		health.heal(healAmount);
+		if (health.currentHealth > previous)
+		{
+			m_world->Emit(HealthChangedEvent{
+				.entity = entity,
+				.currentHealth = health.currentHealth,
+				.maxHealth = health.maxHealth
+			});
+		}
+		if (health.currentHealth >= health.maxHealth)
+			health.regenAccumulator = 0.0f;
+	}
 }
 
 void HealthSystem::processDamageEvent(Entity source, Entity target, int damage)

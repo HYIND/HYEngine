@@ -144,11 +144,11 @@ void UiRouter::ApplyVisibility(World& world) const
 	if (HasView(world, Screen::Settings))
 		apply(Screen::Settings, showSettings);
 
-	// HUD 是运行时创建的视图：菜单/暂停/设置打开时藏起来，回到游戏再显示。
+	// HUD 是运行时创建的视图：菜单/暂停/设置/过场打开时藏起来，回到游戏再显示。
 	if (UI::Doc hud = UI::FindDoc(world, "Hud"); hud.Valid())
 	{
 		if (UI::Element root = hud.Get("Root"); root.Valid())
-			root.SetVisible(!m_inMenu && !showSettings && !showPause);
+			root.SetVisible(!m_inMenu && !showSettings && !showPause && m_inputMode != InputMode::Cutscene);
 	}
 }
 
@@ -243,6 +243,17 @@ void UiRouter::SelectSettingsTab(World& world, int tab)
 	ApplySettingsTab(world);
 }
 
+void UiRouter::SetCutsceneMode(World& world, bool active)
+{
+	// 菜单 / 暂停 / 结算期间不切过场状态，避免覆盖当前输入模式
+	if (m_inMenu || m_paused || m_flowFinished)
+		return;
+	if (active == (m_inputMode == InputMode::Cutscene))
+		return;
+	ApplyInputMode(active ? InputMode::Cutscene : InputMode::Gameplay);
+	ApplyVisibility(world);
+}
+
 void UiRouter::ShowFlowResult(World& world)
 {
 	m_flowFinished = true;
@@ -265,6 +276,8 @@ void UiRouter::OnKeyState(const UI::Message& message, World& world)
 void UiRouter::OnEscape(World& world)
 {
 	if (m_flowFinished)
+		return;
+	if (m_inputMode == InputMode::Cutscene)
 		return;
 	if (m_inMenu)
 	{
@@ -434,18 +447,21 @@ void UiRouter::SetTimeScale(float scale) const
 		m_services->setWorldTimeScale(m_services->serviceOwner, scale);
 }
 
-void UiRouter::ApplyInputMode(InputMode mode) const
+void UiRouter::ApplyInputMode(InputMode mode)
 {
+	m_inputMode = mode;
 	if (!m_services)
 		return;
 
 	const bool inGame = mode == InputMode::Gameplay;
+	const bool cutscene = mode == InputMode::Cutscene;
 	const bool uiInput = mode == InputMode::Menu || mode == InputMode::Pause;
 	const bool inputEnabled = mode != InputMode::Cutscene;
 
+	// 过场镜头需要锁定鼠标（像游玩一样捕获），但玩法输入关闭。
 	// 请求族由宿主裁决；菜单态保持鼠标输入开启，UI 命中由引擎侧开关控制。
 	if (m_services->requestCursorCaptured)
-		m_services->requestCursorCaptured(m_services->serviceOwner, inGame);
+		m_services->requestCursorCaptured(m_services->serviceOwner, inGame || cutscene);
 	if (m_services->requestInputEnabled)
 		m_services->requestInputEnabled(m_services->serviceOwner, inputEnabled);
 	if (m_services->messageBus)

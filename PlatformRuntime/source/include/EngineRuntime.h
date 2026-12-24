@@ -233,6 +233,8 @@ private:
 	static void OnModuleSetWorldTimeScale(void* owner, float scale);
 	static bool OnModuleIsKeyDown(void* owner, EngineKey key);
 
+	static std::shared_ptr<void> OnModuleResolveAsset(void* owner, const char* assetRef, AssetType assetType);
+
 private:
 
 	EngineRuntimeConfig m_config;

@@ -18,11 +18,13 @@ struct DummySpawnParams
 	float height = 1.8f;
 	std::shared_ptr<StaticModel> model; // 为空则用占位方块
 	glm::vec3 placeholderColor{ 0.72f, 0.30f, 0.22f };
+	bool enableAI = true; // 附加 EnemyAI 组件并启用（默认主动索敌/开火）
 };
 
 class EnemyFactory
 {
 public:
-	// 创建一个站桩假人：TagCharacter + TagEnemy + Transform + Health + Physics（静态胶囊）+ 占位渲染模型。
+	// 创建一个假人/小兵：TagCharacter + TagEnemy + Transform + Health + Physics（静态胶囊）
+	// + 占位渲染模型；enableAI=true 时附加 EnemyAI（含 Movement，供动画状态读取移动方向）。
 	static Entity CreateDummy(World& world, const DummySpawnParams& params = DummySpawnParams{});
 };

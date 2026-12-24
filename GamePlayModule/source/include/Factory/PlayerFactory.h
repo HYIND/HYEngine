@@ -24,7 +24,9 @@ class PlayerFactory
 public:
 	static Entity CreatePlayer(World& world, const PlayerSpawnParams& params = PlayerSpawnParams{});
 	static Entity CreateFirstPersonCamera(World& world, Entity target, const PlayerSpawnParams& params = PlayerSpawnParams{});
-	// 创建挂在相机下的默认步枪（WeaponBasic/WeaponState + 第一人称占位枪模），本地 Transform 为相对相机的偏移。
+	// 创建挂在相机下的默认步枪：WeaponBasic/WeaponState + 第一人称枪模。
+	// 枪模优先用编辑器导入的 DemoRifle 蒙皮模型（Idle/Fire/Reload 骨骼动画），
+	// 资产解析不可用时退回深色方块占位。本地 Transform 为相对相机的偏移。
 	static Entity CreateDefaultWeapon(World& world, Entity camera);
 	static Entity CreatePlayerWithCamera(World& world, const PlayerSpawnParams& params = PlayerSpawnParams{});
 };
