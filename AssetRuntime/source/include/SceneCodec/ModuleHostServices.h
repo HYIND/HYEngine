@@ -30,8 +30,7 @@ namespace NComponentCodec
 		bool (*isKeyDown)(void* serviceOwner, EngineKey key) = nullptr;
 
 		// 资产解析：模块按资源引用取回工程里已导入的资产，宿主/引擎负责实际加载。
-		// assetRef 两种写法都支持（与场景资源解析一致）：先当 GUID 查，查不到再当工程内资源路径查
-		// （与 .project 里 assetmetas 的 "path" 一致，例如 "Asset\\Weapon\\SkinnedModel_1_DemoRifle.fbx.meta"）。
+		// assetRef ：GUID / 资源路径
 		// assetType 指定期望的资产类型；返回类型用 shared_ptr<void> 传递（避免模块头文件依赖具体
 		// 资产类型），调用方按 assetType 对应的类型（SkinnedModel / Skeleton / AnimationClip 等）转回去；
 		// 解析失败、类型不符或宿主未接入时返回空。
