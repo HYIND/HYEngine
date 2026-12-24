@@ -34,6 +34,8 @@ struct HY_ENGINE_API SkeletonAnimatorGroup :public IComponent
 	std::shared_ptr<Skeleton> skeleton;
 	std::string defaultAnimator;
 	std::string idleAnimator;
+	// 运行时标志：一次性动画（如死亡倒地）播完后停在最后一帧，不回 Idle / Default 第 0 帧
+	bool holdLastFrame = false;
 	std::unordered_map<std::string, std::shared_ptr<SkeletonAnimatorData>> animatorDatas;
 
 
@@ -229,6 +231,7 @@ private:
 		skeleton = other.skeleton;
 		defaultAnimator = other.defaultAnimator;
 		idleAnimator = other.idleAnimator;
+		holdLastFrame = other.holdLastFrame;
 
 		animatorDatas.reserve(other.animatorDatas.size());
 

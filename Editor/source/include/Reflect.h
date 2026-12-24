@@ -67,7 +67,7 @@ namespace rfl {
 
 			// === 角色控制器专用字段 ===
 			bool isCharacter = false;           // 是否为角色控制器
-			float stepHeight = 1.8f;			// 台阶高度
+			float stepHeight = 0.35f;			// 台阶高度（自动跨越上限）
 			float walkSpeed = 20.0f;            // 移动速度
 			float jumpSpeed = 7.5f;				// 跳跃速度
 			float maxSlope = 30.0f;             // 最大爬坡角度（度）

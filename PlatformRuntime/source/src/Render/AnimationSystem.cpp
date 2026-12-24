@@ -88,9 +88,25 @@ namespace
 
 			if (ani_data->maxLoopCount > 0)
 			{
-				int loopCount = (float)ani_data->curPlayTimeMs / (ani_data->animator->GetDurationTime() * 1000.f);
+				const float duration = ani_data->animator->GetDurationTime();
+				const float durationMs = duration * 1000.f;
+				const int loopCount = durationMs > 0.f
+					? static_cast<int>(static_cast<float>(ani_data->curPlayTimeMs) / durationMs)
+					: 0;
 				if (loopCount >= ani_data->maxLoopCount)
 				{
+					if (aniGroup.holdLastFrame && duration > 0.f)
+					{
+						// 停在最后一帧（如死亡倒地姿态）：Animator::SetTime 内部对 duration 取 fmod，
+						// 所以留 1ms 余量，避免绕回第 0 帧又站起来了。
+						const float lastSecond = std::max(0.f, duration - 0.001f);
+						ani_data->curPlayTimeMs = static_cast<int64_t>(lastSecond * 1000.f);
+						ani_data->animator->SetTime(lastSecond);
+						if (!palette)
+							palette = &ani_data->animator->GetGlobalTransforms();
+						isAnyAniPlaying = true;
+						continue;
+					}
 					ani_data->enable = false;
 					continue;
 				}
