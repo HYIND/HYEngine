@@ -300,6 +300,28 @@ namespace UI
 		state.hasLabel = true;   // 只有真设置过才覆盖资产文字：写空串就是"显示空的"
 	}
 
+	void Element::SetRect(float x, float y, float w, float h)
+	{
+		UiInstanceState* instance = Instance();
+		if (!instance)
+			return;
+
+		std::lock_guard<CriticalSectionLock> guard(instance->mutex);
+		UiNodeState& state = instance->Get(m_nodeId);
+		state.rectOverride = UiRect{ x, y, w, h };
+		state.hasRectOverride = true;
+	}
+
+	void Element::ClearRect()
+	{
+		UiInstanceState* instance = Instance();
+		if (!instance)
+			return;
+
+		std::lock_guard<CriticalSectionLock> guard(instance->mutex);
+		instance->Get(m_nodeId).hasRectOverride = false;
+	}
+
 	void Element::SetInputText(std::string value)
 	{
 		UiInstanceState* instance = Instance();

@@ -215,11 +215,18 @@ namespace UI
 		std::vector<UiOption> options; // 覆盖 combo 的选项表
 
 		bool selected = true;
+
+		// 运行期覆盖节点矩形（虚拟坐标），用于 HUD 动态定位的标记（如任务指引点）
+		bool hasRectOverride = false;
+		UiRect rectOverride;
 	};
 
 	struct UiInstanceState
 	{
 		std::unordered_map<int, UiNodeState> nodes;
+
+		// 当前渲染目标的宽高比，供模块把世界坐标投影到 UI 虚拟坐标
+		float viewportAspect = 16.0f / 9.0f;
 
 		// 运行时塞进来的行数据：键是节点 id。
 		std::unordered_map<int, std::vector<UiListItem>> lists;   // scrolllist

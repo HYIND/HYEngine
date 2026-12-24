@@ -101,6 +101,8 @@ namespace UI
 		void SetValue(float value);
 		void SetSelected(bool value);                      // scrolllist 是否可点选
 		void SetText(std::string value);                   // 覆盖文字（对 textinput 顺带清空/填入编辑缓冲）
+		void SetRect(float x, float y, float w, float h);  // 覆盖节点矩形（虚拟坐标），用于动态定位的 HUD 标记
+		void ClearRect();                                  // 恢复资产里声明的矩形
 		void SetInputText(std::string value);              // 只写 textinput 的编辑缓冲，超长截断
 		void SetItems(std::vector<UiListItem> items);      // scrolllist 内容
 		void SetOptions(std::vector<UiOption> options);    // combo 选项

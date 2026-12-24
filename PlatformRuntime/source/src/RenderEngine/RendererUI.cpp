@@ -273,16 +273,17 @@ void RendererUI::DrawNode(ImDrawList* drawList, const UI::UiNode& node, const UI
 	if (resolved)
 		fields = resolved->effective;
 
-	const float x = offsetX + node.rect.x * scaleX;
-	const float y = offsetY + node.rect.y * scaleY;
-	const float w = node.rect.w * scaleX;
-	const float h = node.rect.h * scaleY;
-
 	// 实例状态：visible / enabled 是节点级基础属性，最先判定。
 	// visible = false 时整棵子树都不画（下面的 children 递归根本走不到），也不参与命中。
 	UI::UiNodeState& nodeState = instance ? instance->Get(node.id) : m_fallbackState;
 	if (!nodeState.visible)
 		return;
+
+	const UI::UiRect& rect = nodeState.hasRectOverride ? nodeState.rectOverride : node.rect;
+	const float x = offsetX + rect.x * scaleX;
+	const float y = offsetY + rect.y * scaleY;
+	const float w = rect.w * scaleX;
+	const float h = rect.h * scaleY;
 
 	const bool declaresClick = !node.onClick.command.empty() || node.onClick.legacyId != 0;
 	const bool declaresChange = !node.onChange.command.empty() || node.onChange.legacyId != 0;
@@ -979,7 +980,10 @@ void RendererUI::DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame)
 		{
 			std::unique_lock<CriticalSectionLock> instanceLock;
 			if (view.instance)
+			{
 				instanceLock = std::unique_lock<CriticalSectionLock>(view.instance->mutex);
+				view.instance->viewportAspect = displaySize.x / displaySize.y;
+			}
 
 			m_currentImages = view.images.get();
 			DrawNode(drawList, document.root, *view.document, view.instance.get(), scaleX, scaleY, offsetX, offsetY);
