@@ -7,6 +7,10 @@
 class AssetImportPopup
 {
 public:
+	// 按扩展名能不能判定成一个导入弹窗里真正能执行的资产类型（.fbx/.png/.wav 等）。
+	// 资产浏览器里非资产文件的右键"导入"用它决定菜单项是否显示，判定规则和弹窗里完全同一套。
+	static bool IsImportableFile(const std::string& filePath);
+
 	bool GetVisiable();
 	void SetVisiable(bool value);
 	void SetFilePath(const std::string& filePath);

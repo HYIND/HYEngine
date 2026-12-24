@@ -1039,6 +1039,16 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 				OpenFile(&meta, fullFilePath);
 			}
 
+			// 非资产文件：原地导入。弹窗里的源路径和导入路径默认都是这个文件本身，类型/配置沿用弹窗那一套
+			if (!isAssetFile && !fullFilePath.empty() && AssetImportPopup::IsImportableFile(fullFilePath.string()))
+			{
+				ImGui::Separator();
+				if (ImGui::MenuItem("导入"))
+					ImguiLayout::RequestInPlaceImport(fullFilePath.string(), projectManager);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("原地导入这个文件为资产（不复制文件，类型按扩展名检测）");
+			}
+
 			if (isAssetFile && meta.type == AssetType::Texture && ImGui::MenuItem("生成精灵"))
 				RequestSpriteFromTexture(meta.guid, projectManager);
 			if (isAssetFile && meta.type == AssetType::Sprite && ImGui::MenuItem("生成贴图"))

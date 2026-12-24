@@ -76,6 +76,15 @@ static bool DetectType(const std::string& path, AssetType& type)
 }
 
 
+bool AssetImportPopup::IsImportableFile(const std::string& filePath)
+{
+	AssetType type = AssetType::Unknown;
+	if (!DetectType(filePath, type))
+		return false;
+	// 材质和场景在弹窗里没有对应的导入动作（.mat/.scene 由引擎/编辑器自己生成），不算可导入
+	return type != AssetType::Material && type != AssetType::Scene && type != AssetType::Unknown;
+}
+
 bool AssetImportPopup::GetVisiable()
 {
 	return visiable;

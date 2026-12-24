@@ -53,6 +53,10 @@ public:
 	static bool RequestSpriteFromTexture(const AssetGUID& textureGuid, ProjectManager* projectManager, std::function<void(const AssetMeta&)> onCreated = {});
 	static bool RequestTextureFromSprite(const AssetGUID& spriteGuid, ProjectManager* projectManager, std::function<void(const AssetMeta&)> onCreated = {});
 
+	// 非资产文件原地导入：源路径和导入路径都是这个文件本身（不复制文件），走同一个导入弹窗，
+	// 类型按扩展名检测、配置用弹窗里的那一套选项。文件不存在或工程没打开时返回 false。
+	static bool RequestInPlaceImport(const std::string& filePath, ProjectManager* projectManager);
+
 	// 切换场景的统一入口（双击/右键打开/拖放到视口）：
 	//   运行/暂停态先询问是否停止运行回到编辑态 -> 询问是否先保存当前场景 -> 帧末真正加载场景。
 	// 真正加载推迟到 DrawSceneView 末尾（释放世界访问之后）执行，结果放到 m_pendingSceneToLoad。

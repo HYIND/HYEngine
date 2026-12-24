@@ -1606,6 +1606,28 @@ bool ImguiLayout::RequestTextureFromSprite(const AssetGUID& spriteGuid, ProjectM
 	return true;
 }
 
+bool ImguiLayout::RequestInPlaceImport(const std::string& filePath, ProjectManager* projectManager)
+{
+	if (!projectManager || !projectManager->IsProjectOpen() || filePath.empty())
+		return false;
+
+	std::error_code ec;
+	fs::path fullPath = fs::weakly_canonical(filePath, ec);
+	if (ec)
+		fullPath = fs::absolute(filePath, ec).lexically_normal();
+	std::error_code fileEc;
+	if (fullPath.empty() || !fs::is_regular_file(fullPath, fileEc))
+		return false;
+
+	// 源路径 = 导入目标路径 = 当前文件本身：ProjectManager 的导入函数在两者相同时不会复制文件
+	s_assetImportPopup.SetFilePath(fullPath.string());
+	s_assetImportPopup.SetImportPath(fullPath.string());
+	s_assetImportPopup.SetHint("原地导入");
+	s_assetImportPopup.SetImportCallback(nullptr);
+	s_assetImportPopup.SetVisiable(true);
+	return true;
+}
+
 void ImguiLayout::DrawImageConvertConfirm()
 {
 	auto& state = s_imageConvertConfirm;
