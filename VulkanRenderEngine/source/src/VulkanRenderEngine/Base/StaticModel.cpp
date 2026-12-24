@@ -393,6 +393,18 @@ StaticMeshInfo StaticModel::ProcessMesh(aiMesh* mesh, const aiScene* scene)
 		material->SetTwoSided(twoSided != 0);
 	}
 
+	// 把颜色按通道峰值归一化保存色相，峰值作为强度
+	aiColor3D ai_emissive(0.0f, 0.0f, 0.0f);
+	if (AI_SUCCESS == ai_material->Get(AI_MATKEY_COLOR_EMISSIVE, ai_emissive))
+	{
+		const float peak = std::max(ai_emissive.r, std::max(ai_emissive.g, ai_emissive.b));
+		if (peak > 1e-4f)
+		{
+			material->SetEmissionColor(glm::vec3(ai_emissive.r, ai_emissive.g, ai_emissive.b) / peak);
+			material->SetEmissionStrength(peak);
+		}
+	}
+
 	auto meshptr = std::make_shared<StaticMesh>(std::move(vertices), std::move(indices));
 
 	StaticMeshInfo info;

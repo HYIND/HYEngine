@@ -51,7 +51,9 @@ void to_json(Json& j, const MaterialProperties& p) {
 		{"IOR", p.IOR},
 		{"alphamode", p.alphamode},
 		{"maskthreshold", p.maskthreshold},
-		{"twosided", p.twosided}
+		{"twosided", p.twosided},
+		{"emissionColor", p.emissionColor},
+		{"emissionStrength", p.emissionStrength}
 	};
 }
 
@@ -66,6 +68,8 @@ void from_json(const Json& j, MaterialProperties& p) {
 	j.at("alphamode").get_to(p.alphamode);
 	j.at("maskthreshold").get_to(p.maskthreshold);
 	j.at("twosided").get_to(p.twosided);
+	if (j.contains("emissionColor")) j.at("emissionColor").get_to(p.emissionColor);
+	if (j.contains("emissionStrength")) j.at("emissionStrength").get_to(p.emissionStrength);
 }
 
 static bool LoadJsonFile(const std::string& filePath, Json& j)

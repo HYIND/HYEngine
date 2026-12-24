@@ -19,6 +19,7 @@
 #include "VulkanRenderEngine/VKContext.h"
 #include "VulkanRenderEngine/Base/AssimpGlmHelpers.h"
 
+#include <algorithm>
 #include <filesystem>
 
 namespace fs = std::filesystem;
@@ -433,6 +434,18 @@ void StaticModelFileAnalysis::ProcessMesh(aiMesh* mesh, const aiScene* scene, St
 		int twoSided = 0;
 		if (AI_SUCCESS == ai_material->Get(AI_MATKEY_TWOSIDED, twoSided))
 			temp.SetTwoSided(twoSided != 0);
+
+		// 把颜色按通道峰值归一化保存色相，峰值作为强度
+		aiColor3D ai_emissive(0.0f, 0.0f, 0.0f);
+		if (AI_SUCCESS == ai_material->Get(AI_MATKEY_COLOR_EMISSIVE, ai_emissive))
+		{
+			const float peak = std::max(ai_emissive.r, std::max(ai_emissive.g, ai_emissive.b));
+			if (peak > 1e-4f)
+			{
+				temp.SetEmissionColor(glm::vec3(ai_emissive.r, ai_emissive.g, ai_emissive.b) / peak);
+				temp.SetEmissionStrength(peak);
+			}
+		}
 
 		materialMeta->prop = temp.GetProperties();
 
