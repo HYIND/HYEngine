@@ -58,6 +58,7 @@ bool RendererUI::EnsureContext()
 
 	static const ImWchar glyphRanges[] = {
 		0x0020, 0x00FF,  // 基本拉丁 + 标点
+		0x221E, 0x221E,  // 无穷符号 ∞
 		0x4E00, 0x9FA5,  // 常用汉字（CJK 统一表意文字）
 		0
 	};
