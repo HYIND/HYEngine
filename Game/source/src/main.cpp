@@ -433,7 +433,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		std::string engineError;
 		if (!GameEngine::Instance().Initialize(&engineError))
 		{
-			MessageBoxA(hWnd, engineError.c_str(), "引擎初始化失败", MB_OK);
+			MessageBox(hWnd, Tool::UTF8ToWString(engineError).c_str(), L"引擎初始化失败", MB_OK);
 			DestroyWindow(hWnd);
 			break;
 		}
@@ -441,7 +441,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		std::string openProjectError;
 		if (!GameEngine::Instance().Runtime().OpenProject("temp/project2/TestFPSDemo.project", &openProjectError))
 		{
-			MessageBoxA(hWnd, openProjectError.c_str(), "项目初始化失败", MB_OK);
+			MessageBox(hWnd, Tool::UTF8ToWString(openProjectError).c_str(), L"项目初始化失败", MB_OK);
 			DestroyWindow(hWnd);
 			break;
 		}
@@ -449,7 +449,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		std::string renderError;
 		if (!GameEngine::Instance().CreateRenderer(static_cast<uint32_t>(rect.right - rect.left), static_cast<uint32_t>(rect.bottom - rect.top), &renderError))
 		{
-			MessageBoxA(hWnd, renderError.c_str(), "渲染初始化失败", MB_OK);
+			MessageBox(hWnd, Tool::UTF8ToWString(renderError).c_str(), L"渲染初始化失败", MB_OK);
 			DestroyWindow(hWnd);
 			break;
 		}
