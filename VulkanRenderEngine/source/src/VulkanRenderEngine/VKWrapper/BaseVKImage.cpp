@@ -456,6 +456,14 @@ void VKWrapper::PassImageStateRecord::EndRecord(const std::shared_ptr<VKWrapper:
 		if (!image)
 			continue;
 
+		// 只读资产贴图不参与补差：如果是 Pass 录制期间才懒创建并上传的（例如 RenderHelper::GetLTCMat /
+		// GetLTCAmp 这类函数内 static，首次绑定发生在 Pass Execute 里），UploadData 的布局切换会落进
+		// 本 Pass 的记录（声明态是创建前的 UNDEFINED），随后 MakeSampledImmutable 又把真实态直接改成
+		// SHADER_READ_ONLY 并置不可变。这里若继续按记录回写，会发出 SHADER_READ_ONLY→UNDEFINED 的非法屏障
+		// （VUID-VkImageMemoryBarrier-newLayout-01198），并把真实态覆盖回 TRANSFER_DST
+		if (image->IsSampledImmutable())
+			continue;
+
 		LockGuard imageGuard(image->m_imageState.lock);
 		auto& real = image->m_imageState.mips;
 		if (!image->m_image)
