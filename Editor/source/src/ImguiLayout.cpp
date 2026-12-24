@@ -65,11 +65,14 @@ char ImguiLayout::m_wantOpenProjectPathBuffer[1000];
 bool ImguiLayout::s_openSaveConfirmPopup = false;
 bool ImguiLayout::s_openNewProjectPopup = false;
 bool ImguiLayout::s_openStopPlayConfirmPopup = false;
+bool ImguiLayout::s_openSceneSwitchConfirmPopup = false;
 
 std::string ImguiLayout::m_selectedFolder;
 
 AssetImportPopup ImguiLayout::s_assetImportPopup;
 AssetGUID ImguiLayout::m_currentSceneAssetGuid;
+AssetGUID ImguiLayout::m_pendingSceneAssetGuid;
+AssetGUID ImguiLayout::m_pendingSceneToLoad;
 static std::string s_sceneSaveErrorMessage;
 static bool OpenProjectAndLoadDefaultScene(const std::string& filePath, ProjectManager* projectManager, EditorApp* editorApp)
 {
@@ -97,6 +100,9 @@ bool ImguiLayout::RequestProjectFlow(ProjectManager* projectManager, const std::
 {
 	m_pendingAction = action;
 	s_pendingNeedSaveConfirm = needSaveConfirm;
+	// 项目流程与场景切换互斥：清掉上一次没走完的场景切换目标
+	m_pendingSceneAssetGuid.clear();
+	m_pendingSceneToLoad.clear();
 
 	auto editorApp = EditorApp::Instance();
 	if (editorApp && editorApp->Scene().GetEditorState() != EditorWorldState::Editing) {
@@ -111,6 +117,36 @@ bool ImguiLayout::RequestProjectFlow(ProjectManager* projectManager, const std::
 
 	m_pendingAction.clear();
 	return false;
+}
+
+void ImguiLayout::RequestOpenScene(ProjectManager* projectManager, const AssetGUID& guid)
+{
+	if (guid.empty() || !projectManager || !projectManager->IsProjectOpen())
+		return;
+
+	auto database = projectManager->GetDatabase();
+	auto meta = database ? database->GetAssetMetaByGuid(guid) : nullptr;
+	if (!meta || meta->type != AssetType::Scene)
+		return;
+
+	// 已经在这个场景里：无需切换
+	if (guid == m_currentSceneAssetGuid)
+		return;
+
+	m_pendingSceneAssetGuid = guid;
+	m_pendingSceneToLoad.clear();
+	m_pendingAction.clear();
+
+	auto editorApp = EditorApp::Instance();
+	if (editorApp && editorApp->Scene().GetEditorState() != EditorWorldState::Editing)
+	{
+		// 运行 / 暂停态：先问要不要停止运行，停回编辑态后再问是否保存当前场景
+		m_pendingAction = "openScene";
+		s_openStopPlayConfirmPopup = true;
+		return;
+	}
+
+	s_openSceneSwitchConfirmPopup = true;
 }
 
 bool ImguiLayout::SaveCurrentScene(ProjectManager* projectManager)
@@ -447,6 +483,11 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 					if (projectManager->IsProjectOpen())
 						SaveProjectWithScene();
 				}
+				else if (m_pendingAction == "openScene") {
+					// 切场景：停止运行回到编辑态后，再询问是否先保存当前场景
+					m_pendingAction = "";
+					s_openSceneSwitchConfirmPopup = true;
+				}
 				else if (s_pendingNeedSaveConfirm && projectManager->IsProjectOpen()) {
 					// 有项目才需要问未保存变更；pendingAction 原样留给后续确认流程
 					s_openSaveConfirmPopup = true;
@@ -461,6 +502,7 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 				ImGui::CloseCurrentPopup();
 				s_openStopPlayConfirmPopup = false;
 				m_pendingAction = "";
+				m_pendingSceneAssetGuid.clear();
 			}
 			ImGui::EndPopup();
 		}
@@ -491,6 +533,44 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 				ImGui::CloseCurrentPopup();
 				m_pendingAction = "";
 				s_openSaveConfirmPopup = false;
+			}
+			ImGui::EndPopup();
+		}
+		};
+
+	auto SceneSwitchConfirmPopup = [&]()->void {
+		ImGui::OpenPopup("SceneSwitchConfirmPopup");
+		if (ImGui::BeginPopupModal("SceneSwitchConfirmPopup", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+			ImGui::Text("是否先保存当前场景？");
+			ImGui::TextDisabled("切换场景后，当前场景未保存的修改将丢失。");
+
+			auto confirmLoad = [&]()->void {
+				m_pendingSceneToLoad = m_pendingSceneAssetGuid;
+				m_pendingSceneAssetGuid.clear();
+				};
+
+			bool close = false;
+			if (ImGui::Button("保存", ImVec2(120, 0))) {
+				// 保存失败（或用"另存为"时被取消）就不切换，留在当前场景
+				if (SaveCurrentScene(projectManager))
+					confirmLoad();
+				else
+					m_pendingSceneAssetGuid.clear();
+				close = true;
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("不保存", ImVec2(120, 0))) {
+				confirmLoad();
+				close = true;
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("取消", ImVec2(120, 0))) {
+				m_pendingSceneAssetGuid.clear();
+				close = true;
+			}
+			if (close) {
+				ImGui::CloseCurrentPopup();
+				s_openSceneSwitchConfirmPopup = false;
 			}
 			ImGui::EndPopup();
 		}
@@ -691,6 +771,9 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 
 	if (s_openStopPlayConfirmPopup) {
 		StopPlayConfirmPopup();
+	}
+	if (s_openSceneSwitchConfirmPopup) {
+		SceneSwitchConfirmPopup();
 	}
 	if (s_openSaveConfirmPopup) {
 		SaveConfirmPopup();
@@ -1194,11 +1277,7 @@ void ImguiLayout::HandleAssetDrop(const AssetMeta& meta, EditorApp* editorApp, P
 	}
 	case AssetType::Scene:
 	{
-		if (editorApp->Scene().LoadSceneAsset(meta.guid))
-		{
-			m_currentSceneAssetGuid = meta.guid;
-			selectedEntity = Entity();
-		}
+		RequestOpenScene(projectManager, meta.guid);
 		break;
 	}
 	case AssetType::Audio:
@@ -1349,7 +1428,7 @@ void ImguiLayout::ApplyAudioAsset(Entity target, const AssetMeta& meta)
 		source->audioGuid = guid;
 		source->info.reset();
 		source->Stop();
-	};
+		};
 	if (world->isRunning())
 		world->SubmitCommand(assign).get();
 	else

@@ -53,6 +53,11 @@ public:
 	static bool RequestSpriteFromTexture(const AssetGUID& textureGuid, ProjectManager* projectManager, std::function<void(const AssetMeta&)> onCreated = {});
 	static bool RequestTextureFromSprite(const AssetGUID& spriteGuid, ProjectManager* projectManager, std::function<void(const AssetMeta&)> onCreated = {});
 
+	// 切换场景的统一入口（双击/右键打开/拖放到视口）：
+	//   运行/暂停态先询问是否停止运行回到编辑态 -> 询问是否先保存当前场景 -> 帧末真正加载场景。
+	// 真正加载推迟到 DrawSceneView 末尾（释放世界访问之后）执行，结果放到 m_pendingSceneToLoad。
+	static void RequestOpenScene(ProjectManager* projectManager, const AssetGUID& guid);
+
 private:
 	static bool RequestProjectFlow(ProjectManager* projectManager, const std::string& action, bool needSaveConfirm);
 
@@ -82,6 +87,7 @@ public:
 	static bool s_openNewProjectPopup;
 	static bool s_openStopPlayConfirmPopup;
 	static bool s_pendingNeedSaveConfirm;
+	static bool s_openSceneSwitchConfirmPopup;	// 切换场景前「是否先保存当前场景」询问框
 
 	static AssetType importAssetType;
 
@@ -89,4 +95,6 @@ public:
 
 	static AssetImportPopup s_assetImportPopup;
 	static AssetGUID m_currentSceneAssetGuid;
+	static AssetGUID m_pendingSceneAssetGuid;	// 正在询问是否保存的目标场景
+	static AssetGUID m_pendingSceneToLoad;		// 确认后在 DrawSceneView 末尾加载的目标场景
 };

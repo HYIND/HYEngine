@@ -2395,7 +2395,6 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 {
 	// The viewport cannot hold World access while waiting for a rendered image.
 	World* const viewportWorld = editorApp->GetWorld();
-	std::optional<AssetGUID> pendingScene;
 	std::unique_ptr<World::EditorAccess> worldAccess;
 	auto acquireWorld = [&] {
 		if (viewportWorld && !worldAccess)
@@ -2803,7 +2802,7 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 					if (auto meta = projectManager->GetDatabase()->GetAssetMetaByGuid(guid))
 					{
 						if (meta->type == AssetType::Scene)
-							pendingScene = guid;
+							RequestOpenScene(projectManager, guid);
 						else
 						{
 							const ViewportDropTarget target = ResolveDropTarget(editorApp, dropMouse, viewportPos, viewportSize);
@@ -3096,10 +3095,16 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 	DrawMultiDeleteConfirm(editorApp);
 	worldAccess.reset();
 	// Scene loading destroys the old World, so do it after releasing access.
-	if (pendingScene && editorApp->Scene().LoadSceneAsset(*pendingScene))
+	// 目标场景由 RequestOpenScene 在保存确认 / 停止运行确认之后放入 m_pendingSceneToLoad
+	if (!m_pendingSceneToLoad.empty())
 	{
-		m_currentSceneAssetGuid = *pendingScene;
-		selectedEntity = Entity();
+		const AssetGUID sceneToLoad = m_pendingSceneToLoad;
+		m_pendingSceneToLoad.clear();
+		if (editorApp->Scene().LoadSceneAsset(sceneToLoad))
+		{
+			m_currentSceneAssetGuid = sceneToLoad;
+			selectedEntity = Entity();
+		}
 	}
 }
 void ImguiLayout::DrawStatusBar(EditorApp* editorApp)

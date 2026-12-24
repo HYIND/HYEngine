@@ -946,9 +946,15 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 			}
 		}
 
-		static auto OpenFile = [](AssetMeta* meta, const fs::path& fullFilePath)
+		auto OpenFile = [projectManager](AssetMeta* meta, const fs::path& fullFilePath)
 			{
 				bool isAssetFile = meta != nullptr;
+				if (isAssetFile && meta->type == AssetType::Scene)
+				{
+					// 切换场景：统一走 RequestOpenScene（运行态先停、切换前询问是否保存当前场景）
+					ImguiLayout::RequestOpenScene(projectManager, meta->guid);
+					return;
+				}
 				if (isAssetFile && meta->type == AssetType::Audio)
 				{
 					AudioAssetEditor::Open(meta->guid);

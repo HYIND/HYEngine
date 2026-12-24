@@ -2518,6 +2518,9 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light)
 			bool& radiusUseDefault = point ? point->radiusUseDefault : spot ? spot->radiusUseDefault : area->radiusUseDefault;
 			PanelRows::Row("Radius", "光照范围半径（米，范围 >= 0.1，默认 300）。\n勾选右侧开关（默认值）：忽略这里的数值，按光强自动解析算出（sqrt(强度 / (π × 0.005))）；\n取消勾选：使用这里的设定值");
 			ImGui::BeginDisabled(radiusUseDefault);
+			// 给右侧的“默认值”勾选框留出宽度，否则 DragFloat 占满整列会把勾选框挤出可视区域
+			const float radiusCheckboxWidth = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
+			ImGui::SetNextItemWidth(-(radiusCheckboxWidth + ImGui::GetStyle().ItemSpacing.x));
 			changed |= ImGui::DragFloat("##Radius", &radius, 0.1f, __LightDataDefault::__min_lightRadius, 1.0e6f, "%.2f m", kClamp);
 			ImGui::EndDisabled();
 			ImGui::SameLine();
