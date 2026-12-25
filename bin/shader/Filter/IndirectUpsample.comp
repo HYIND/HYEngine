@@ -65,59 +65,71 @@ void main()
     float planeScale = viewDepth * 0.01 + 1e-4;
 
     ivec2 lowSize = textureSize(lowResImage, 0);
-    vec2 uv = (vec2(coord) + 0.5) / vec2(fullSize);
-    vec2 lowPos = uv * vec2(lowSize) - 0.5;
-    ivec2 base = ivec2(floor(lowPos));
-    vec2 f = lowPos - vec2(base);
-
     bool split = mode == 3u || mode == 4u;
+    vec3 color = vec3(0.0);
+    vec3 specular = vec3(0.0);
 
-    vec3 sum = vec3(0.0);
-    vec3 specularSum = vec3(0.0);
-    float weightSum = 0.0;
-    vec3 fallback = vec3(0.0);
-    vec3 specularFallback = vec3(0.0);
-    float bestScore = 1e30;
-
-    for (int i = 0; i < 4; ++i)
+    if (all(greaterThanEqual(lowSize, fullSize)))
     {
-        ivec2 offset = ivec2(i & 1, i >> 1);
-        ivec2 tap = clamp(base + offset, ivec2(0), lowSize - 1);
-        vec2 tapUV = (vec2(tap) + 0.5) / vec2(lowSize);
-
-        float tapDepth = textureLod(depthMap, tapUV, 0.0).r;
-        if (tapDepth >= kSkyDepth)
-            continue;
-
-        vec4 tapPosition = textureLod(gPosition, tapUV, 0.0);
-        vec3 tapP = tapPosition.xyz;
-        vec3 tapN = UnpackGeometryNormal(tapPosition.w);
-        vec3 tapColor = texelFetch(lowResImage, tap, 0).rgb;
-        vec3 tapSpecular = split ? texelFetch(lowResSpecularImage, tap, 0).rgb : vec3(0.0);
-
-        float planeDistance = abs(dot(N, tapP - P));
-        float normalDot = max(dot(N, tapN), 0.0);
-
-        vec2 bil = mix(1.0 - f, f, vec2(offset));
-        float w = bil.x * bil.y
-                * exp(-planeDistance / planeScale)
-                * pow(normalDot, 32.0);
-
-        sum += tapColor * w;
-        specularSum += tapSpecular * w;
-        weightSum += w;
-
-        float score = planeDistance / planeScale + (1.0 - normalDot) * 8.0;
-        if (score < bestScore)
-        {
-            bestScore = score;
-            fallback = tapColor;
-            specularFallback = tapSpecular;
-        }
+        ivec2 src = ivec2((vec2(coord) + 0.5) * vec2(lowSize) / vec2(fullSize));
+        color = texelFetch(lowResImage, src, 0).rgb;
+        if (split)
+            specular = texelFetch(lowResSpecularImage, src, 0).rgb;
     }
+    else
+    {
+        vec2 uv = (vec2(coord) + 0.5) / vec2(fullSize);
+        vec2 lowPos = uv * vec2(lowSize) - 0.5;
+        ivec2 base = ivec2(floor(lowPos));
+        vec2 f = lowPos - vec2(base);
 
-    vec3 color = weightSum > 1e-4 ? sum / weightSum : fallback;
-    vec3 specular = weightSum > 1e-4 ? specularSum / weightSum : specularFallback;
+        vec3 sum = vec3(0.0);
+        vec3 specularSum = vec3(0.0);
+        float weightSum = 0.0;
+        vec3 fallback = vec3(0.0);
+        vec3 specularFallback = vec3(0.0);
+        float bestScore = 1e30;
+
+        for (int i = 0; i < 4; ++i)
+        {
+            ivec2 offset = ivec2(i & 1, i >> 1);
+            ivec2 tap = clamp(base + offset, ivec2(0), lowSize - 1);
+            vec2 tapUV = (vec2(tap) + 0.5) / vec2(lowSize);
+
+            float tapDepth = textureLod(depthMap, tapUV, 0.0).r;
+            if (tapDepth >= kSkyDepth)
+                continue;
+
+            vec4 tapPosition = textureLod(gPosition, tapUV, 0.0);
+            vec3 tapP = tapPosition.xyz;
+            vec3 tapN = UnpackGeometryNormal(tapPosition.w);
+            vec3 tapColor = texelFetch(lowResImage, tap, 0).rgb;
+            vec3 tapSpecular = split ? texelFetch(lowResSpecularImage, tap, 0).rgb : vec3(0.0);
+
+            float planeDistance = abs(dot(N, tapP - P));
+            float normalDot = max(dot(N, tapN), 0.0);
+
+            vec2 bil = mix(1.0 - f, f, vec2(offset));
+            float w = bil.x * bil.y
+                    * exp(-planeDistance / planeScale)
+                    * pow(normalDot, 32.0);
+
+            sum += tapColor * w;
+            specularSum += tapSpecular * w;
+            weightSum += w;
+
+            float score = planeDistance / planeScale + (1.0 - normalDot) * 8.0;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                fallback = tapColor;
+                specularFallback = tapSpecular;
+            }
+        }
+
+        color = weightSum > 1e-4 ? sum / weightSum : fallback;
+        specular = weightSum > 1e-4 ? specularSum / weightSum : specularFallback;
+    }
 
     if (mode == 1u || mode == 2u || mode == 3u || mode == 5u)
     {
