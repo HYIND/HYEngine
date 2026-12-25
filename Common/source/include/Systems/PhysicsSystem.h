@@ -159,6 +159,10 @@ public:
 	std::vector<RaycastHit> raycastAll(const glm::vec3& start, const glm::vec3& end,
 		int collisionFilterGroup, int collisionFilterMask);
 
+	// 设置动态刚体运动
+	bool setDynamicHorizontalVelocity(Entity entity, const glm::vec3& velocity);
+	bool setDynamicRotation(Entity entity, const glm::quat& rotation);
+
 	// 碰撞体调试显示：把要画的线段收集到 out（会先清空）。必须在场景线程调用
 	void CollectDebugLines(const PhysicsDebugDrawOptions& options, PhysicsDebugLines& out);
 
@@ -174,8 +178,6 @@ private:
 	void createRigidBody(Entity entity, Physics& physics, Transform& trans, PhysicsRuntime& runtime);
 	void createCharacter(Entity entity, Physics& physics, Transform& trans, PhysicsRuntime& runtime);
 
-	void updateRigidBody(Physics& physics, PhysicsRuntime& runtime);
-	void updateCharacter(Physics& physics, PhysicsRuntime& runtime);
 
 private:
 	btDiscreteDynamicsWorld* phyWorld;

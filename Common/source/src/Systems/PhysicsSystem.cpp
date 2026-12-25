@@ -7,7 +7,6 @@
 #include <cstring>
 #include <unordered_set>
 #include <chrono>
-#include <functional>
 #include "Systems/ScriptSystem.h"
 #include "bullet/LinearMath/btConvexHullComputer.h"
 
@@ -27,6 +26,11 @@ static btVector3 GlmToBullet(const glm::vec3& v) {
 
 static btQuaternion GlmToBullet(const glm::quat& q) {
 	return btQuaternion(q.x, q.y, q.z, q.w);
+}
+
+static const CollisionShape::ChildShape* FirstCharacterShape(const Physics& physics)
+{
+	return physics.collisionShape.children.empty() ? nullptr : physics.collisionShape.children.front().get();
 }
 
 class RaycastCallback : public btCollisionWorld::RayResultCallback
@@ -516,27 +520,63 @@ std::vector<RaycastHit> PhysicsSystem::raycastAll(const glm::vec3& start, const 
 	return results;
 }
 
+bool PhysicsSystem::setDynamicHorizontalVelocity(Entity entity, const glm::vec3& velocity)
+{
+	auto* runtime = entity.tryGetComponent<PhysicsRuntime>();
+	if (!runtime || !runtime->body || runtime->body->isStaticOrKinematicObject())
+		return false;
+
+	btVector3 current = runtime->body->getLinearVelocity();
+	current.setX(velocity.x);
+	current.setZ(velocity.z);
+	runtime->body->setLinearVelocity(current);
+	runtime->body->activate(true);
+	return true;
+}
+
+bool PhysicsSystem::setDynamicRotation(Entity entity, const glm::quat& rotation)
+{
+	auto* runtime = entity.tryGetComponent<PhysicsRuntime>();
+	if (!runtime || !runtime->body || runtime->body->isStaticOrKinematicObject())
+		return false;
+
+	btTransform transform = runtime->body->getWorldTransform();
+	transform.setRotation(GlmToBullet(rotation));
+	runtime->body->setWorldTransform(transform);
+	if (runtime->motionState)
+		runtime->motionState->setWorldTransform(transform);
+	runtime->body->setInterpolationWorldTransform(transform);
+	runtime->body->activate(true);
+	phyWorld->updateSingleAabb(runtime->body);
+	return true;
+}
+
 void PhysicsSystem::checkNewEntity()
 {
 	auto entities = m_world->getEntitiesWith<Physics, Transform>();
 	for (auto entity : entities)
 	{
-		if (!entity.hasComponent<PhysicsRuntime>())
-		{
-			auto& physics = entity.getComponent<Physics>();
-			if (physics.collisionShape.children.empty())
-				continue;
+		auto& physics = entity.getComponent<Physics>();
+		auto* runtime = entity.tryGetComponent<PhysicsRuntime>();
+		if (runtime && !physics.forceRecalculate)
+			continue;
 
-			// 初始物理体用世界位姿创建（实体可以挂在父节点下）
-			glm::vec3 worldPosition;
-			glm::quat worldRotation;
-			glm::vec3 worldScale;
-			if (!m_world->GetWorldTransformNow(entity, worldPosition, worldRotation, worldScale))
-				continue;
-			Transform worldTrans(worldPosition, worldRotation, worldScale);
-			auto& runtime = entity.addComponent<PhysicsRuntime>();
-			createBody(entity, physics, worldTrans, runtime);
-		}
+		if (runtime)
+			entity.removeComponent<PhysicsRuntime>();
+		physics.forceRecalculate = false;
+		if (physics.collisionShape.children.empty())
+			continue;
+
+		// 初始物理体或显式 forceRecalculate 时用当前定义重建。
+		glm::vec3 worldPosition;
+		glm::quat worldRotation;
+		glm::vec3 worldScale;
+		if (!m_world->GetWorldTransformNow(entity, worldPosition, worldRotation, worldScale))
+			continue;
+		Transform worldTrans(worldPosition, worldRotation, worldScale);
+		auto& newRuntime = entity.addComponent<PhysicsRuntime>();
+		createBody(entity, physics, worldTrans, newRuntime);
+		physics.forceRecalculate = false;
 	}
 }
 
@@ -562,7 +602,13 @@ void PhysicsSystem::syncWorldToPhysics()
 			if (runtime.ghostObject)
 			{
 				btTransform currentTrans = runtime.ghostObject->getWorldTransform();
-				currentTrans.setRotation(GlmToBullet(worldRotation));
+				const auto* characterShape = FirstCharacterShape(physics);
+				const glm::vec3 shapeOffset = characterShape
+					? worldRotation * (characterShape->position * worldScale) : glm::vec3(0.0f);
+				const glm::quat shapeRotation = characterShape
+					? worldRotation * characterShape->rotation : worldRotation;
+				currentTrans.setOrigin(GlmToBullet(worldPosition + shapeOffset));
+				currentTrans.setRotation(GlmToBullet(shapeRotation));
 				runtime.ghostObject->setWorldTransform(currentTrans);
 				if (!runtime.ghostObject->isActive())
 					runtime.ghostObject->activate(true);
@@ -600,8 +646,16 @@ void PhysicsSystem::syncWorldToPhysics()
 			}
 			if (runtime.ghostObject)
 			{
-				runtime.ghostObject->setWorldTransform(newTrans);
-				runtime.ghostObject->setInterpolationWorldTransform(newTrans);
+				btTransform ghostTrans = newTrans;
+				const auto* characterShape = FirstCharacterShape(physics);
+				const glm::vec3 shapeOffset = characterShape
+					? worldRotation * (characterShape->position * worldScale) : glm::vec3(0.0f);
+				const glm::quat shapeRotation = characterShape
+					? worldRotation * characterShape->rotation : worldRotation;
+				ghostTrans.setOrigin(GlmToBullet(worldPosition + shapeOffset));
+				ghostTrans.setRotation(GlmToBullet(shapeRotation));
+				runtime.ghostObject->setWorldTransform(ghostTrans);
+				runtime.ghostObject->setInterpolationWorldTransform(ghostTrans);
 				runtime.ghostObject->activate(true);
 				phyWorld->updateSingleAabb(runtime.ghostObject);
 			}
@@ -633,78 +687,6 @@ void PhysicsSystem::syncWorldToPhysics()
 					compound->recalculateLocalAabb();
 				}
 			}
-		}
-
-		if (physics.forceRecalculate)
-		{
-			auto clearShapeState = [&](PhysicsRuntime& runtime)
-				{
-					if (runtime.motionState)
-					{
-						delete runtime.motionState;
-						runtime.motionState = nullptr;
-					}
-					for (auto ptr : runtime.childShapePtrs)
-						DeleteCollisionShape(ptr);
-					runtime.childShapePtrs.clear();
-					if (runtime.shapePtr)
-					{
-						DeleteCollisionShape(runtime.shapePtr);
-						runtime.shapePtr = nullptr;
-					}
-				};
-			auto clearCharacter = [&](PhysicsRuntime& runtime)
-				{
-					if (runtime.character || runtime.ghostObject)
-					{
-						if (runtime.character)
-						{
-							phyWorld->removeAction(runtime.character);
-							delete runtime.character;
-							runtime.character = nullptr;
-						}
-						if (runtime.ghostObject)
-						{
-							phyWorld->removeCollisionObject(runtime.ghostObject);
-							delete runtime.ghostObject;
-							runtime.ghostObject = nullptr;
-						}
-						clearShapeState(runtime);
-					}
-				};
-			auto clearRigidBody = [&](PhysicsRuntime& runtime)
-				{
-					if (runtime.body)
-					{
-						phyWorld->removeRigidBody(runtime.body);
-						delete runtime.body;
-						runtime.body = nullptr;
-						clearShapeState(runtime);
-					}
-				};
-
-			if (!physics.isCharacter)
-			{
-				if (runtime.character || runtime.ghostObject)
-					clearCharacter(runtime);
-
-				if (runtime.body)
-					updateRigidBody(physics, runtime);
-				else
-					createBody(entity, physics, worldTrans, runtime);
-			}
-			else
-			{
-				if (runtime.body)
-					clearRigidBody(runtime);
-
-				if (runtime.character && runtime.ghostObject)
-					updateCharacter(physics, runtime);
-				else
-					createBody(entity, physics, worldTrans, runtime);
-			}
-
-			physics.forceRecalculate = false;
 		}
 
 	}
@@ -779,7 +761,10 @@ void PhysicsSystem::syncPhysicsToWorld()
 		// ========================================
 		if (physics.isCharacter && runtime.ghostObject) {
 			btTransform bulletTrans = runtime.ghostObject->getWorldTransform();
-			worldPosition = BulletToGlm(bulletTrans.getOrigin());
+			const auto* characterShape = FirstCharacterShape(physics);
+			const glm::vec3 shapeOffset = characterShape
+				? worldRotation * (characterShape->position * worldScale) : glm::vec3(0.0f);
+			worldPosition = BulletToGlm(bulletTrans.getOrigin()) - shapeOffset;
 			//worldRotation = BulletToGlm(bulletTrans.getRotation());
 			dirty = true;
 		}
@@ -911,8 +896,13 @@ void PhysicsSystem::createCharacter(Entity entity, Physics& physics, Transform& 
 
 	btTransform startTransform;
 	startTransform.setIdentity();
-	startTransform.setOrigin(GlmToBullet(trans.position));
-	startTransform.setRotation(GlmToBullet(trans.rotation));
+	const auto* characterShape = FirstCharacterShape(physics);
+	const glm::vec3 shapeOffset = characterShape
+		? trans.rotation * (characterShape->position * trans.scale) : glm::vec3(0.0f);
+	const glm::quat shapeRotation = characterShape
+		? trans.rotation * characterShape->rotation : trans.rotation;
+	startTransform.setOrigin(GlmToBullet(trans.position + shapeOffset));
+	startTransform.setRotation(GlmToBullet(shapeRotation));
 	ghost->setWorldTransform(startTransform);
 
 	runtime.ghostObject = ghost;
@@ -946,97 +936,6 @@ void PhysicsSystem::createCharacter(Entity entity, Physics& physics, Transform& 
 
 	// 存储 Entity 指针用于碰撞回调
 	ghost->setUserPointer(new Entity(entity));
-}
-
-void PhysicsSystem::updateRigidBody(Physics& physics, PhysicsRuntime& runtime)
-{
-	if (!runtime.body || !runtime.shapePtr)
-		return;
-
-	phyWorld->removeRigidBody(runtime.body);
-
-	float mass = physics.mass;
-	btVector3 localInertia(0, 0, 0);
-
-	if (physics.bodyType == Physics::BodyType::Static || physics.bodyType == Physics::BodyType::Kinematic)
-		mass = 0.f;
-
-	if (physics.bodyType == Physics::BodyType::Dynamic && !physics.fixedRotation)
-		runtime.shapePtr->calculateLocalInertia(mass, localInertia);
-
-	auto& body = runtime.body;
-
-	body->setFriction(physics.friction);
-	body->setRestitution(physics.restitution);
-	body->setRollingFriction(physics.rollingFriction);
-	body->setMassProps(mass, localInertia);
-	body->updateInertiaTensor();
-
-	auto flags = mass > 0.f ? btCollisionObject::CF_DYNAMIC_OBJECT : btCollisionObject::CF_STATIC_OBJECT;
-	body->setCollisionFlags(flags);
-
-	if (physics.bodyType == Physics::BodyType::Kinematic)
-		body->setCollisionFlags(body->getCollisionFlags() | btCollisionObject::CF_KINEMATIC_OBJECT);
-	if (physics.isSensor)
-		body->setCollisionFlags(body->getCollisionFlags() | btCollisionObject::CF_NO_CONTACT_RESPONSE);
-	if (!physics.allowSleep || physics.bodyType == Physics::BodyType::Kinematic)
-		body->setActivationState(DISABLE_DEACTIVATION);
-	else
-		body->setActivationState(ACTIVE_TAG);
-
-	body->activate(true);
-
-	if (physics.isBullet) {
-		body->setCcdMotionThreshold(1.f);
-
-		btTransform trans;
-		trans.setIdentity();
-		btVector3 aabbmin, aabbmax;
-		runtime.shapePtr->getAabb(trans, aabbmin, aabbmax);
-		btVector3 aabbsize = aabbmax - aabbmin;
-		float maxSize = std::max(aabbsize.x(), std::max(aabbsize.y(), aabbsize.z()));
-		body->setCcdSweptSphereRadius(maxSize * 0.5f);
-	}
-	else
-	{
-		body->setCcdMotionThreshold(0.f);
-		body->setCcdSweptSphereRadius(0.f);
-	}
-
-	body->setLinearVelocity(btVector3(0, 0, 0));
-	body->setAngularVelocity(btVector3(0, 0, 0));
-
-	phyWorld->addRigidBody(runtime.body);
-}
-
-void PhysicsSystem::updateCharacter(Physics& physics, PhysicsRuntime& runtime)
-{
-
-	auto& character = runtime.character;
-	auto& ghost = runtime.ghostObject;
-
-	phyWorld->removeAction(character);
-
-	ghost->setCollisionFlags(btCollisionObject::CF_CHARACTER_OBJECT);
-	if (physics.bodyType == Physics::BodyType::Kinematic)
-		ghost->setCollisionFlags(ghost->getCollisionFlags() | btCollisionObject::CF_KINEMATIC_OBJECT);
-	if (physics.isSensor)
-		ghost->setCollisionFlags(ghost->getCollisionFlags() | btCollisionObject::CF_NO_CONTACT_RESPONSE);
-	if (!physics.allowSleep || physics.bodyType == Physics::BodyType::Kinematic)
-		ghost->setActivationState(DISABLE_DEACTIVATION);
-	else
-		ghost->setActivationState(ACTIVE_TAG);
-
-	ghost->activate(true);
-
-	character->setStepHeight(physics.stepHeight);
-	character->setJumpSpeed(physics.jumpSpeed);
-	character->setFallSpeed(-phyWorld->getGravity().y() * 4.f);
-	character->setMaxSlope(glm::radians(physics.maxSlope));
-	character->setGravity(phyWorld->getGravity());
-	character->setMaxPenetrationDepth(physics.maxPenetrationDepth);
-
-	phyWorld->addAction(character);
 }
 
 // ======================== 碰撞体调试显示 ========================
