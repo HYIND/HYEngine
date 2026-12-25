@@ -55,7 +55,7 @@ public:
 
 	IComponent* tryGetComponentByTypeID(ComponentTypeID typeId) const;
 
-private:
+public:
 	static constexpr EntityID INVALID_ID = std::numeric_limits<EntityID>::max();
 
 private:

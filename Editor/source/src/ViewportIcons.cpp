@@ -18,9 +18,6 @@
 
 namespace
 {
-	// Entity::INVALID_ID 是私有的，这里用同一个值表示「没有实体」
-	constexpr EntityID kNoEntity = std::numeric_limits<EntityID>::max();
-
 	enum class IconKind : uint8_t
 	{
 		DirLight, PointLight, SpotLight, AreaLight, Camera, DDGIVolume, Effect, Audio, Empty
@@ -28,7 +25,7 @@ namespace
 
 	struct IconItem
 	{
-		EntityID id = kNoEntity;
+		EntityID id = Entity::INVALID_ID;
 		glm::vec3 position = glm::vec3(0.0f);
 		IconKind kind = IconKind::Empty;
 		std::string name;
@@ -48,7 +45,7 @@ namespace
 	// 本帧画出来的图标（界面线程独占）
 	struct ScreenIcon
 	{
-		EntityID id = kNoEntity;
+		EntityID id = Entity::INVALID_ID;
 		ImVec2 min, max;
 		float depth = 0.0f;			// 到相机的距离，点选取最近的
 	};
@@ -315,7 +312,7 @@ namespace ViewportIcons
 		// 被别的窗口挡住时不算悬停（不高亮、不出提示）
 		const bool mouseInViewport = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)
 			&& mouse.x >= viewportPos.x && mouse.y >= viewportPos.y && mouse.x < vpMax.x && mouse.y < vpMax.y;
-		EntityID hoveredId = kNoEntity;
+		EntityID hoveredId = Entity::INVALID_ID;
 		float hoveredDepth = 0.0f;
 		const IconItem* hoveredItem = nullptr;
 		s_screenIcons.reserve(visible.size());
