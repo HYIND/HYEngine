@@ -617,7 +617,8 @@ void PhysicsSystem::syncWorldToPhysics()
 			// 从 Movement 组件读取输入
 			if (auto* move = entity.tryGetComponent<Movement>())
 			{
-				float stepDisplacement = physics.walkSpeed * fixedTimeStep;
+				// walkSpeed 是基准（跑动）速度；走路时由 Movement::speedScale 缩放。
+				float stepDisplacement = physics.walkSpeed * move->speedScale * fixedTimeStep;
 				btVector3 walkDir = GlmToBullet(worldRotation * move->currentMoveDirection * stepDisplacement);
 				runtime.character->setWalkDirection(walkDir);
 

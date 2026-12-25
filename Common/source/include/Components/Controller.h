@@ -35,10 +35,11 @@ struct Controller :public IComponent
 	float pitch = 0.0f;     // 垂直旋转增量（鼠标）
 	float mouseSensitivity = 0.8f;
 
-	// 攻击意图
+	// 攻击 / 移动意图
 	bool wantToFire = false;	// 是否想射击
 	bool wantToJump = false;	// 是否想跳跃
-	bool wantToReload = false;	// 是否想跳跃
+	bool wantToReload = false;	// 是否想换弹
+	bool wantToSprint = false;	// 是否按住 Shift 跑动
 
 	int numberPress = -1;
 
@@ -48,6 +49,7 @@ struct Controller :public IComponent
 	void setWantToFire(bool enabled) { wantToFire = enabled; }
 	void setWantToJump(bool enabled) { wantToJump = enabled; }
 	void setWantToReload(bool enabled) { wantToReload = enabled; }
+	void setWantToSprint(bool enabled) { wantToSprint = enabled; }
 	void setNumberPress(int number) { numberPress = number; }
 
 	bool getWantToForWard() const { return forwardBackward == ForwardBackward::FORWARD; }
@@ -59,6 +61,7 @@ struct Controller :public IComponent
 	bool getWantToFire() const { return wantToFire; }
 	bool getWantToJump() const { return wantToJump; }
 	bool getWantToReload() const { return wantToReload; }
+	bool getWantToSprint() const { return wantToSprint; }
 	int getNumberPress() const { return numberPress; }
 
 	void addMouseDelta(float mouseDeltaX, float mouseDeltaY)

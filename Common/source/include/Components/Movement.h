@@ -12,6 +12,10 @@ struct HY_ENGINE_API Movement :public IComponent
 	bool currentWantJump = false;
 	bool canJump = true;
 
+	// 运行时 locomotion 状态（不参与场景序列化，engine.movement codec 只存 canJump）
+	float speedScale = 1.0f;	// 相对 Physics::walkSpeed 的速度比例：走 <1，跑 =1
+	bool isSprinting = false;	// 当前是否处于跑动状态，供枪械摆动等表现层读取
+
 	Movement() {}
 
 	void setCurrentMoveDirection(const glm::vec3& dir)

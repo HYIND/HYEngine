@@ -24,7 +24,7 @@ inline void SyncPlayerInput(PlayerInput& input, const EngineInputFrame& frame)
     input.setMouseInput(static_cast<int>(frame.mouseDeltaX), static_cast<int>(frame.mouseDeltaY));
 }
 
-// 引擎自带 Controller 的默认映射：WASD 走位、Z/X 升降、空格跳、R 换弹、鼠标左键开火、数字键 0-9。
+// 引擎自带 Controller 的默认映射：WASD 走位、Z/X 升降、空格跳、Shift 跑动、R 换弹、鼠标左键开火、数字键 0-9。
 // 这是"默认实现"的约定，不是引擎规则 —— 自定义 Controller 不要调这个函数，
 inline void ApplyDefaultControllerInput(const PlayerInput& input, Controller& controller)
 {
@@ -52,6 +52,7 @@ inline void ApplyDefaultControllerInput(const PlayerInput& input, Controller& co
         controller.setUpDown(up ? Controller::UpDown::UP : Controller::UpDown::DOWN);
 
     controller.setWantToJump(input.IsDown(EngineKey::Space));
+    controller.setWantToSprint(input.IsDown(EngineKey::LeftShift) || input.IsDown(EngineKey::RightShift));
     controller.setWantToFire(input.IsDown(EngineKey::MouseLeft));
     controller.setWantToReload(input.IsDown(EngineKey::R));
 
