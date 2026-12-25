@@ -834,7 +834,56 @@ bool ProjectManager::DeleteAsset(const AssetGUID& guid)
 
 bool ProjectManager::RenameAsset(const AssetGUID& guid, const AssetPath& newName)
 {
-	return false;
+	if (!m_isOpen || guid.empty() || newName.empty())
+		return false;
+
+	auto currentMeta = m_database->GetAssetMetaByGuid(guid);
+	if (!currentMeta)
+		return false;
+
+	fs::path oldRelative = fs::path(currentMeta->path).lexically_normal();
+	fs::path newRelative = fs::path(newName).lexically_normal();
+	if (oldRelative.empty() || newRelative.empty() || oldRelative.is_absolute() || newRelative.is_absolute())
+		return false;
+	for (const auto& part : newRelative)
+		if (part == "..") return false;
+
+	// This API handles renaming a single registered asset. Moving between folders
+	// needs a separate operation that also repairs source-path references.
+	if (oldRelative.parent_path() != newRelative.parent_path())
+		return false;
+	if (oldRelative == newRelative)
+		return true;
+	if (auto existingMeta = m_database->GetAssetMetaByPath(newRelative.generic_string());
+		existingMeta && existingMeta->guid != guid)
+		return false;
+
+	const fs::path oldFull = fs::path(GetProjectFolderFullPath()) / oldRelative;
+	const fs::path newFull = fs::path(GetProjectFolderFullPath()) / newRelative;
+	std::error_code ec;
+	if (!fs::is_regular_file(oldFull, ec) || ec || fs::exists(newFull, ec) || ec)
+		return false;
+
+	try
+	{
+		fs::rename(oldFull, newFull);
+		AssetMeta updated = *currentMeta;
+		updated.path = newRelative.generic_string();
+		updated.name = newRelative.filename().string();
+		if (!m_database->UpdateAssetMeta(guid, updated) || !SaveProject())
+		{
+			m_database->UpdateAssetMeta(guid, *currentMeta);
+			std::error_code rollbackError;
+			fs::rename(newFull, oldFull, rollbackError);
+			SaveProject();
+			return false;
+		}
+		return true;
+	}
+	catch (const fs::filesystem_error&)
+	{
+		return false;
+	}
 }
 
 std::vector<AssetMeta> ProjectManager::GetAssetMetasInFolder(const AssetPath& folder)

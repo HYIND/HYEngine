@@ -69,6 +69,8 @@ namespace
 	bool        m_showRenamePopup = false;
 	char        m_renameBuffer[256] = {};
 	std::string m_renameTarget;
+	std::string m_renameGuid;
+	std::string m_renameError;
 	bool        m_renameIsFolder = false;
 
 
@@ -846,6 +848,8 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 
 				if (ImGui::MenuItem("重命名")) {
 					m_renameTarget = fullFolderPath.string();
+					m_renameGuid.clear();
+					m_renameError.clear();
 					m_renameIsFolder = true;
 					strncpy_s(m_renameBuffer, item.name.c_str(), sizeof(m_renameBuffer) - 1);
 					m_showRenamePopup = true;
@@ -1125,12 +1129,17 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 
 			ImGui::Separator();
 
-			if (ImGui::MenuItem("重命名")) {
+			const bool canRenameFile = isAssetFile || !projectManager || !projectManager->IsProjectOpen();
+			if (ImGui::MenuItem("重命名", nullptr, false, canRenameFile)) {
 				m_renameTarget = fullFilePath.string();
+				m_renameGuid = isAssetFile ? meta.guid : std::string();
+				m_renameError.clear();
 				m_renameIsFolder = false;
 				strncpy_s(m_renameBuffer, item.name.c_str(), sizeof(m_renameBuffer) - 1);
 				m_showRenamePopup = true;
 			}
+			if (!canRenameFile && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("未登记文件可能是已导入资源的源文件，暂不允许直接改名。");
 
 			std::string deleteStr = isAssetFile ? "删除资产" : "删除文件";
 			if (ImGui::MenuItem(deleteStr.c_str()))
@@ -1458,6 +1467,8 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 	{
 		ImGui::Text("目标: %s", m_renameTarget.c_str());
 		ImGui::Separator();
+		if (!m_renameError.empty())
+			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", m_renameError.c_str());
 
 		ImGui::InputText("新名称", m_renameBuffer, sizeof(m_renameBuffer));
 
@@ -1468,14 +1479,36 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 			try {
 				fs::path oldPath(m_renameTarget);
 				fs::path newPath = oldPath.parent_path() / m_renameBuffer;
-				if (!fs::exists(newPath)) {
-					fs::rename(oldPath, newPath);
+				if (fs::exists(newPath)) {
+					m_renameError = "目标名称已存在。";
 				}
-				m_showRenamePopup = false;
-				ImGui::CloseCurrentPopup();
+				else if (m_renameIsFolder && projectManager && projectManager->IsProjectOpen()) {
+					m_renameError = "工程内文件夹改名会影响其内部资产和源文件路径，目前暂不支持。";
+				}
+				else if (!m_renameGuid.empty() && projectManager && projectManager->IsProjectOpen()) {
+					const fs::path projectRoot(projectManager->GetProjectFolderFullPath());
+					const std::string relativePath = fs::relative(newPath, projectRoot).generic_string();
+					if (projectManager->RenameAsset(m_renameGuid, relativePath)) {
+						m_showRenamePopup = false;
+						m_renameError.clear();
+						ImGui::CloseCurrentPopup();
+					}
+					else {
+						m_renameError = "重命名失败，资源路径或工程数据库未能更新。";
+					}
+				}
+				else if (!m_renameGuid.empty()) {
+					m_renameError = "当前没有打开的工程，无法重命名已登记资源。";
+				}
+				else {
+					fs::rename(oldPath, newPath);
+					m_showRenamePopup = false;
+					m_renameError.clear();
+					ImGui::CloseCurrentPopup();
+				}
 			}
-			catch (const fs::filesystem_error&) {
-				// 错误处理
+			catch (const fs::filesystem_error& error) {
+				m_renameError = error.what();
 			}
 		}
 		ImGui::SameLine();
