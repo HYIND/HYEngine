@@ -97,13 +97,13 @@ namespace
 	// 物体类型的颜色（highlight：选中的更亮、不透明）
 	ImU32 ObjectColor(const PhysicsDebugObject& object, bool highlight)
 	{
-		float r = 0.55f, g = 0.75f, b = 0.55f;		// 静态：灰绿
+		float r = 0.18f, g = 0.84f, b = 0.67f;		// 静态：蓝绿（避开视口已有的橙/蓝/红/青）
 		if (object.isCharacter)
 			r = 0.30f, g = 0.85f, b = 1.00f;		// 角色：青
 		else if (object.isSensor)
 			r = 0.78f, g = 0.48f, b = 1.00f;		// 传感器：紫
 		else if (object.bodyType == Physics::BodyType::Dynamic)
-			r = 0.30f, g = 0.95f, b = 0.40f;		// 动态：绿
+			r = 1.00f, g = 0.31f, b = 0.73f;		// 动态：品红
 		else if (object.bodyType == Physics::BodyType::Kinematic)
 			r = 1.00f, g = 0.85f, b = 0.25f;		// 运动学：黄
 

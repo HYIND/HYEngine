@@ -11,7 +11,7 @@ class EditorApp;
 // 编辑器视口的碰撞体显示：画 Bullet 世界里实际参与碰撞的形状（PhysicsSystem::CollectDebugLines）。
 //   - 线段在场景线程上收集（异步，界面用上一份结果，不阻塞界面线程），用 ImDrawList 投影画出来，没有深度测试
 //   - 「全部」模式只画相机附近、视锥内的物体；三角网格只画相机周围的三角形；线段总数有上限
-//   - 颜色按类型：静态灰绿、动态绿（休眠时暗）、运动学黄、传感器紫、角色青；选中的更亮、更粗
+//   - 颜色按类型：静态蓝绿、动态品红（休眠时暗）、运动学黄、传感器紫、角色青；选中的更亮、更粗
 namespace PhysicsDebugView
 {
 	enum class Mode : int { Off = 0, Selected, All };
