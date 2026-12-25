@@ -551,6 +551,24 @@ bool PhysicsSystem::setDynamicRotation(Entity entity, const glm::quat& rotation)
 	return true;
 }
 
+bool PhysicsSystem::ApplyImpulseAtPoint(Entity entity, const glm::vec3& impulse, const glm::vec3& worldPoint)
+{
+	const auto* physics = entity.tryGetComponent<Physics>();
+	auto* runtime = entity.tryGetComponent<PhysicsRuntime>();
+	if (!physics || physics->isCharacter || physics->isSensor
+		|| physics->bodyType != Physics::BodyType::Dynamic
+		|| !runtime || !runtime->body || runtime->body->getInvMass() <= btScalar(0.0))
+		return false;
+
+	btRigidBody* body = runtime->body;
+	const btVector3 bulletImpulse = GlmToBullet(impulse);
+	const btVector3 bulletWorldPoint = GlmToBullet(worldPoint);
+	const btVector3 relativePoint = bulletWorldPoint - body->getCenterOfMassPosition();
+	body->activate(true);
+	body->applyImpulse(bulletImpulse, relativePoint);
+	return true;
+}
+
 void PhysicsSystem::checkNewEntity()
 {
 	auto entities = m_world->getEntitiesWith<Physics, Transform>();

@@ -162,6 +162,8 @@ public:
 	// 设置动态刚体运动
 	bool setDynamicHorizontalVelocity(Entity entity, const glm::vec3& velocity);
 	bool setDynamicRotation(Entity entity, const glm::quat& rotation);
+	// 对 Dynamic 刚体在世界空间命中点施加冲量，并唤醒刚体。
+	bool ApplyImpulseAtPoint(Entity entity, const glm::vec3& impulse, const glm::vec3& worldPoint);
 
 	// 碰撞体调试显示：把要画的线段收集到 out（会先清空）。必须在场景线程调用
 	void CollectDebugLines(const PhysicsDebugDrawOptions& options, PhysicsDebugLines& out);
