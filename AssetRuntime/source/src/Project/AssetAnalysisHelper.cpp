@@ -55,9 +55,13 @@ bool isSameAnalysisMaterialAssetMeta(AnalysisMaterialAssetMeta& a, AnalysisMater
 		pa.ambientOcclusion == pb.ambientOcclusion &&
 		pa.opacity == pb.opacity &&
 		pa.IOR == pb.IOR &&
+		pa.emissionColor == pb.emissionColor &&
+		pa.emissionStrength == pb.emissionStrength &&
 		pa.alphamode == pb.alphamode &&
 		pa.maskthreshold == pb.maskthreshold &&
-		pa.twosided == pb.twosided;
+		pa.twosided == pb.twosided &&
+		pa.uvScale == pb.uvScale &&
+		pa.uvOffset == pb.uvOffset;
 }
 
 

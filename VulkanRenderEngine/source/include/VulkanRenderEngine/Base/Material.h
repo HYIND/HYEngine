@@ -3,6 +3,7 @@
 #include "EngineExport.h"
 #include "vkstdafx.h"
 #include <string>
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -52,6 +53,9 @@ struct HY_ENGINE_API MaterialProperties
 	float maskthreshold = 0.5f;					// Mask模式下的阈值
 
 	bool twosided = false;		//绘制双面
+
+	glm::vec2 uvScale = glm::vec2(1.0f, 1.0f);
+	glm::vec2 uvOffset = glm::vec2(0.0f, 0.0f);
 };
 
 struct alignas(16) MaterialData
@@ -66,6 +70,9 @@ struct alignas(16) MaterialData
 
 	glm::vec3 emissionColor = glm::vec3(0.f);
 	float emissionStrength = 1.0f;
+
+	glm::vec2 uvScale = glm::vec2(1.0f, 1.0f);
+	glm::vec2 uvOffset = glm::vec2(0.0f, 0.0f);
 
 	AlphaMode alphamode = AlphaMode::Opaque;
 	float maskthreshold = 0.5f;
@@ -106,7 +113,15 @@ struct alignas(16) ShadowMaterialData
 	uint32_t texture_albedo;
 	uint32_t texture_opacity;
 
+	float padding = 0.0f;
+	alignas(8) glm::vec2 uvScale = glm::vec2(1.0f, 1.0f);
+	glm::vec2 uvOffset = glm::vec2(0.0f, 0.0f);
 };
+
+static_assert(offsetof(MaterialData, uvScale) == 48 && offsetof(MaterialData, uvOffset) == 56 && sizeof(MaterialData) == 160,
+	"MaterialData layout must match shader/dataDef/materialDataDef.comp");
+static_assert(offsetof(ShadowMaterialData, uvScale) == 32 && offsetof(ShadowMaterialData, uvOffset) == 40 && sizeof(ShadowMaterialData) == 48,
+	"ShadowMaterialData layout must match shader/dataDef/ShadowMaterialDataDef.comp");
 
 
 class HY_ENGINE_API Material
@@ -132,6 +147,8 @@ public:
 	void SetTwoSided(bool value);
 	void SetEmissionColor(const glm::vec3& color);
 	void SetEmissionStrength(float value);
+	void SetUVScale(const glm::vec2& scale);
+	void SetUVOffset(const glm::vec2& offset);
 
 	// 获取属性
 	MaterialProperties GetProperties() const;
@@ -146,6 +163,8 @@ public:
 	bool GetTwoSided() const;
 	glm::vec3 GetEmissionColor() const;
 	float GetEmissionStrength() const;
+	glm::vec2 GetUVScale() const;
+	glm::vec2 GetUVOffset() const;
 
 	uint32_t GetVersion() const;
 	const std::string& GetUUID() const;

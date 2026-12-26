@@ -12,4 +12,6 @@ struct ShadowMaterialData
     uint texture_opacity;
 
 	uint padding;
+	vec2 uvScale;
+	vec2 uvOffset;
 };

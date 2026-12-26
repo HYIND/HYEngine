@@ -151,7 +151,7 @@ vec3 traceRay(
         if (!captureCube)
         {
             // 软件光追没有纹理导数，使用和硬件 ClosestHit 相同定义的 Ray Cone 显式选 mip。
-            float coneLod = rayConeAdvance(coneWidth, coneSpread, hit);
+            float coneLod = rayConeAdvance(coneWidth, coneSpread, hit) + materialUVLodBias(hit.materialdata);
             getPBRPropertiesLod(hit.materialdata, hit.texCoords, coneLod, prop);
 
             vec3 normal = calculateNormalLod(hit.materialdata, hit.normal, mat3(hit.tangent, hit.bitangent, hit.normal), hit.texCoords, coneLod);

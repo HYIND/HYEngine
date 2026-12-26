@@ -337,6 +337,22 @@ void ImguiLayout::DrawMaterialEditor(ProjectManager* projectManager)
 				endSection();
 			}
 
+			if (beginSection("UV"))
+			{
+				beginRow("UV Scale", std::nullopt);
+				changed |= ImGui::DragFloat2("##UVScale", glm::value_ptr(properties.uvScale), 0.01f, 0.01f, 1000.0f, "%.3f");
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("采样前 uv * uvScale：贴图平铺倍数（X / Y，默认 1 / 1）。\n同一个材质资产的所有物体共享，贴图 Wrap 需为 Repeat");
+				endRow(std::nullopt);
+
+				beginRow("UV Offset", std::nullopt);
+				changed |= ImGui::DragFloat2("##UVOffset", glm::value_ptr(properties.uvOffset), 0.01f, -1000.0f, 1000.0f, "%.3f");
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("采样前 uv + uvOffset：UV 偏移（X / Y，默认 0 / 0）");
+				endRow(std::nullopt);
+				endSection();
+			}
+
 			if (beginSection("Emission"))
 			{
 				beginRow("Emission Color", TextureType::Emissive);
@@ -447,7 +463,8 @@ void ImguiLayout::DrawMaterialEditor(ProjectManager* projectManager)
 			return a.albedo == b.albedo && a.metallic == b.metallic && a.roughness == b.roughness
 				&& a.ambientOcclusion == b.ambientOcclusion && a.opacity == b.opacity && a.IOR == b.IOR
 				&& a.emissionColor == b.emissionColor && a.emissionStrength == b.emissionStrength
-				&& a.alphamode == b.alphamode && a.maskthreshold == b.maskthreshold && a.twosided == b.twosided;
+				&& a.alphamode == b.alphamode && a.maskthreshold == b.maskthreshold && a.twosided == b.twosided
+				&& a.uvScale == b.uvScale && a.uvOffset == b.uvOffset;
 		};
 	const bool dirty = s_materialOrigin.valid && s_materialOrigin.guid == meta->guid
 		&& (!sameProperties(materialAsset->GetProperties(), s_materialOrigin.properties)

@@ -157,6 +157,28 @@ void Material::SetEmissionStrength(float value)
 	SetChange();
 }
 
+void Material::SetUVScale(const glm::vec2& scale)
+{
+	{
+		std::lock_guard lock(_mutex);
+		if (_properties.uvScale == scale)
+			return;
+		_properties.uvScale = scale;
+	}
+	SetChange();
+}
+
+void Material::SetUVOffset(const glm::vec2& offset)
+{
+	{
+		std::lock_guard lock(_mutex);
+		if (_properties.uvOffset == offset)
+			return;
+		_properties.uvOffset = offset;
+	}
+	SetChange();
+}
+
 // 获取属性
 MaterialProperties Material::GetProperties() const
 {
@@ -230,6 +252,18 @@ float Material::GetEmissionStrength() const
 	return _properties.emissionStrength;
 }
 
+glm::vec2 Material::GetUVScale() const
+{
+	std::lock_guard lock(_mutex);
+	return _properties.uvScale;
+}
+
+glm::vec2 Material::GetUVOffset() const
+{
+	std::lock_guard lock(_mutex);
+	return _properties.uvOffset;
+}
+
 uint32_t Material::GetVersion() const
 {
 	return _version.load();
@@ -279,6 +313,8 @@ void Material::GetMaterialCompData(MaterialData& comp_data)
 	comp_data.ambientOcclusion = prop.ambientOcclusion;
 	comp_data.emissionColor = prop.emissionColor;
 	comp_data.emissionStrength = prop.emissionStrength;
+	comp_data.uvScale = prop.uvScale;
+	comp_data.uvOffset = prop.uvOffset;
 	comp_data.opacity = prop.opacity;
 	comp_data.IOR = prop.IOR;
 	comp_data.alphamode = prop.alphamode;
@@ -354,6 +390,9 @@ void Material::GetShadowMaterialCompData(ShadowMaterialData& comp_data)
 	comp_data.opacity = prop.opacity;
 	comp_data.alphamode = prop.alphamode;
 	comp_data.maskthreshold = prop.maskthreshold;
+	comp_data.padding = 0.0f;
+	comp_data.uvScale = prop.uvScale;
+	comp_data.uvOffset = prop.uvOffset;
 
 	for (auto& [type, tex] : textures)
 	{

@@ -164,6 +164,8 @@ namespace
 		data.IOR = p.IOR;
 		data.emissionColor = p.emissionColor;
 		data.emissionStrength = p.emissionStrength;
+		data.uvScale = p.uvScale;
+		data.uvOffset = p.uvOffset;
 		data.alphamode = p.alphamode;
 		data.maskthreshold = p.maskthreshold;
 		data.twosided = p.twosided ? 1 : 0;

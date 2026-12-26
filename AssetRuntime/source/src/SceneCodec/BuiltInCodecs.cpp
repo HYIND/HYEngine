@@ -1642,7 +1642,9 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                             { "emissionStrength", properties.emissionStrength },
                             { "alphaMode", static_cast<uint32_t>(properties.alphamode) },
                             { "maskThreshold", properties.maskthreshold },
-                            { "twoSided", properties.twosided }
+                            { "twoSided", properties.twosided },
+                            { "uvScale", EncodeVec2(properties.uvScale) },
+                            { "uvOffset", EncodeVec2(properties.uvOffset) }
                         };
                     }
                     materials.push_back(std::move(record));
@@ -1720,6 +1722,10 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                         return false;
                     properties.alphamode = static_cast<AlphaMode>(alphaMode);
                     properties.twosided = p["twoSided"].get<bool>();
+                    if (p.contains("uvScale") && !DecodeVec2(p["uvScale"], properties.uvScale))
+                        return false;
+                    if (p.contains("uvOffset") && !DecodeVec2(p["uvOffset"], properties.uvOffset))
+                        return false;
                     renderModel.materialOverrideProperties[index] = properties;
                 }
             }
@@ -1774,7 +1780,9 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                             { "emissionStrength", properties.emissionStrength },
                             { "alphaMode", static_cast<uint32_t>(properties.alphamode) },
                             { "maskThreshold", properties.maskthreshold },
-                            { "twoSided", properties.twosided }
+                            { "twoSided", properties.twosided },
+                            { "uvScale", EncodeVec2(properties.uvScale) },
+                            { "uvOffset", EncodeVec2(properties.uvOffset) }
                         };
                     }
                     materials.push_back(std::move(record));
@@ -1853,6 +1861,11 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                         return false;
                     properties.alphamode = static_cast<AlphaMode>(alphaMode);
                     properties.twosided = p["twoSided"].get<bool>();
+                    // 旧场景没有 uvScale / uvOffset：缺省保留 1 / 0
+                    if (p.contains("uvScale") && !DecodeVec2(p["uvScale"], properties.uvScale))
+                        return false;
+                    if (p.contains("uvOffset") && !DecodeVec2(p["uvOffset"], properties.uvOffset))
+                        return false;
                     renderModel.materialOverrideProperties[index] = properties;
                 }
             }

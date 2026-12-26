@@ -12,6 +12,9 @@ struct MaterialData
 	vec3 emissionColor;
 	float emissionStrength;
 
+	vec2 uvScale;
+	vec2 uvOffset;
+
 	uint alphamode;
 	float maskthreshold;
 

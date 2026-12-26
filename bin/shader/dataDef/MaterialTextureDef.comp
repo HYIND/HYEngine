@@ -10,9 +10,24 @@ layout(set = 2, binding = 0) buffer Material {
 };
 layout(set = 2, binding = 1) uniform sampler2D materialTextures[];
 
+// 材质级 UV 变换（uvScale / uvOffset，默认 1 / 0）。所有采样材质贴图的函数都在入口套一次，
+// 调用方照常传原始网格 UV；同一个材质资产的所有使用者共享这套变换（贴图 Wrap 需为 REPEAT 才能平铺）。
+vec2 applyMaterialUV(MaterialData material, vec2 uv)
+{
+	return uv * material.uvScale + material.uvOffset;
+}
+
+// 光追 Ray Cone 选 mip 时补上 UV 缩放带来的偏移：UV 面积乘了 |uvScale.x * uvScale.y|，
+// 对应 mip 加 0.5 * log2(|uvScale.x * uvScale.y|)。coneLodBase 在 ClosestHit 里按网格 UV 算好，
+// rgen / compute 拿到 material 后把这个偏移加到 coneLod 上。
+float materialUVLodBias(MaterialData material)
+{
+	return 0.5 * log2(max(abs(material.uvScale.x * material.uvScale.y), 1e-8));
+}
 
 float calculateOpacity(MaterialData material, vec2 uv)
 {	
+	uv = applyMaterialUV(material, uv);
 	float opacity = material.opacity;
 	if(material.texture_opacity_count > 0)
 		opacity *= texture(materialTextures[nonuniformEXT(material.texture_opacity)], uv).r;
@@ -27,6 +42,7 @@ float calculateOpacity(MaterialData material, vec2 uv)
 
 vec3 calculateNormal(MaterialData material, vec3 vertexNormal, mat3 TBN, vec2 uv)
 {
+	uv = applyMaterialUV(material, uv);
 	return material.texture_normal_count > 0 ?
 		normalize(TBN * normalize(texture(materialTextures[nonuniformEXT(material.texture_normal)], uv).rgb * 2.0 - 1.0))
 		: normalize(vertexNormal);
@@ -34,6 +50,7 @@ vec3 calculateNormal(MaterialData material, vec3 vertexNormal, mat3 TBN, vec2 uv
 
 vec3 calculateAlbedo(MaterialData material, vec2 uv)
 {
+	uv = applyMaterialUV(material, uv);
 	return material.texture_albedo_count > 0 ? 
         texture(materialTextures[nonuniformEXT(material.texture_albedo)], uv).rgb * material.albedo
         :material.albedo;
@@ -41,6 +58,7 @@ vec3 calculateAlbedo(MaterialData material, vec2 uv)
 
 float claculateMetallic(MaterialData material, vec2 uv)
 {
+	uv = applyMaterialUV(material, uv);
 	return material.texture_metallicroughness_count > 0 ?
 	texture(materialTextures[nonuniformEXT(material.texture_metallicroughness)], uv).b
 	:  (material.texture_metallic_count > 0 ? 
@@ -50,6 +68,7 @@ float claculateMetallic(MaterialData material, vec2 uv)
 
 float claculateRoughness(MaterialData material, vec2 uv)
 {
+	uv = applyMaterialUV(material, uv);
 	return material.texture_metallicroughness_count > 0 ?
 		texture(materialTextures[nonuniformEXT(material.texture_metallicroughness)], uv).g
 		:  (material.texture_roughness_count > 0 ? 
@@ -59,6 +78,7 @@ float claculateRoughness(MaterialData material, vec2 uv)
 
 float claculateAmbientOcclusion(MaterialData material, vec2 uv)
 {
+	uv = applyMaterialUV(material, uv);
 	return material.texture_ao_count > 0 ?
 		texture(materialTextures[nonuniformEXT(material.texture_ao)], uv).r
 		: material.ambientOcclusion;
@@ -66,6 +86,7 @@ float claculateAmbientOcclusion(MaterialData material, vec2 uv)
 
 void getPBRProperties(MaterialData material, vec2 uv, inout vec3 albedo, inout float metallic, inout float roughness, inout float ambientOcclusion)
 {
+	uv = applyMaterialUV(material, uv);
     albedo = material.texture_albedo_count > 0 ? 
             texture(materialTextures[nonuniformEXT(material.texture_albedo)], uv).rgb * material.albedo
             :material.albedo;
@@ -94,6 +115,7 @@ void getPBRProperties(MaterialData material, vec2 uv, inout vec3 albedo, inout f
 
 vec3 calculateEmission(MaterialData material, vec2 uv)
 {
+	uv = applyMaterialUV(material, uv);
     return material.texture_emissive_count > 0 ? 
             texture(materialTextures[nonuniformEXT(material.texture_emissive)], uv).rgb * material.emissionStrength
             :material.emissionColor * material.emissionStrength;
@@ -103,6 +125,7 @@ vec3 calculateEmission(MaterialData material, vec2 uv)
 // 光追着色器里没有屏幕空间导数，texture() 等于一直读 mip 0。这里按 Ray Cone 算出的 coneLod 选 mip：
 //   coneLod = log2(命中处锥宽) + 0.5·log2(UV 面积 / 世界面积) - log2|n_geo · d|   （与贴图分辨率无关，rgen 里算好）
 //   每张贴图再加 0.5·log2(w·h)，得到这张贴图的 mip 级别。负值被硬件截到 0，超出的截到最后一级。
+//   UV 缩放（uvScale）带来的 mip 偏移由调用方用 materialUVLodBias 加到 coneLod 上。
 // 光栅化继续用上面不带 Lod 的版本。
 float materialTextureLod(uint textureIndex, float coneLod)
 {
@@ -117,22 +140,30 @@ vec4 sampleMaterialTextureLod(uint textureIndex, vec2 uv, float coneLod)
 
 vec3 calculateNormalLod(MaterialData material, vec3 vertexNormal, mat3 TBN, vec2 uv, float coneLod)
 {
+	uv = applyMaterialUV(material, uv);
 	return material.texture_normal_count > 0 ?
 		normalize(TBN * normalize(sampleMaterialTextureLod(material.texture_normal, uv, coneLod).rgb * 2.0 - 1.0))
 		: normalize(vertexNormal);
 }
 
-vec3 calculateAlbedoLod(MaterialData material, vec2 uv, float coneLod)
+// 内部用：uv 已经套过 applyMaterialUV，避免 getPBRPropertiesLod 里重复变换
+vec3 calculateAlbedoLodRaw(MaterialData material, vec2 uv, float coneLod)
 {
 	return material.texture_albedo_count > 0 ?
 		sampleMaterialTextureLod(material.texture_albedo, uv, coneLod).rgb * material.albedo
 		: material.albedo;
 }
 
+vec3 calculateAlbedoLod(MaterialData material, vec2 uv, float coneLod)
+{
+	return calculateAlbedoLodRaw(material, applyMaterialUV(material, uv), coneLod);
+}
+
 // 通道约定与 getPBRProperties 一致：metallicroughness 贴图 .b = metallic、.g = roughness
 void getPBRPropertiesLod(MaterialData material, vec2 uv, float coneLod, inout vec3 albedo, inout float metallic, inout float roughness, inout float ambientOcclusion)
 {
-	albedo = calculateAlbedoLod(material, uv, coneLod);
+	uv = applyMaterialUV(material, uv);
+	albedo = calculateAlbedoLodRaw(material, uv, coneLod);
 
 	ambientOcclusion = material.texture_ao_count > 0 ?
 		sampleMaterialTextureLod(material.texture_ao, uv, coneLod).r
@@ -158,6 +189,7 @@ void getPBRPropertiesLod(MaterialData material, vec2 uv, float coneLod, inout ve
 
 vec3 calculateEmissionLod(MaterialData material, vec2 uv, float coneLod)
 {
+	uv = applyMaterialUV(material, uv);
 	return material.texture_emissive_count > 0 ?
 		sampleMaterialTextureLod(material.texture_emissive, uv, coneLod).rgb * material.emissionStrength
 		: material.emissionColor * material.emissionStrength;

@@ -39,6 +39,18 @@ NLOHMANN_JSON_SERIALIZE_ENUM(AlphaMode, {
 			j.at(2).get_to(v.z);
 		}
 	};
+
+	template<>
+	struct adl_serializer<glm::vec2> {
+		static void to_json(Json& j, const glm::vec2& v) {
+			j = Json{ v.x, v.y };
+		}
+
+		static void from_json(const Json& j, glm::vec2& v) {
+			j.at(0).get_to(v.x);
+			j.at(1).get_to(v.y);
+		}
+	};
 }
 
 void to_json(Json& j, const MaterialProperties& p) {
@@ -53,7 +65,9 @@ void to_json(Json& j, const MaterialProperties& p) {
 		{"maskthreshold", p.maskthreshold},
 		{"twosided", p.twosided},
 		{"emissionColor", p.emissionColor},
-		{"emissionStrength", p.emissionStrength}
+		{"emissionStrength", p.emissionStrength},
+		{"uvScale", p.uvScale},
+		{"uvOffset", p.uvOffset}
 	};
 }
 
@@ -70,6 +84,8 @@ void from_json(const Json& j, MaterialProperties& p) {
 	j.at("twosided").get_to(p.twosided);
 	if (j.contains("emissionColor")) j.at("emissionColor").get_to(p.emissionColor);
 	if (j.contains("emissionStrength")) j.at("emissionStrength").get_to(p.emissionStrength);
+	if (j.contains("uvScale")) j.at("uvScale").get_to(p.uvScale);
+	if (j.contains("uvOffset")) j.at("uvOffset").get_to(p.uvOffset);
 }
 
 static bool LoadJsonFile(const std::string& filePath, Json& j)

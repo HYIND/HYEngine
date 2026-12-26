@@ -2997,11 +2997,13 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 	auto& meshInfos = comp.model->GetMeshInfos();
 
 	// ---- 松手才提交：拖动 / 输入期间改动先暂存，没有控件处于激活状态时才变成一次 edit ----
-	//   资产材质：提交 = 写回材质资产并存盘；实例材质：提交 = 克隆一份实例模型 / 材质。拖动期间每帧都提交的话，
-	//   每帧都要存一次盘（资产浏览器缩略图跟着每帧重画）或克隆一次模型。
-	//   暂存期间：能安全直接改的材质（资产材质，或者这个实体已经有自己的实例材质——有 materialOverrideProperties 的槽，
-	//   加载场景和上次提交时都为它单独建了 Material）实时 SetProperty，场景和材质球马上看到效果；
+	//   这里只对「无资产材质」开放属性编辑：提交 = 克隆一份实例模型 / 材质，把属性作为覆盖存进场景。
+	//   拖动期间每帧都提交的话，每帧都要克隆一次模型。
+	//   暂存期间：这个实体已经有自己的实例材质（有 materialOverrideProperties 的槽，加载场景和上次提交时
+	//   都为它单独建了 Material）可以实时 SetProperty，场景和材质球马上看到效果；
 	//   还和模型资产共用的实例材质不能直接改（会改到其他实体），只在面板里显示暂存值，松手克隆后才生效。
+	//   带资产 GUID 的材质不允许在这里编辑属性（改了会影响所有使用者，容易被误认为实例覆盖），
+	//   请到材质编辑器里改；拖放替换材质资产仍然支持。
 	//   暂存按"这个组件面板 + 槽号"记，同时记下材质对象：槽被换了材质就作废
 	struct PendingMaterialEdit
 	{
@@ -3015,8 +3017,8 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 	const auto canEditLive = [&](size_t slot)
 		{
 			const auto& material = meshInfos[slot].material;
-			return material && (!material->GetAssetGUID().empty()
-				|| comp.materialOverrideProperties.contains(static_cast<uint32_t>(slot)));
+			return material && material->GetAssetGUID().empty()
+				&& comp.materialOverrideProperties.contains(static_cast<uint32_t>(slot));
 		};
 	const auto effectiveProperties = [&](size_t slot) -> MaterialProperties
 		{
@@ -3033,7 +3035,8 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 	const auto stageEdit = [&](size_t slot, const MaterialProperties& properties)
 		{
 			const auto& material = meshInfos[slot].material;
-			if (!material)
+			// 资产材质的属性只在材质编辑器里改，不在这里暂存/写回
+			if (!material || !material->GetAssetGUID().empty())
 				return;
 			s_pendingMaterialEdits[pendingKey(slot)] = { material.get(), properties };
 			if (canEditLive(slot))
@@ -3096,8 +3099,13 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 	if (panel.selected < 0 && meshInfos.size() == 1)
 		panel.selected = 0;
 
-	// ======================== 批量设置（多个槽时才有，默认收起；展开时才去读各槽属性） ========================
-	if (meshInfos.size() > 1 && ImGui::TreeNodeEx("##BatchEdit", ImGuiTreeNodeFlags_SpanAvailWidth, "批量设置（所有 %zu 个槽）", meshInfos.size()))
+	// ======================== 批量设置（仅无资产材质槽；默认收起，展开时才去读各槽属性） ========================
+	size_t instanceSlotCount = 0;
+	if (meshInfos.size() > 1)
+		for (const auto& info : meshInfos)
+			if (info.material && info.material->GetAssetGUID().empty())
+				++instanceSlotCount;
+	if (instanceSlotCount > 0 && ImGui::TreeNodeEx("##BatchEdit", ImGuiTreeNodeFlags_SpanAvailWidth, "批量设置（%zu 个无资产材质槽）", instanceSlotCount))
 	{
 		float sharedOpacity = 0.f;
 		int sharedAlphaMode = 0;
@@ -3106,7 +3114,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 		bool mixedAlphaMode = false;
 		for (size_t slot = 0; slot < meshInfos.size(); ++slot)
 		{
-			if (!meshInfos[slot].material)
+			if (!meshInfos[slot].material || !meshInfos[slot].material->GetAssetGUID().empty())
 				continue;
 			const MaterialProperties properties = effectiveProperties(slot);
 			if (!hasShared)
@@ -3125,15 +3133,15 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 		}
 
 		if (!hasShared)
-			ImGui::TextDisabled("所有槽都没有材质");
+			ImGui::TextDisabled("这些槽都没有材质");
 		else
 		{
-			// 改动暂存到每个槽，松手后统一提交
+			// 改动暂存到每个无资产材质槽，松手后统一提交
 			const auto applyAll = [&](const auto& modify)
 				{
 					for (size_t slot = 0; slot < meshInfos.size(); ++slot)
 					{
-						if (!meshInfos[slot].material)
+						if (!meshInfos[slot].material || !meshInfos[slot].material->GetAssetGUID().empty())
 							continue;
 						MaterialProperties properties = effectiveProperties(slot);
 						modify(properties);
@@ -3445,7 +3453,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 			if (ImGui::IsItemHovered())
 			{
 				if (canOpenEditor)
-					ImGui::SetTooltip("%s\n%s\n修改松手时保存到材质资产，所有用到它的地方都会变；换贴图请到材质编辑器", materialDisplayName(slot).c_str(), line2.c_str());
+					ImGui::SetTooltip("%s\n%s\n材质资产的属性与贴图请点「编辑」在材质编辑器中修改（会影响所有用到它的物体）；这里不支持实例覆盖", materialDisplayName(slot).c_str(), line2.c_str());
 				else
 					ImGui::SetTooltip("%s\n%s", materialDisplayName(slot).c_str(), line2.c_str());
 			}
@@ -3498,6 +3506,16 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 
 		if (material)
 		{
+			// 带资产 GUID 的材质：此处不提供 Surface / Emission / Transparency / Rendering 等属性编辑，
+			// 避免被误认为逐实例覆盖（改资产材质会影响所有引用它的物体，请到材质编辑器中改）。
+			if (!isInstance)
+			{
+				if (!materialMeta)
+					ImGui::TextDisabled("材质资产不存在，请拖入材质资产替换这个槽");
+				else
+					ImGui::TextDisabled("材质资产的属性请在材质编辑器中修改（点右上角「编辑」或双击列表行）");
+			}
+
 			auto properties = effectiveProperties(slot);
 			const auto textures = material->GetTextures();
 			bool slotChanged = false;
@@ -3588,7 +3606,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 
 			const bool metallicRoughnessTex = hasTexture(TextureType::MetallicRoughness);
 
-			if (beginSection("Surface"))
+			if (isInstance && beginSection("Surface"))
 			{
 				beginRow("Albedo", TextureType::Albedo);
 				slotChanged |= ImGui::ColorEdit3("##Albedo", glm::value_ptr(properties.albedo));
@@ -3626,7 +3644,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 				ImGui::EndTable();
 			}
 
-			if (beginSection("Emission"))
+			if (isInstance && beginSection("Emission"))
 			{
 				beginRow("Emission Color", TextureType::Emissive);
 				slotChanged |= overridden(hasTexture(TextureType::Emissive), "由自发光贴图提供，颜色不生效（强度仍然生效）",
@@ -3637,7 +3655,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 				ImGui::EndTable();
 			}
 
-			if (beginSection("Transparency"))
+			if (isInstance && beginSection("Transparency"))
 			{
 				int alphaMode = static_cast<int>(std::min<uint32_t>(static_cast<uint32_t>(properties.alphamode), 2u));
 				beginRow("Alpha Mode", std::nullopt);
@@ -3663,7 +3681,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 				ImGui::EndTable();
 			}
 
-			if (beginSection("Rendering"))
+			if (isInstance && beginSection("Rendering"))
 			{
 				beginRow("Two Sided", std::nullopt);
 				slotChanged |= ImGui::Checkbox("##TwoSided", &properties.twosided);

@@ -50,10 +50,11 @@ void ddgiHitMaterial(MaterialData material, vec2 uv, float coneLod, out vec3 dif
     vec3 albedo = calculateAlbedoLod(material, uv, coneLod);
 
     float metallic;
+    vec2 muv = applyMaterialUV(material, uv);
     if (material.texture_metallicroughness_count > 0)
-        metallic = sampleMaterialTextureLod(material.texture_metallicroughness, uv, coneLod).b;
+        metallic = sampleMaterialTextureLod(material.texture_metallicroughness, muv, coneLod).b;
     else if (material.texture_metallic_count > 0)
-        metallic = sampleMaterialTextureLod(material.texture_metallic, uv, coneLod).b;
+        metallic = sampleMaterialTextureLod(material.texture_metallic, muv, coneLod).b;
     else
         metallic = material.metallic;
 
@@ -174,7 +175,7 @@ void main()
             // Ray Cone：每条光线代表 4π / 光线数 的立体角，扩散角取它的平方根；锥从探针中心出发（宽度 0）
             float coneSpread = sqrt(4.0 * PI / float(DDGI_RAY_GRID * DDGI_RAY_GRID));
             float coneWidth = 0.0;
-            float coneLod = rayConeAdvance(coneWidth, coneSpread, hit);
+            float coneLod = rayConeAdvance(coneWidth, coneSpread, hit) + materialUVLodBias(hit.materialdata);
 
             vec3 diffuseColor, emission;
             ddgiHitMaterial(hit.materialdata, hit.texCoords, coneLod, diffuseColor, emission);

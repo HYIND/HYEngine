@@ -105,7 +105,7 @@ vec3 traceRay(
         if (!captureCube)
         {
             // 与硬件 RTGI 相同：光追里没有导数，按 Ray Cone 显式选 mip
-            float coneLod = rayConeAdvance(coneWidth, coneSpread, hit);
+            float coneLod = rayConeAdvance(coneWidth, coneSpread, hit) + materialUVLodBias(hit.materialdata);
             getPBRPropertiesLod(hit.materialdata, hit.texCoords, coneLod, prop);
 
             vec3 normal = calculateNormalLod(hit.materialdata, hit.normal, mat3(hit.tangent, hit.bitangent, hit.normal), hit.texCoords, coneLod);
