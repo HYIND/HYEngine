@@ -231,9 +231,8 @@ void ReflectFogSegment(vec3 start, vec3 dir, float len, bool toSky, float pathOf
 
     if (reflectFog.volumeFogEnable == 0u)
     {
-        // 天空和主画面一样受最大不透明度限制（VolumeLut.comp 只对天空用 FogMaxOpacity）
-        if (toSky)
-            t = max(t, 1.0 - reflectFog.fogMaxOpacity);
+        // 非体积（程序化指数高度雾）：几何段和天空段都受最大不透明度限制，和主画面一致
+        t = max(t, 1.0 - reflectFog.fogMaxOpacity);
         T = vec3(t);
         S = reflectFog.fogAlbedo * (1.0 - t);
         return;

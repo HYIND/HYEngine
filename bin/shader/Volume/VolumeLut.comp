@@ -192,7 +192,10 @@ void main()
         if (ExponentialHeightFogEnable && VolumeFogEnable)
             CalculateLightVolume(camera.position, worldPos, tramsmittance, scatterColor);
         if (ExponentialHeightFogEnable && !VolumeFogEnable)
+        {
             fogFactor = 1.0 - exp(-GetFogExtinction(camera.position, worldPos));
+            fogFactor = min(fogFactor, FogMaxOpacity);
+        }
         if (CloudEnable)
             CalculateCloudVolume(camera.position, worldPos, tramsmittance, scatterColor);
     }
