@@ -101,6 +101,76 @@ namespace
 				out[static_cast<int>(index)] = component.get<uint32_t>();
 		}
 	}
+
+	// 把 JSON patch 合并进一个 RenderOption 子结构：只覆盖 patch 里出现的字段。
+	template <typename T>
+	void MergeConfigJson(T& config, const nlohmann::json& patch)
+	{
+		nlohmann::json merged = config;
+		merged.merge_patch(patch);
+		config = merged.template get<T>();
+	}
+
+	struct Setting3DFlagCommand
+	{
+		const char* topic;
+		bool Scene3DRenderOption::PostProcessFlags::* member;
+	};
+
+	// flags 里的开关命令，一条命令只改自己的字段，引擎不做互斥。
+	// lightDrawOn 暂不开放（调试用）。
+	const Setting3DFlagCommand kSetting3DFlagCommands[] =
+	{
+		{ UI::EngineCommands::Setting3DBloomOn, &Scene3DRenderOption::PostProcessFlags::bloomOn },
+		{ UI::EngineCommands::Setting3DGammaOn, &Scene3DRenderOption::PostProcessFlags::gammaOn },
+		{ UI::EngineCommands::Setting3DDDGIProbeDrawOn, &Scene3DRenderOption::PostProcessFlags::ddgiProbeDrawOn },
+		{ UI::EngineCommands::Setting3DDrawTransparent, &Scene3DRenderOption::PostProcessFlags::drawTransparent },
+		{ UI::EngineCommands::Setting3DSSROn, &Scene3DRenderOption::PostProcessFlags::ssrOn },
+		{ UI::EngineCommands::Setting3DSSGIOn, &Scene3DRenderOption::PostProcessFlags::ssgiOn },
+		{ UI::EngineCommands::Setting3DSkyboxOn, &Scene3DRenderOption::PostProcessFlags::skyboxOn },
+		{ UI::EngineCommands::Setting3DExponentialHeightFogOn, &Scene3DRenderOption::PostProcessFlags::exponentialHeightFogOn },
+		{ UI::EngineCommands::Setting3DAtmosphereOn, &Scene3DRenderOption::PostProcessFlags::atmosphereOn },
+		{ UI::EngineCommands::Setting3DVolumetricCloudOn, &Scene3DRenderOption::PostProcessFlags::volumetricCloudOn },
+		{ UI::EngineCommands::Setting3DRTROn, &Scene3DRenderOption::PostProcessFlags::rayTraceReflectOn },
+		{ UI::EngineCommands::Setting3DRTGION, &Scene3DRenderOption::PostProcessFlags::rayTraceGIOn },
+		{ UI::EngineCommands::Setting3DDDGION, &Scene3DRenderOption::PostProcessFlags::ddgiOn },
+		{ UI::EngineCommands::Setting3DAutoExposureOn, &Scene3DRenderOption::PostProcessFlags::autoExposureOn },
+		{ UI::EngineCommands::Setting3DLocalExposureOn, &Scene3DRenderOption::PostProcessFlags::localExposureOn },
+		{ UI::EngineCommands::Setting3DCalculateOcclusionCulling, &Scene3DRenderOption::PostProcessFlags::calculateOcclusionCulling },
+	};
+
+	using Setting3DConfigApplier = void (*)(Scene3DRenderOption&, const nlohmann::json&);
+
+	struct Setting3DConfigCommand
+	{
+		const char* topic;
+		Setting3DConfigApplier apply;
+	};
+
+	const Setting3DConfigCommand kSetting3DConfigCommands[] =
+	{
+		{ UI::EngineCommands::Setting3DBloomConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.bloomParams, p); } },
+		{ UI::EngineCommands::Setting3DSSRConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.ssrTraceParams, p); } },
+		{ UI::EngineCommands::Setting3DSSGIConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.ssgiTraceParams, p); } },
+		{ UI::EngineCommands::Setting3DRTRConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.rayTraceReflectParams, p); } },
+		{ UI::EngineCommands::Setting3DRTGIConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.rayTraceGIParams, p); } },
+		{ UI::EngineCommands::Setting3DRayTraceGeneralConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.rayTraceGeneralParams, p); } },
+		{ UI::EngineCommands::Setting3DVolumeLightConfig, [](Scene3DRenderOption& o, const nlohmann::json& p)
+			{
+			// 体积光命令只允许这两个字段，避免误改雾的其他参数；要改全部雾参数用 FogConfig。
+			for (auto it = p.begin(); it != p.end(); ++it)
+				if (it.key() != "volumeFogOn" && it.key() != "VolumeLightScatterPathSampleCount")
+					return;
+			MergeConfigJson(o.exponentialHeightFogParams, p);
+		} },
+	{ UI::EngineCommands::Setting3DFogConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.exponentialHeightFogParams, p); } },
+	{ UI::EngineCommands::Setting3DAtmosphereConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.atmosphereParams, p); } },
+	{ UI::EngineCommands::Setting3DVolumetricCloudConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.volumetricCloudParams, p); } },
+	{ UI::EngineCommands::Setting3DSSAOConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.ssaoParams, p); } },
+	{ UI::EngineCommands::Setting3DPostProcessConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.postProcessParams, p); } },
+	{ UI::EngineCommands::Setting3DTransparentConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.transparentParams, p); } },
+	{ UI::EngineCommands::Setting3DDDGIConfig, [](Scene3DRenderOption& o, const nlohmann::json& p) { MergeConfigJson(o.ddgiParams, p); } },
+	};
 }
 
 // DDGI 参数。旧场景里的体积字段（autoFitVolume / followCamera / center / counts / spacing 等）已废弃，读取时直接忽略。
@@ -257,51 +327,51 @@ void from_json(const nlohmann::json& json, Scene3DRenderOption::VolumetricCloudP
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceGeneralParams,
 	maxDistance, maxCacheClearDistance)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceReflectParams,
-	tMin, tMax, maxBounceLimit, NumSamples, normalFactor, depthFactor, luminanceFactor,
-	depthThreshold, positiondistThreshold, normalThreshold, motionWeightScale, varianceClipGamma,
-	maxAccumulateCount, filterCount, fogVolumeMode)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceReflectParams,
+		tMin, tMax, maxBounceLimit, NumSamples, normalFactor, depthFactor, luminanceFactor,
+		depthThreshold, positiondistThreshold, normalThreshold, motionWeightScale, varianceClipGamma,
+		maxAccumulateCount, filterCount, fogVolumeMode)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceGIParams,
-	tMin, tMax, maxBounceLimit, NumSamples, GIIntensity, normalFactor, depthFactor,
-	luminanceFactor,
-	depthThreshold, positiondistThreshold, normalThreshold, motionWeightScale, varianceClipGamma,
-	maxAccumulateCount, filterCount, fogVolumeMode)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceGIParams,
+		tMin, tMax, maxBounceLimit, NumSamples, GIIntensity, normalFactor, depthFactor,
+		luminanceFactor,
+		depthThreshold, positiondistThreshold, normalThreshold, motionWeightScale, varianceClipGamma,
+		maxAccumulateCount, filterCount, fogVolumeMode)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSRTraceParams,
-	tMin, tMax, maxBounceLimit, RayMarchingMaxStep, NumSamples,
-	DistanceFactor, normalFactor, depthFactor, luminanceFactor,
-	depthThreshold, positiondistThreshold, normalThreshold, motionWeightScale, varianceClipGamma,
-	maxAccumulateCount, filterCount, fogVolumeMode)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSRTraceParams,
+		tMin, tMax, maxBounceLimit, RayMarchingMaxStep, NumSamples,
+		DistanceFactor, normalFactor, depthFactor, luminanceFactor,
+		depthThreshold, positiondistThreshold, normalThreshold, motionWeightScale, varianceClipGamma,
+		maxAccumulateCount, filterCount, fogVolumeMode)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSGITraceParams,
-	tMin, tMax, maxBounceLimit, RayMarchingMaxStep, NumSamples,
-	GIIntensity, AOIntensity, DistanceFactor, normalFactor, depthFactor, luminanceFactor,
-	depthThreshold, positiondistThreshold, normalThreshold, motionWeightScale, varianceClipGamma,
-	maxAccumulateCount, filterCount, fogVolumeMode)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSGITraceParams,
+		tMin, tMax, maxBounceLimit, RayMarchingMaxStep, NumSamples,
+		GIIntensity, AOIntensity, DistanceFactor, normalFactor, depthFactor, luminanceFactor,
+		depthThreshold, positiondistThreshold, normalThreshold, motionWeightScale, varianceClipGamma,
+		maxAccumulateCount, filterCount, fogVolumeMode)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSAOParams, radius, bias)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::BloomParams, threshold, intensity)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSAOParams, radius, bias)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::BloomParams, threshold, intensity)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessParams,
-	EV100, exposureCompensationEV, gamma, exposureIncreaseTimeConstant, exposureDecreaseTimeConstant,
-	autoExposureHistogramLogMin, autoExposureHistogramLogMax, autoExposureMinEV, autoExposureMaxEV,
-	autoExposureLowPercent, autoExposureHighPercent, autoExposureCenterWeight,
-	localExposureStrength, localExposureMaxStops, localExposureSpatialSigma, localExposureRangeSigma)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessParams,
+		EV100, exposureCompensationEV, gamma, exposureIncreaseTimeConstant, exposureDecreaseTimeConstant,
+		autoExposureHistogramLogMin, autoExposureHistogramLogMax, autoExposureMinEV, autoExposureMaxEV,
+		autoExposureLowPercent, autoExposureHighPercent, autoExposureCenterWeight,
+		localExposureStrength, localExposureMaxStops, localExposureSpatialSigma, localExposureRangeSigma)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::TransparentParams, mode)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::TransparentParams, mode)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessFlags,
-	bloomOn, gammaOn, lightDrawOn, ddgiProbeDrawOn, drawTransparent, ssrOn, ssgiOn, skyboxOn,
-	exponentialHeightFogOn, atmosphereOn, volumetricCloudOn, rayTraceReflectOn, rayTraceGIOn,
-	ddgiOn, autoExposureOn, localExposureOn, calculateOcclusionCulling)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessFlags,
+		bloomOn, gammaOn, lightDrawOn, ddgiProbeDrawOn, drawTransparent, ssrOn, ssgiOn, skyboxOn,
+		exponentialHeightFogOn, atmosphereOn, volumetricCloudOn, rayTraceReflectOn, rayTraceGIOn,
+		ddgiOn, autoExposureOn, localExposureOn, calculateOcclusionCulling)
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption,
-	rayTraceGeneralParams, rayTraceReflectParams, rayTraceGIParams, ssrTraceParams,
-	ssgiTraceParams, exponentialHeightFogParams, atmosphereParams, volumetricCloudParams,
-	ssaoParams, bloomParams, postProcessParams, transparentParams, ddgiParams, flags)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption,
+		rayTraceGeneralParams, rayTraceReflectParams, rayTraceGIParams, ssrTraceParams,
+		ssgiTraceParams, exponentialHeightFogParams, atmosphereParams, volumetricCloudParams,
+		ssaoParams, bloomParams, postProcessParams, transparentParams, ddgiParams, flags)
 
-EngineRuntime::EngineRuntime() = default;
+	EngineRuntime::EngineRuntime() = default;
 
 EngineRuntime::~EngineRuntime()
 {
@@ -1050,7 +1120,7 @@ void EngineRuntime::SceneThreadLoop()
 			}
 			PumpUiEvents();
 			world->update(fpsController.getTimeDiffMS());
-		}, &waitedForEditor)) break;
+			}, &waitedForEditor)) break;
 		fpsController.run();
 	}
 }
@@ -1630,56 +1700,48 @@ void EngineRuntime::RegisterEngineCommands()
 
 void EngineRuntime::ApplyEngineCommand(const UI::Message& message, UI::Message& dest, World& world)
 {
-	(void)world;
-	const auto isSetting3DFlag = [&](const char* topic) { return message.topic == topic; };
-	if (isSetting3DFlag(UI::EngineCommands::Setting3DGet))
+	const auto isTopic = [&](const char* topic) { return message.topic == topic; };
+	if (isTopic(UI::EngineCommands::Setting3DGet))
 	{
 		dest = UI::EngineCommands::MakeSetting3DState(nlohmann::json(GetSceneRenderOption()).dump());
 		return;
 	}
 
-	const bool isSetting3DCommand =
-		isSetting3DFlag(UI::EngineCommands::Setting3DBloomOn)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DSSROn)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DSSGIOn)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DRTROn)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DDDGION)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DRTGION)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightOn)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DBloomConfig)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DSSRConfig)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DSSGIConfig)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DRTRConfig)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DRTGIConfig)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DRayTraceGeneralConfig)
-		|| isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightConfig);
-	if (isSetting3DCommand)
+	const Setting3DFlagCommand* flagCommand = nullptr;
+	for (const Setting3DFlagCommand& command : kSetting3DFlagCommands)
+	{
+		if (isTopic(command.topic))
+		{
+			flagCommand = &command;
+			break;
+		}
+	}
+	const bool isVolumeLightOn = isTopic(UI::EngineCommands::Setting3DVolumeLightOn);
+	const Setting3DConfigCommand* configCommand = nullptr;
+	for (const Setting3DConfigCommand& command : kSetting3DConfigCommands)
+	{
+		if (isTopic(command.topic))
+		{
+			configCommand = &command;
+			break;
+		}
+	}
+
+	if (flagCommand || isVolumeLightOn || configCommand)
 	{
 		Scene3DRenderOption option = GetSceneRenderOption();
-		if (!message.Find("enabled")
-			&& (isSetting3DFlag(UI::EngineCommands::Setting3DBloomOn)
-				|| isSetting3DFlag(UI::EngineCommands::Setting3DSSROn)
-				|| isSetting3DFlag(UI::EngineCommands::Setting3DSSGIOn)
-				|| isSetting3DFlag(UI::EngineCommands::Setting3DRTROn)
-				|| isSetting3DFlag(UI::EngineCommands::Setting3DRTGION)
-				|| isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightOn)))
-			return;
-
-		// 引擎不做开关间的互斥，每条命令只改自己对应的字段；互斥由 DLL 侧业务逻辑裁决。
-		if (isSetting3DFlag(UI::EngineCommands::Setting3DBloomOn))
-			option.flags.bloomOn = message.GetFlag("enabled");
-		else if (isSetting3DFlag(UI::EngineCommands::Setting3DSSROn))
-			option.flags.ssrOn = message.GetFlag("enabled");
-		else if (isSetting3DFlag(UI::EngineCommands::Setting3DSSGIOn))
-			option.flags.ssgiOn = message.GetFlag("enabled");
-		else if (isSetting3DFlag(UI::EngineCommands::Setting3DRTROn))
-			option.flags.rayTraceReflectOn = message.GetFlag("enabled");
-		else if (isSetting3DFlag(UI::EngineCommands::Setting3DDDGION))
-			option.flags.ddgiOn = message.GetFlag("enabled");
-		else if (isSetting3DFlag(UI::EngineCommands::Setting3DRTGION))
-			option.flags.rayTraceGIOn = message.GetFlag("enabled");
-		else if (isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightOn))
+		if (flagCommand)
+		{
+			if (!message.Find("enabled"))
+				return;
+			option.flags.*(flagCommand->member) = message.GetFlag("enabled");
+		}
+		else if (isVolumeLightOn)
+		{
+			if (!message.Find("enabled"))
+				return;
 			option.exponentialHeightFogParams.volumeFogOn = message.GetFlag("enabled");
+		}
 		else
 		{
 			const std::string configText = message.GetText("json");
@@ -1691,35 +1753,7 @@ void EngineRuntime::ApplyEngineCommand(const UI::Message& message, UI::Message& 
 				const nlohmann::json patch = nlohmann::json::parse(configText);
 				if (!patch.is_object())
 					return;
-
-				auto mergeConfig = [&patch](auto& config)
-				{
-					nlohmann::json merged = config;
-					merged.merge_patch(patch);
-					config = merged.template get<std::decay_t<decltype(config)>>();
-				};
-
-				if (isSetting3DFlag(UI::EngineCommands::Setting3DBloomConfig))
-					mergeConfig(option.bloomParams);
-				else if (isSetting3DFlag(UI::EngineCommands::Setting3DSSRConfig))
-					mergeConfig(option.ssrTraceParams);
-				else if (isSetting3DFlag(UI::EngineCommands::Setting3DSSGIConfig))
-					mergeConfig(option.ssgiTraceParams);
-				else if (isSetting3DFlag(UI::EngineCommands::Setting3DRTRConfig))
-					mergeConfig(option.rayTraceReflectParams);
-				else if (isSetting3DFlag(UI::EngineCommands::Setting3DRTGIConfig))
-					mergeConfig(option.rayTraceGIParams);
-				else if (isSetting3DFlag(UI::EngineCommands::Setting3DRayTraceGeneralConfig))
-					mergeConfig(option.rayTraceGeneralParams);
-				else if (isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightConfig))
-				{
-					for (auto it = patch.begin(); it != patch.end(); ++it)
-						if (it.key() != "volumeFogOn" && it.key() != "VolumeLightScatterPathSampleCount")
-							return;
-					mergeConfig(option.exponentialHeightFogParams);
-				}
-				else
-					return;
+				configCommand->apply(option, patch);
 			}
 			catch (const nlohmann::json::exception&)
 			{
