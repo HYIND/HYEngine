@@ -369,7 +369,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceGen
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption,
 		rayTraceGeneralParams, rayTraceReflectParams, rayTraceGIParams, ssrTraceParams,
 		ssgiTraceParams, exponentialHeightFogParams, atmosphereParams, volumetricCloudParams,
-		ssaoParams, bloomParams, postProcessParams, transparentParams, ddgiParams, flags)
+		ssaoParams, bloomParams, postProcessParams, transparentParams, ddgiParams, flags, antiAliasingMode)
 
 	EngineRuntime::EngineRuntime() = default;
 
@@ -1717,6 +1717,7 @@ void EngineRuntime::ApplyEngineCommand(const UI::Message& message, UI::Message& 
 		}
 	}
 	const bool isVolumeLightOn = isTopic(UI::EngineCommands::Setting3DVolumeLightOn);
+	const bool isAntiAliasingMode = isTopic(UI::EngineCommands::Setting3DAntiAliasingMode);
 	const Setting3DConfigCommand* configCommand = nullptr;
 	for (const Setting3DConfigCommand& command : kSetting3DConfigCommands)
 	{
@@ -1727,7 +1728,7 @@ void EngineRuntime::ApplyEngineCommand(const UI::Message& message, UI::Message& 
 		}
 	}
 
-	if (flagCommand || isVolumeLightOn || configCommand)
+	if (flagCommand || isVolumeLightOn || isAntiAliasingMode || configCommand)
 	{
 		Scene3DRenderOption option = GetSceneRenderOption();
 		if (flagCommand)
@@ -1741,6 +1742,15 @@ void EngineRuntime::ApplyEngineCommand(const UI::Message& message, UI::Message& 
 			if (!message.Find("enabled"))
 				return;
 			option.exponentialHeightFogParams.volumeFogOn = message.GetFlag("enabled");
+		}
+		else if (isAntiAliasingMode)
+		{
+			if (!message.Find("value"))
+				return;
+			const int mode = static_cast<int>(message.GetInteger("value"));
+			if (mode < 0 || mode > static_cast<int>(Scene3DRenderOption::AntiAliasingMode::FXAAHigh))
+				return;
+			option.antiAliasingMode = static_cast<Scene3DRenderOption::AntiAliasingMode>(mode);
 		}
 		else
 		{

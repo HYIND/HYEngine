@@ -11,6 +11,7 @@
 #include "VulkanRenderEngine/RenderPass/BloomPass.h"
 #include "VulkanRenderEngine/RenderPass/CombinPass.h"
 #include "VulkanRenderEngine/RenderPass/GlobalPostProcessPass.h"
+#include "VulkanRenderEngine/RenderPass/FxaaPass.h"
 #include "VulkanRenderEngine/RenderPass/AutoExposurePass.h"
 #include "VulkanRenderEngine/RenderPass/EditorOutlinePass.h"
 
@@ -100,6 +101,9 @@ private:
 		std::shared_ptr<Texture2D> sceneColorBuffer;
 		std::shared_ptr<Texture2D> firstPersonColorBuffer;
 		std::shared_ptr<Texture2D> combinColorBuffer, combinBrightColorBuffer;
+		// FXAA 开启时 GlobalPostProcess 先写到这张 LDR 中间图，FXAA 再读它写最终画面（Low / High 共用同一张）。
+		// 按需创建：只有真正启用 FXAA 的帧才分配，关闭 FXAA 时不占这张显存
+		std::shared_ptr<Texture2D> ldrColorBuffer;
 		std::shared_ptr<StorageBlock> autoExposureHistogram;
 		std::shared_ptr<Texture2D> localExposureLuminance, localExposureBilateralTemp, localExposureMap;
 		bool localExposureMapIsNeutral = false;
@@ -140,6 +144,7 @@ private:
 	std::unique_ptr<CombinPass> _combinPass;
 	std::unique_ptr<BloomPass> _globalBloomPass;
 	std::unique_ptr<GlobalPostProcessPass> _globalPostProcessPass;
+	std::unique_ptr<FxaaPass> _fxaaPass;
 	std::unique_ptr<AutoExposurePass> _autoExposurePass;
 	std::unique_ptr<EditorOutlinePass> _editorOutlinePass;     // 只在 GlobalConfig::EditorViewportFeatures 打开时创建
 

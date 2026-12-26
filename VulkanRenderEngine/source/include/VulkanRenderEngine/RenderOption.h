@@ -13,6 +13,13 @@ struct Scene3DRenderOption
 		AllLights = 2
 	};
 
+	// 抗锯齿模式：None = 关闭
+	enum class AntiAliasingMode : uint32_t {
+		None = 0,
+		FXAALow = 1,
+		FXAAHigh = 2,
+	};
+
 	struct RayTraceGeneralParams {
 		float maxDistance = 750;				// 反射最大计算距离
 		float maxCacheClearDistance = 1000;		// mesh缓存清除距离
@@ -255,6 +262,9 @@ struct Scene3DRenderOption
 		bool localExposureOn = true;
 		bool calculateOcclusionCulling = true;
 	} flags;
+
+	// 抗锯齿模式
+	AntiAliasingMode antiAliasingMode = AntiAliasingMode::FXAALow;
 
 	// 降噪调试（运行时调试状态，不序列化：不在 EngineRuntime 的 JSON 字段列表里）。
 	// 把某个 Pass 时域累积的内部状态画成热力图，并在间接光最终合成时替换场景颜色显示（见 Temporal/TemporalAccumulate.comp）。

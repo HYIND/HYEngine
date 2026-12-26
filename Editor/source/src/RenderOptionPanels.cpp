@@ -163,6 +163,21 @@ namespace
 			ImGui::PopID();
 		}
 
+		if (ImGui::CollapsingHeader("抗锯齿", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::PushID("PostProcessAntiAliasing");
+			int antiAliasingMode = static_cast<int>(option.antiAliasingMode);
+			const char* modeNames[] = { "None（关闭）", "FXAA Low", "FXAA High" };
+			if (ImGui::Combo("模式", &antiAliasingMode, modeNames, IM_ARRAYSIZE(modeNames)))
+			{
+				option.antiAliasingMode = static_cast<Scene3DRenderOption::AntiAliasingMode>(antiAliasingMode);
+				changed = true;
+			}
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("最终 LDR 画面后处理抗锯齿（色调映射之后、2D / UI 之前）；None = 关闭。");
+			ImGui::PopID();
+		}
+
 		if (ImGui::CollapsingHeader("自动曝光", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			ImGui::PushID("PostProcessAutoExposure");

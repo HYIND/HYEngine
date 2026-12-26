@@ -48,7 +48,7 @@ enum class RenderProfileStep : uint32_t
 	Combin,
 	AutoExposure,
 	Bloom,
-	PostProcess,
+	PostProcess,			// GlobalPostProcess
 	Finish,					// 3D 收尾：记下这一帧的 EV100（在后处理那一段里）
 	Render2D,				// 2D 层叠到最终画面（VKRenderer2D，3D 之后的一段）
 	Count
@@ -93,6 +93,7 @@ inline const char* RenderProfileStepTip(RenderProfileStep step)
 	case RenderProfileStep::PreSubmit:		return "清 sceneColorBuffer / firstPersonColorBuffer，再录 PreCalculate 与 Skinned，末尾一次 SubmitNowAndWait（含 GPU 执行）。三者互不依赖，合进同一条 cmd 只排空一次 GPU";
 	case RenderProfileStep::SceneGraph:		return "SceneRenderGraph::Execute 整体（含等图内 GPU 工作做完），展开看每个 Pass 的 CPU / GPU 耗时";
 	case RenderProfileStep::AutoExposure:	return "Combin 后的全局直方图测光与局部曝光 bilateral 处理；直方图读回会等待 GPU";
+	case RenderProfileStep::PostProcess:	return "GlobalPostProcess：色调映射 / 曝光 / Bloom 合成；开启 FXAA（Low / High 任一档）时连同 FXAA（读 LDR 中间图写最终画面）一起计入（RGBA8）";
 	case RenderProfileStep::Render2D:		return "VKRenderer2D：精灵 / 调试线叠到最终画面，含上传实例和绘制两次 SubmitNowAndWait；没有 2D 内容或 2D 层关闭时是空段";
 	default:								return nullptr;
 	}

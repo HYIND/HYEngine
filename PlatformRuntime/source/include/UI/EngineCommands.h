@@ -28,6 +28,7 @@ namespace UI
 		inline constexpr const char* Setting3DRTGION = "engine.setting3d.rtgion";
 		inline constexpr const char* Setting3DVolumeLightOn = "engine.setting3d.volumelighton";
 		inline constexpr const char* Setting3DGammaOn = "engine.setting3d.gammaon";
+		inline constexpr const char* Setting3DAntiAliasingMode = "engine.setting3d.antialiasingmode";
 		inline constexpr const char* Setting3DDDGIProbeDrawOn = "engine.setting3d.ddgiprobe" "drawon";
 		inline constexpr const char* Setting3DDrawTransparent = "engine.setting3d.drawtransparent";
 		inline constexpr const char* Setting3DSkyboxOn = "engine.setting3d.skyboxon";
@@ -79,6 +80,7 @@ namespace UI
 			{ Setting3DRTGION, "enabled = RTGI 开关（引擎不做互斥，直接赋值）" },
 			{ Setting3DVolumeLightOn, "enabled = 指数高度雾中的体积光开关（exponentialHeightFogParams.volumeFogOn）" },
 			{ Setting3DGammaOn, "enabled = Gamma 校正开关" },
+			{ Setting3DAntiAliasingMode, "value = 抗锯齿模式（0 = None 关闭，1 = FXAA Low，2 = FXAA High）" },
 			{ Setting3DDDGIProbeDrawOn, "enabled = DDGI 探针可视化开关（调试）" },
 			{ Setting3DDrawTransparent, "enabled = 半透明物体绘制开关" },
 			{ Setting3DSkyboxOn, "enabled = 天空盒开关" },
@@ -155,6 +157,14 @@ namespace UI
 		inline Message MakeSetting3DRTGION(bool enabled) { return MakeSetting3DFlag(Setting3DRTGION, enabled); }
 		inline Message MakeSetting3DVolumeLightOn(bool enabled) { return MakeSetting3DFlag(Setting3DVolumeLightOn, enabled); }
 		inline Message MakeSetting3DGammaOn(bool enabled) { return MakeSetting3DFlag(Setting3DGammaOn, enabled); }
+
+		inline Message MakeSetting3DAntiAliasingMode(int mode)
+		{
+			Message message;
+			message.topic = Setting3DAntiAliasingMode;
+			message.Set("value", mode);
+			return message;
+		}
 		inline Message MakeSetting3DDDGIProbeDrawOn(bool enabled) { return MakeSetting3DFlag(Setting3DDDGIProbeDrawOn, enabled); }
 		inline Message MakeSetting3DDrawTransparent(bool enabled) { return MakeSetting3DFlag(Setting3DDrawTransparent, enabled); }
 		inline Message MakeSetting3DSkyboxOn(bool enabled) { return MakeSetting3DFlag(Setting3DSkyboxOn, enabled); }

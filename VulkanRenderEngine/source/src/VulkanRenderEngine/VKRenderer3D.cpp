@@ -152,6 +152,7 @@ void VKRenderer3D::Init_Internal()
 		PassTask<SkinnedPass> skinnedTask;
 		PassTask<CombinPass> combinTask;
 		PassTask<GlobalPostProcessPass> postProcessTask;
+		PassTask<FxaaPass> fxaaTask;
 		PassTask<AutoExposurePass> autoExposureTask;
 		PassTask<PreCalculatePass> preCalculateTask;
 
@@ -163,6 +164,8 @@ void VKRenderer3D::Init_Internal()
 			combinTask = pool.Submit([] { return std::make_unique<CombinPass>("shader/postprocess/combin.comp"); });
 		if (!_globalPostProcessPass)
 			postProcessTask = pool.Submit([] { return std::make_unique<GlobalPostProcessPass>("shader/postprocess/globalpostprocess.comp"); });
+		if (!_fxaaPass)
+			fxaaTask = pool.Submit([] { return std::make_unique<FxaaPass>("shader/postprocess/fxaa_low.comp", "shader/postprocess/fxaa_high.comp"); });
 		if (!_autoExposurePass)
 			autoExposureTask = pool.Submit([] {
 			return std::make_unique<AutoExposurePass>(
@@ -177,6 +180,7 @@ void VKRenderer3D::Init_Internal()
 		if (skinnedTask) _skinnedPass = skinnedTask->get();
 		if (combinTask) _combinPass = combinTask->get();
 		if (postProcessTask) _globalPostProcessPass = postProcessTask->get();
+		if (fxaaTask) _fxaaPass = fxaaTask->get();
 		if (autoExposureTask) _autoExposurePass = autoExposureTask->get();
 		if (preCalculateTask) _preCalculatePass = preCalculateTask->get();
 	}
@@ -1538,15 +1542,41 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 			}
 
 			{
-				RenderProfileScope scope(profile, RenderProfileStep::PostProcess);
-				_globalPostProcessPass->Draw(
-					job.finalColor, renderTarget->combinColorBuffer, renderTarget->bloomMipBuffers[0], renderTarget->localExposureMap,
-					option.flags.bloomOn, option.flags.gammaOn, false,
-					option.bloomParams.intensity,
-					pow(2.0f, option.postProcessParams.EV100), option.postProcessParams.gamma
-				);
+				const auto aaMode = option.antiAliasingMode;
+				const FxaaPass::Quality fxaaQuality = aaMode == Scene3DRenderOption::AntiAliasingMode::FXAAHigh ? FxaaPass::Quality::High : FxaaPass::Quality::Low;
+				const bool fxaaEnabled = (aaMode == Scene3DRenderOption::AntiAliasingMode::FXAALow || aaMode == Scene3DRenderOption::AntiAliasingMode::FXAAHigh) && _fxaaPass && _fxaaPass->IsValid(fxaaQuality);
+				const bool ldrNeedsCreate = fxaaEnabled
+					&& (!renderTarget->ldrColorBuffer
+						|| renderTarget->ldrColorBuffer->GetWidth() != scr_width
+						|| renderTarget->ldrColorBuffer->GetHeight() != scr_height);
+				if (ldrNeedsCreate)
+				{
+					const TextureConfig ldrConfig
+					{
+						.minFilter = vk::Filter::eLinear,
+						.magFilter = vk::Filter::eLinear,
+						.wrapU = vk::SamplerAddressMode::eClampToEdge,
+						.wrapV = vk::SamplerAddressMode::eClampToEdge,
+						.anisotropy = false,
+						.gammaCorrection = false
+					};
+					renderTarget->ldrColorBuffer = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR8G8B8A8Unorm, ldrConfig);
+				}
 
-				// 编辑器选中描边：画在最终画面上（2D 阶段在后面，2D 精灵会盖在 3D 描边上面）
+				{
+					RenderProfileScope scope(profile, RenderProfileStep::PostProcess);
+					_globalPostProcessPass->Draw(
+						fxaaEnabled ? renderTarget->ldrColorBuffer : job.finalColor,
+						renderTarget->combinColorBuffer, renderTarget->bloomMipBuffers[0], renderTarget->localExposureMap,
+						option.flags.bloomOn, option.flags.gammaOn, false,
+						option.bloomParams.intensity,
+						pow(2.0f, option.postProcessParams.EV100), option.postProcessParams.gamma
+					);
+					if (fxaaEnabled)
+						_fxaaPass->Draw(job.finalColor, renderTarget->ldrColorBuffer, fxaaQuality);
+				}
+
+				// 编辑器选中描边
 				if (_editorOutlinePass && state->editorSelection && renderTarget->editorSelectionMask)
 					_editorOutlinePass->Draw(job.finalColor, renderTarget->editorSelectionMask, *state->editorSelection);
 			}
