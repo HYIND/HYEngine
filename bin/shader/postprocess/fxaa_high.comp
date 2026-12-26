@@ -1,0 +1,198 @@
+#version 450 core
+
+#ifndef work_size_x
+#define work_size_x 16
+#endif
+#ifndef work_size_y
+#define work_size_y 16
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
+
+layout(binding = 0, rgba8) uniform image2D outPutColor;
+layout(binding = 1) uniform sampler2D colorBuffer;
+
+layout(push_constant) uniform Param
+{
+    float edgeThreshold;        // 相对阈值：低于 邻域最大亮度 * edgeThreshold 视为平坦区域
+    float edgeThresholdMin;     // 绝对阈值下限（暗部同样生效）
+    float subpix;               // 子像素混叠抑制强度：1.0 最柔，0.75 默认，0.5 更锐，0.0 关闭
+    float padding0;
+};
+
+// FXAA 3.11 Quality（PC 高质量版），预设 12（PS=5，步长 1.0/1.5/2.0/4.0/12.0）。
+// 相比 fxaa_low.comp（Console 版）：
+//   1) 中心 + 4 正交邻居(N/E/S/W) + 4 个角邻居，共 9 次初始采样，用于更稳的亮度范围/早退判断；
+//   2) 沿主边缘方向做多步自适应搜索，找到边缘两端再计算偏移，长边缘和细斜边更干净；
+//   3) 带子像素混叠抑制项（低对比高频区域的柔和混合）。
+// 输入必须是已完成色调映射 + Gamma 编码的 LDR 图像（RGBA8），与最终显示感知一致。
+
+const int kStepCount = 5;
+const float kSteps[kStepCount] = float[kStepCount](1.0, 1.5, 2.0, 4.0, 12.0);
+
+float Luma(vec3 rgb)
+{
+    return dot(rgb, vec3(0.299, 0.587, 0.114));
+}
+
+float FetchLuma(vec2 uv)
+{
+    return Luma(texture(colorBuffer, uv).rgb);
+}
+
+void main()
+{
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outPutColor);
+    if (coord.x >= size.x || coord.y >= size.y)
+        return;
+
+    vec2 rcpFrame = 1.0 / vec2(size);
+    vec2 posM = (vec2(coord) + 0.5) * rcpFrame;
+
+    vec4 center = texture(colorBuffer, posM);
+    vec3 rgbM = center.rgb;
+    float lumaM = Luma(rgbM);
+
+    // 4 个正交邻居：参与亮度范围与早退判断
+    float lumaS = FetchLuma(posM + vec2(0.0, rcpFrame.y));
+    float lumaE = FetchLuma(posM + vec2(rcpFrame.x, 0.0));
+    float lumaN = FetchLuma(posM + vec2(0.0, -rcpFrame.y));
+    float lumaW = FetchLuma(posM + vec2(-rcpFrame.x, 0.0));
+
+    float maxSM = max(lumaS, lumaM);
+    float minSM = min(lumaS, lumaM);
+    float maxESM = max(lumaE, maxSM);
+    float minESM = min(lumaE, minSM);
+    float maxWN = max(lumaN, lumaW);
+    float minWN = min(lumaN, lumaW);
+    float lumaMax = max(maxWN, maxESM);
+    float lumaMin = min(minWN, minESM);
+    float lumaRange = lumaMax - lumaMin;
+
+    // 低对比区域不处理，避免把普通纹理细节一起糊掉。
+    if (lumaRange < max(edgeThresholdMin, lumaMax * edgeThreshold))
+    {
+        imageStore(outPutColor, coord, center);
+        return;
+    }
+
+    // 4 个角邻居：估计边缘方向与局部对比度
+    float lumaNW = FetchLuma(posM + vec2(-rcpFrame.x, -rcpFrame.y));
+    float lumaSE = FetchLuma(posM + vec2(rcpFrame.x, rcpFrame.y));
+    float lumaNE = FetchLuma(posM + vec2(rcpFrame.x, -rcpFrame.y));
+    float lumaSW = FetchLuma(posM + vec2(-rcpFrame.x, rcpFrame.y));
+
+    float lumaNS = lumaN + lumaS;
+    float lumaWE = lumaW + lumaE;
+    float subpixRcpRange = 1.0 / lumaRange;
+    float subpixNSWE = lumaNS + lumaWE;
+    float edgeHorz1 = (-2.0 * lumaM) + lumaNS;
+    float edgeVert1 = (-2.0 * lumaM) + lumaWE;
+
+    float lumaNESE = lumaNE + lumaSE;
+    float lumaNWNE = lumaNW + lumaNE;
+    float edgeHorz2 = (-2.0 * lumaE) + lumaNESE;
+    float edgeVert2 = (-2.0 * lumaN) + lumaNWNE;
+
+    float lumaNWSW = lumaNW + lumaSW;
+    float lumaSWSE = lumaSW + lumaSE;
+    float edgeHorz4 = (abs(edgeHorz1) * 2.0) + abs(edgeHorz2);
+    float edgeVert4 = (abs(edgeVert1) * 2.0) + abs(edgeVert2);
+    float edgeHorz3 = (-2.0 * lumaW) + lumaNWSW;
+    float edgeVert3 = (-2.0 * lumaS) + lumaSWSE;
+    float edgeHorz = abs(edgeHorz3) + edgeHorz4;
+    float edgeVert = abs(edgeVert3) + edgeVert4;
+
+    // 判断主边缘是水平向还是垂直向，确定沿边缘搜索的一维轴
+    float subpixNWSWNESE = lumaNWSW + lumaNESE;
+    float lengthSign = rcpFrame.x;
+    bool horzSpan = edgeHorz >= edgeVert;
+    float subpixA = subpixNSWE * 2.0 + subpixNWSWNESE;
+    if (!horzSpan) lumaN = lumaW;
+    if (!horzSpan) lumaS = lumaE;
+    if (horzSpan) lengthSign = rcpFrame.y;
+    float subpixB = (subpixA * (1.0 / 12.0)) - lumaM;
+
+    // 沿垂直于边缘方向（跨越边缘）比较两侧梯度，决定搜索/偏移方向
+    float gradientN = lumaN - lumaM;
+    float gradientS = lumaS - lumaM;
+    float lumaNN = lumaN + lumaM;
+    float lumaSS = lumaS + lumaM;
+    bool pairN = abs(gradientN) >= abs(gradientS);
+    float gradient = max(abs(gradientN), abs(gradientS));
+    if (pairN) lengthSign = -lengthSign;
+    float subpixC = clamp(abs(subpixB) * subpixRcpRange, 0.0, 1.0);
+
+    // 搜索起点：沿边缘方向偏移半个像素
+    vec2 posB = posM;
+    vec2 offNP;
+    offNP.x = (!horzSpan) ? 0.0 : rcpFrame.x;
+    offNP.y = ( horzSpan) ? 0.0 : rcpFrame.y;
+    if (!horzSpan) posB.x += lengthSign * 0.5;
+    if ( horzSpan) posB.y += lengthSign * 0.5;
+
+    vec2 posN = posB - offNP * kSteps[0];
+    vec2 posP = posB + offNP * kSteps[0];
+    float subpixD = ((-2.0) * subpixC) + 3.0;
+    float lumaEndN = FetchLuma(posN);
+    float subpixE = subpixC * subpixC;
+    float lumaEndP = FetchLuma(posP);
+
+    if (!pairN) lumaNN = lumaSS;
+    float gradientScaled = gradient * 0.25;
+    float lumaMM = lumaM - lumaNN * 0.5;
+    float subpixF = subpixD * subpixE;
+    bool lumaMLTZero = lumaMM < 0.0;
+
+    // 多步搜索边缘两端：步长逐步增大，若两侧亮度都已偏离中心梯度则停止
+    lumaEndN -= lumaNN * 0.5;
+    lumaEndP -= lumaNN * 0.5;
+    bool doneN = abs(lumaEndN) >= gradientScaled;
+    bool doneP = abs(lumaEndP) >= gradientScaled;
+    if (!doneN) posN -= offNP * kSteps[1];
+    if (!doneP) posP += offNP * kSteps[1];
+    bool doneNP = (!doneN) || (!doneP);
+
+    for (int i = 2; i < kStepCount && doneNP; ++i)
+    {
+        if (!doneN) lumaEndN = FetchLuma(posN);
+        if (!doneP) lumaEndP = FetchLuma(posP);
+        if (!doneN) lumaEndN -= lumaNN * 0.5;
+        if (!doneP) lumaEndP -= lumaNN * 0.5;
+        doneN = abs(lumaEndN) >= gradientScaled;
+        doneP = abs(lumaEndP) >= gradientScaled;
+        if (!doneN) posN -= offNP * kSteps[i];
+        if (!doneP) posP += offNP * kSteps[i];
+        doneNP = (!doneN) || (!doneP);
+    }
+
+    // 根据两端搜索距离计算沿边缘方向的最终偏移量
+    float dstN = posM.x - posN.x;
+    float dstP = posP.x - posM.x;
+    if (!horzSpan) dstN = posM.y - posN.y;
+    if (!horzSpan) dstP = posP.y - posM.y;
+
+    bool goodSpanN = (lumaEndN < 0.0) != lumaMLTZero;
+    float spanLength = dstP + dstN;
+    bool goodSpanP = (lumaEndP < 0.0) != lumaMLTZero;
+    float spanLengthRcp = 1.0 / spanLength;
+
+    bool directionN = dstN < dstP;
+    float dst = min(dstN, dstP);
+    bool goodSpan = directionN ? goodSpanN : goodSpanP;
+    float subpixG = subpixF * subpixF;
+    float pixelOffset = (dst * (-spanLengthRcp)) + 0.5;
+    float subpixH = subpixG * subpix;
+
+    // 搜索得到的边缘偏移与子像素抑制混合，取较大者；方向不对时只保留子像素项
+    float pixelOffsetGood = goodSpan ? pixelOffset : 0.0;
+    float pixelOffsetSubpix = max(pixelOffsetGood, subpixH);
+
+    vec2 posOut = posM;
+    if (!horzSpan) posOut.x += pixelOffsetSubpix * lengthSign;
+    if ( horzSpan) posOut.y += pixelOffsetSubpix * lengthSign;
+
+    vec3 result = texture(colorBuffer, posOut).rgb;
+    imageStore(outPutColor, coord, vec4(result, center.a));
+}

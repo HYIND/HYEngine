@@ -1,0 +1,91 @@
+#version 450 core
+
+#ifndef work_size_x
+#define work_size_x 16
+#endif
+#ifndef work_size_y
+#define work_size_y 16
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
+
+layout(binding = 0, rgba8) uniform image2D outPutColor;
+layout(binding = 1) uniform sampler2D colorBuffer;
+
+layout(push_constant) uniform Param
+{
+    float edgeThreshold;        // 相对阈值：按邻域最大亮度的比例跳过平坦区域
+    float edgeThresholdMin;     // 绝对阈值下限（暗部同样生效）
+    float padding0;
+    float padding1;
+};
+
+// FXAA 3.11 console 版的方向混合 + 边缘阈值提前退出。
+// 输入是已完成色调映射和 Gamma 编码的 LDR 图像（与最终显示一致的感知空间）。
+const float kSpanMax = 8.0;
+const float kReduceMul = 1.0 / 8.0;
+const float kReduceMin = 1.0 / 128.0;
+
+float Luma(vec3 rgb)
+{
+    return dot(rgb, vec3(0.299, 0.587, 0.114));
+}
+
+void main()
+{
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outPutColor);
+    if (coord.x >= size.x || coord.y >= size.y)
+        return;
+
+    vec2 invSize = 1.0 / vec2(size);
+    vec2 uv = (vec2(coord) + 0.5) * invSize;
+
+    vec4 center = texture(colorBuffer, uv);
+    vec3 rgbM = center.rgb;
+
+    vec3 rgbNW = texture(colorBuffer, uv + vec2(-1.0, -1.0) * invSize).rgb;
+    vec3 rgbNE = texture(colorBuffer, uv + vec2( 1.0, -1.0) * invSize).rgb;
+    vec3 rgbSW = texture(colorBuffer, uv + vec2(-1.0,  1.0) * invSize).rgb;
+    vec3 rgbSE = texture(colorBuffer, uv + vec2( 1.0,  1.0) * invSize).rgb;
+
+    float lumaM = Luma(rgbM);
+    float lumaNW = Luma(rgbNW);
+    float lumaNE = Luma(rgbNE);
+    float lumaSW = Luma(rgbSW);
+    float lumaSE = Luma(rgbSE);
+
+    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+    float lumaRange = lumaMax - lumaMin;
+
+    // 低对比区域不处理，避免把普通纹理细节一起糊掉。
+    if (lumaRange < max(edgeThresholdMin, lumaMax * edgeThreshold))
+    {
+        imageStore(outPutColor, coord, center);
+        return;
+    }
+
+    // 由四角亮度差估计边缘方向（沿边缘方向混合，而不是垂直穿过边缘）。
+    vec2 dir = vec2(
+        -((lumaNW + lumaNE) - (lumaSW + lumaSE)),
+         ((lumaNW + lumaSW) - (lumaNE + lumaSE))
+    );
+
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * (0.25 * kReduceMul), kReduceMin);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-kSpanMax), vec2(kSpanMax)) * invSize;
+
+    // 沿边缘方向采样四个子像素位置：先看较远的一对，再看较近的一对。
+    vec3 rgbA = 0.5 * (
+        texture(colorBuffer, uv + dir * (1.0 / 3.0 - 0.5)).rgb +
+        texture(colorBuffer, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+        texture(colorBuffer, uv + dir * -0.5).rgb +
+        texture(colorBuffer, uv + dir * 0.5).rgb);
+
+    float lumaB = Luma(rgbB);
+    vec3 result = ((lumaB < lumaMin) || (lumaB > lumaMax)) ? rgbA : rgbB;
+
+    imageStore(outPutColor, coord, vec4(result, center.a));
+}
