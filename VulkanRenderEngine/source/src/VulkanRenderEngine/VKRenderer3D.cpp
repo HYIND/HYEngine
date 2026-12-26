@@ -858,6 +858,13 @@ void VKRenderer3D::InitSceneRenderGraph()
 		};
 	auto rayTraceReflect_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "rayTraceReflect_Output");
 	auto rayTraceGI_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "rayTraceGI_Output");
+
+	const uint32_t ssLowResWidth = std::max(1u, (width * 2) / 3);
+	const uint32_t ssLowResHeight = std::max(1u, (height * 2) / 3);
+	auto ssLowRes = [&](const RenderGraph::ResourceName& name) {
+		return resbuilder.CreateTexture(ssLowResWidth, ssLowResHeight, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge, name);
+		};
+
 	auto ssr_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "ssr_Output");
 	auto ssgi_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "ssgi_Output");
 
@@ -1113,17 +1120,17 @@ void VKRenderer3D::InitSceneRenderGraph()
 			ResourceData{ ddgiProbeData, computeReadLayout }
 		)
 		.Temp(
-			ResourceData{ resbuilder.CreateTexture(ssr_Output, "ssrPass_temp1"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssr_Output, "ssrPass_temp2"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssr_Output, "ssrPass_temp3"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssr_Output, "ssrPass_temp4"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssr_Output, "ssrPass_temp5"), computeWriteLayout }		// 空域滤波结果（已去调制），乘回反射率后写输出
+			ResourceData{ ssLowRes("ssrPass_temp1"), computeWriteLayout },
+			ResourceData{ ssLowRes("ssrPass_temp2"), computeWriteLayout },
+			ResourceData{ ssLowRes("ssrPass_temp3"), computeWriteLayout },
+			ResourceData{ ssLowRes("ssrPass_temp4"), computeWriteLayout },
+			ResourceData{ ssLowRes("ssrPass_temp5"), computeWriteLayout }		// 空域滤波结果（已去调制），乘回反射率后写输出
 		)
 		.External(ExternalResourceData{ Ext_RenderTargetColorBuffer, computeReadLayout })
 		.Output(ResourceData{ ssr_Output, computeWriteLayout })
 		.Persistent(
-			ResourceData{ resbuilder.CreateTexture(ssr_Output, "ssrPass_historyColorTexture"), computeReadLayout },
-			ResourceData{ resbuilder.CreateTexture(ssr_Output, "ssrPass_historyMomentTexture"), computeReadLayout },
+			ResourceData{ ssLowRes("ssrPass_historyColorTexture"), computeReadLayout },
+			ResourceData{ ssLowRes("ssrPass_historyMomentTexture"), computeReadLayout },
 			// 上一帧的 G-Buffer（Persistent 2 ~ 4）
 			ResourceData{ gPositionHistory, computeReadLayout },
 			ResourceData{ gNormalHistory, computeReadLayout },
@@ -1142,18 +1149,18 @@ void VKRenderer3D::InitSceneRenderGraph()
 			ResourceData{ ssaoOutPut, computeReadLayout }
 		)
 		.Temp(
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp1"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp2"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp3"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp4"), computeWriteLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_temp5"), computeWriteLayout }		// 漫反射空域滤波结果
+			ResourceData{ ssLowRes("ssgiPass_temp1"), computeWriteLayout },
+			ResourceData{ ssLowRes("ssgiPass_temp2"), computeWriteLayout },
+			ResourceData{ ssLowRes("ssgiPass_temp3"), computeWriteLayout },
+			ResourceData{ ssLowRes("ssgiPass_temp4"), computeWriteLayout },
+			ResourceData{ ssLowRes("ssgiPass_temp5"), computeWriteLayout }		// 漫反射空域滤波结果
 			// SSGI 现在是纯漫反射屏幕空间GI，只有这一路（Temp 0 ~ 4），不再有镜面通道
 		)
 		.External(ExternalResourceData{ Ext_RenderTargetColorBuffer, computeReadLayout })
 		.Output(ResourceData{ ssgi_Output, computeWriteLayout })
 		.Persistent(
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_historyColorTexture"), computeReadLayout },
-			ResourceData{ resbuilder.CreateTexture(ssgi_Output, "ssgiPass_historyMomentTexture"), computeReadLayout },
+			ResourceData{ ssLowRes("ssgiPass_historyColorTexture"), computeReadLayout },
+			ResourceData{ ssLowRes("ssgiPass_historyMomentTexture"), computeReadLayout },
 			// 上一帧的 G-Buffer（Persistent 2 ~ 4）
 			ResourceData{ gPositionHistory, computeReadLayout },
 			ResourceData{ gNormalHistory, computeReadLayout },
