@@ -2789,12 +2789,6 @@ inline bool PropertiesHelper::DrawComponent<RenderLight>(RenderLight& light, Pro
 template<typename ModelComponent>
 bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* assetManager, const char* modelLabel)
 {
-	if (!comp.model)
-	{
-		ImGui::TextDisabled("No Model assigned");
-		return false;
-	}
-
 	auto database = assetManager ? assetManager->GetDatabase() : nullptr;
 	const ImGuiStyle& style = ImGui::GetStyle();
 	const float frameHeight = ImGui::GetFrameHeight();
@@ -2824,7 +2818,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 
 	// ======================== 模型 ========================
 	{
-		const AssetGUID& modelGuid = comp.model->GetAssetGUID();
+		const AssetGUID modelGuid = comp.model ? comp.model->GetAssetGUID() : AssetGUID{};
 		auto modelMeta = (database && !modelGuid.empty()) ? database->GetAssetMetaByGuid(modelGuid) : nullptr;
 		if (ImGui::BeginTable("##ModelInfo", 2, ImGuiTableFlags_SizingFixedFit))
 		{
@@ -2832,25 +2826,116 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 			ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
 
 			beginInfoRow(modelLabel);
-			ImGui::AlignTextToFramePadding();
-			if (modelGuid.empty())
-				ImGui::TextDisabled("Unlinked（不是工程资产里的模型）");
+			std::string displayLabel;
+			bool isErrorText = false;
+			bool isDisabledText = false;
+			if (!comp.model)
+			{
+				displayLabel = "未指定（拖入模型）";
+				isDisabledText = true;
+			}
+			else if (modelGuid.empty())
+			{
+				displayLabel = "Unlinked（非工程资产）";
+				isDisabledText = true;
+			}
 			else if (!modelMeta)
-				ImGui::TextColored(errorColor, "Missing asset (%s)", modelGuid.c_str());
+			{
+				displayLabel = std::format("Missing asset ({})", modelGuid);
+				isErrorText = true;
+			}
 			else
 			{
-				ImGui::TextUnformatted(modelMeta->name.c_str());
-				ImGui::SameLine();
-				ImGui::TextDisabled("%s", modelMeta->path.c_str());
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", modelMeta->path.c_str());
+				displayLabel = modelMeta->name;
 			}
+
+			const float clearWidth = ImGui::CalcTextSize("清除").x + style.FramePadding.x * 2.0f;
+			const float availWidth = ImGui::GetContentRegionAvail().x;
+			const float slotWidth = std::max(80.0f, availWidth - clearWidth - style.ItemSpacing.x);
+
+			ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+			if (isErrorText)
+				ImGui::PushStyleColor(ImGuiCol_Text, errorColor);
+			else if (isDisabledText)
+				ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
+			ImGui::Button(std::format("{}##ModelAssetSlot", displayLabel).c_str(), ImVec2(slotWidth, 0.0f));
+			if (isErrorText || isDisabledText)
+				ImGui::PopStyleColor();
+			ImGui::PopStyleVar(2);
+
+			if (ImGui::IsItemHovered())
+			{
+				if (modelMeta)
+					ImGui::SetTooltip("%s\n拖入 %s 资产可替换模型", modelMeta->path.c_str(), modelLabel);
+				else
+					ImGui::SetTooltip("拖入 %s 资产可替换模型", modelLabel);
+			}
+
+			if (ImGui::BeginDragDropTarget())
+			{
+				if (const auto* payload = ImGui::AcceptDragDropPayload("ASSET_GUID"))
+				{
+					const auto* guidData = static_cast<const char*>(payload->Data);
+					if (guidData && guidData[0] != '\0' && database && assetManager)
+					{
+						auto droppedMeta = database->GetAssetMetaByGuid(AssetGUID(guidData));
+						constexpr bool isStaticModel = std::is_same_v<ModelComponent, RenderStaticModel>;
+						const AssetType expectedType = isStaticModel ? AssetType::StaticModel : AssetType::SkinnedModel;
+						if (droppedMeta && droppedMeta->type == expectedType && droppedMeta->guid != modelGuid)
+						{
+							auto asset = assetManager->LoadAsset(droppedMeta->guid);
+							if (asset)
+							{
+								if constexpr (isStaticModel)
+								{
+									if (auto replacement = asset->AsStaticModel())
+									{
+										comp.model = std::move(replacement);
+										comp.materialOverrideGUIDs.clear();
+										comp.materialOverrideProperties.clear();
+										comp.transformHistory = std::make_shared<VKRenderContext::TransformHistory>();
+										anyChanged = true;
+									}
+								}
+								else
+								{
+									if (auto replacement = asset->AsSkinnedModel())
+									{
+										comp.model = std::move(replacement);
+										comp.materialOverrideGUIDs.clear();
+										comp.materialOverrideProperties.clear();
+										comp.transformHistory = std::make_shared<VKRenderContext::TransformHistory>();
+										anyChanged = true;
+									}
+								}
+							}
+						}
+					}
+				}
+				ImGui::EndDragDropTarget();
+			}
+
+			ImGui::SameLine();
+			ImGui::BeginDisabled(!comp.model);
+			if (ImGui::Button("清除##ClearModelAsset", ImVec2(clearWidth, 0.0f)))
+			{
+				comp.model.reset();
+				comp.materialOverrideGUIDs.clear();
+				comp.materialOverrideProperties.clear();
+				comp.transformHistory = std::make_shared<VKRenderContext::TransformHistory>();
+				anyChanged = true;
+			}
+			ImGui::EndDisabled();
 
 			beginInfoRow("Visible");
 			anyChanged |= ImGui::Checkbox("##Visible", &comp.visible);
 			ImGui::EndTable();
 		}
 	}
+
+	if (!comp.model)
+		return anyChanged;
 
 	// ======================== Render Overlay ========================
 	if (ImGui::TreeNodeEx("Render Overlay", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
