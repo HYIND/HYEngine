@@ -224,6 +224,10 @@ namespace UI
 		// 运行期覆盖节点矩形（虚拟坐标），用于 HUD 动态定位的标记（如任务指引点）
 		bool hasRectOverride = false;
 		UiRect rectOverride;
+
+		// Runtime multiplier for the node's authored opacity.
+		bool hasOpacityOverride = false;
+		float opacityOverride = 1.0f;
 	};
 
 	struct UiInstanceState

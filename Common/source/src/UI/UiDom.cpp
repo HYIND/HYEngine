@@ -322,6 +322,28 @@ namespace UI
 		instance->Get(m_nodeId).hasRectOverride = false;
 	}
 
+	void Element::SetOpacity(float opacity)
+	{
+		UiInstanceState* instance = Instance();
+		if (!instance)
+			return;
+
+		std::lock_guard<CriticalSectionLock> guard(instance->mutex);
+		UiNodeState& state = instance->Get(m_nodeId);
+		state.opacityOverride = std::clamp(opacity, 0.0f, 1.0f);
+		state.hasOpacityOverride = true;
+	}
+
+	void Element::ClearOpacity()
+	{
+		UiInstanceState* instance = Instance();
+		if (!instance)
+			return;
+
+		std::lock_guard<CriticalSectionLock> guard(instance->mutex);
+		instance->Get(m_nodeId).hasOpacityOverride = false;
+	}
+
 	void Element::SetInputText(std::string value)
 	{
 		UiInstanceState* instance = Instance();

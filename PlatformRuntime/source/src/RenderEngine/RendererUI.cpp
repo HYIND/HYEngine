@@ -336,7 +336,9 @@ void RendererUI::DrawNode(ImDrawList* drawList, const UI::UiNode& node, const UI
 
 	const UI::StyleFields* style = &fields;
 
-	const float opacity = (style->opacity ? *style->opacity : 1.0f) * (nodeState.enabled ? 1.0f : 0.5f);
+	const float authoredOpacity = style->opacity ? *style->opacity : 1.0f;
+	const float opacity = authoredOpacity * (nodeState.hasOpacityOverride ? nodeState.opacityOverride : 1.0f)
+		* (nodeState.enabled ? 1.0f : 0.5f);
 	const float rounding = style->cornerRadius ? (*style->cornerRadius) * std::min(scaleX, scaleY) : 0.0f;
 
 	ImU32 fill = 0;
