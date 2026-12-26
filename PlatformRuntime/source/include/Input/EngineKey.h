@@ -57,7 +57,13 @@ inline bool IsMouseEngineKey(EngineKey key)
 }
 
 // Win32 虚拟键码 -> EngineKey（鼠标键也走这里：VK_LBUTTON 等）
+// 单独的 VK_SHIFT/VK_CONTROL/VK_MENU 无法区分左右，会退化为左键版本；
+// 需要区分左右时用下面的三参数重载。
 HY_ENGINE_API EngineKey EngineKeyFromVirtualKey(int virtualKey);
+
+// Win32 WM_KEYDOWN/WM_KEYUP 的键映射：Shift/Ctrl/Alt 的 wParam 是不区分左右的
+// VK_SHIFT/VK_CONTROL/VK_MENU，这里结合扫描码（lParam bit16-23）和扩展位（bit24）还原左右键。
+HY_ENGINE_API EngineKey EngineKeyFromWin32MessageKey(int virtualKey, unsigned int scanCode, bool extended);
 
 // 名字 -> EngineKey，给脚本用："W"、"Space"、"MouseLeft"、"Num3"。认不出来返回 Unknown。
 HY_ENGINE_API EngineKey EngineKeyFromName(std::string_view name);

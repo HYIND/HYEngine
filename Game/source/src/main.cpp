@@ -546,8 +546,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		if (!GameHostInput::ShouldForwardKeyboardInput())
 			break;
 		const bool isKeyDown = (message == WM_KEYDOWN);
+		const unsigned int scanCode = static_cast<unsigned int>((lParam >> 16) & 0xFF);
+		const bool extended = (lParam & (1LL << 24)) != 0;
 		if (auto input = GameEngine::Instance().Input())
-			input->SetKeyDown(EngineKeyFromVirtualKey(int(wParam)), isKeyDown);
+			input->SetKeyDown(EngineKeyFromWin32MessageKey(int(wParam), scanCode, extended), isKeyDown);
 		break;
 	}
 

@@ -87,6 +87,10 @@ EngineKey EngineKeyFromVirtualKey(int virtualKey)
 	case VK_LMENU: return EngineKey::LeftAlt;
 	case VK_RMENU: return EngineKey::RightAlt;
 
+	case VK_SHIFT: return EngineKey::LeftShift;
+	case VK_CONTROL: return EngineKey::LeftCtrl;
+	case VK_MENU: return EngineKey::LeftAlt;
+
 	case VK_LBUTTON: return EngineKey::MouseLeft;
 	case VK_RBUTTON: return EngineKey::MouseRight;
 	case VK_MBUTTON: return EngineKey::MouseMiddle;
@@ -106,6 +110,22 @@ EngineKey EngineKeyFromVirtualKey(int virtualKey)
 	case VK_OEM_3: return EngineKey::Grave;
 
 	default: return EngineKey::Unknown;
+	}
+}
+
+EngineKey EngineKeyFromWin32MessageKey(int virtualKey, unsigned int scanCode, bool extended)
+{
+	switch (virtualKey)
+	{
+	case VK_SHIFT:
+		// 右 Shift 的扫描码是 0x36，左 Shift 是 0x2A；两者都不带扩展位。
+		return scanCode == 0x36 ? EngineKey::RightShift : EngineKey::LeftShift;
+	case VK_CONTROL:
+		return extended ? EngineKey::RightCtrl : EngineKey::LeftCtrl;
+	case VK_MENU:
+		return extended ? EngineKey::RightAlt : EngineKey::LeftAlt;
+	default:
+		return EngineKeyFromVirtualKey(virtualKey);
 	}
 }
 
