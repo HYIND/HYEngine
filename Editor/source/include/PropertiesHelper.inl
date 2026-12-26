@@ -2820,6 +2820,8 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 	{
 		const AssetGUID modelGuid = comp.model ? comp.model->GetAssetGUID() : AssetGUID{};
 		auto modelMeta = (database && !modelGuid.empty()) ? database->GetAssetMetaByGuid(modelGuid) : nullptr;
+		// 引擎内置模型由 EngineRuntime::resolveModelAsset 特判解析，没有工程资产 meta，不算丢失资产
+		const bool isBuiltinModel = modelGuid == "DefaultCube" || modelGuid == "DefaultSphere";
 		if (ImGui::BeginTable("##ModelInfo", 2, ImGuiTableFlags_SizingFixedFit))
 		{
 			ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
@@ -2837,6 +2839,11 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 			else if (modelGuid.empty())
 			{
 				displayLabel = "Unlinked（非工程资产）";
+				isDisabledText = true;
+			}
+			else if (isBuiltinModel)
+			{
+				displayLabel = std::format("{}（内置模型）", modelGuid);
 				isDisabledText = true;
 			}
 			else if (!modelMeta)
@@ -2868,6 +2875,8 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 			{
 				if (modelMeta)
 					ImGui::SetTooltip("%s\n拖入 %s 资产可替换模型", modelMeta->path.c_str(), modelLabel);
+				else if (isBuiltinModel)
+					ImGui::SetTooltip("引擎内置模型 %s\n拖入 %s 资产可替换模型", modelGuid.c_str(), modelLabel);
 				else
 					ImGui::SetTooltip("拖入 %s 资产可替换模型", modelLabel);
 			}
@@ -2892,8 +2901,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 									if (auto replacement = asset->AsStaticModel())
 									{
 										comp.model = std::move(replacement);
-										comp.materialOverrideGUIDs.clear();
-										comp.materialOverrideProperties.clear();
+										comp.materialOverrides.clear();
 										comp.transformHistory = std::make_shared<VKRenderContext::TransformHistory>();
 										anyChanged = true;
 									}
@@ -2903,8 +2911,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 									if (auto replacement = asset->AsSkinnedModel())
 									{
 										comp.model = std::move(replacement);
-										comp.materialOverrideGUIDs.clear();
-										comp.materialOverrideProperties.clear();
+										comp.materialOverrides.clear();
 										comp.transformHistory = std::make_shared<VKRenderContext::TransformHistory>();
 										anyChanged = true;
 									}
@@ -2921,8 +2928,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 			if (ImGui::Button("清除##ClearModelAsset", ImVec2(clearWidth, 0.0f)))
 			{
 				comp.model.reset();
-				comp.materialOverrideGUIDs.clear();
-				comp.materialOverrideProperties.clear();
+				comp.materialOverrides.clear();
 				comp.transformHistory = std::make_shared<VKRenderContext::TransformHistory>();
 				anyChanged = true;
 			}
@@ -2994,12 +3000,13 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 	};
 	std::vector<MaterialEdit> edits;
 	std::vector<MaterialDrop> drops;
+	std::vector<size_t> clears;	// 清除材质资产：恢复为默认白色无资产材质，并记进组件，属性可在面板里继续调
 	auto& meshInfos = comp.model->GetMeshInfos();
 
 	// ---- 松手才提交：拖动 / 输入期间改动先暂存，没有控件处于激活状态时才变成一次 edit ----
 	//   这里只对「无资产材质」开放属性编辑：提交 = 克隆一份实例模型 / 材质，把属性作为覆盖存进场景。
 	//   拖动期间每帧都提交的话，每帧都要克隆一次模型。
-	//   暂存期间：这个实体已经有自己的实例材质（有 materialOverrideProperties 的槽，加载场景和上次提交时
+	//   暂存期间：这个实体已经有自己的实例材质（materialOverrides 里是 Properties 的槽，加载场景和上次提交时
 	//   都为它单独建了 Material）可以实时 SetProperty，场景和材质球马上看到效果；
 	//   还和模型资产共用的实例材质不能直接改（会改到其他实体），只在面板里显示暂存值，松手克隆后才生效。
 	//   带资产 GUID 的材质不允许在这里编辑属性（改了会影响所有使用者，容易被误认为实例覆盖），
@@ -3017,8 +3024,9 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 	const auto canEditLive = [&](size_t slot)
 		{
 			const auto& material = meshInfos[slot].material;
+			auto it = comp.materialOverrides.find(static_cast<uint32_t>(slot));
 			return material && material->GetAssetGUID().empty()
-				&& comp.materialOverrideProperties.contains(static_cast<uint32_t>(slot));
+				&& it != comp.materialOverrides.end() && it->second.kind == ModelMaterialOverride::Kind::Properties;
 		};
 	const auto effectiveProperties = [&](size_t slot) -> MaterialProperties
 		{
@@ -3337,7 +3345,20 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 						ImguiLayout::OpenMaterialEditor(materialMeta->guid);
 					acceptMaterialDrop();
 
-					// 一行文字：#槽号 材质名，右边靠右是透明模式 / 双面（材质名太长时被裁掉，不压到右边的标签）
+					// 行右侧「清除」按钮：恢复为默认白色无资产材质（与整行一样叠在 InvisibleButton 上）
+					const float clearBtnWidth = ImGui::CalcTextSize("清除").x + style.FramePadding.x * 2.0f;
+					const float rightReserved = clearBtnWidth + style.ItemSpacing.x;
+					ImGui::SetCursorScreenPos(ImVec2(p1.x - style.FramePadding.x - clearBtnWidth, p0.y + (rowHeight - frameHeight) * 0.5f));
+					ImGui::BeginDisabled(!material);
+					if (ImGui::Button("清除##ClearSlot", ImVec2(clearBtnWidth, frameHeight)))
+						clears.push_back(slot);
+					ImGui::EndDisabled();
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+						ImGui::SetTooltip("%s", material
+							? std::format("清除 #{} 的材质：恢复默认白色无资产材质，之后可在下方调整材质属性", slot).c_str()
+							: "这个槽已经没有材质");
+
+					// 一行文字：#槽号 材质名，右边靠右是透明模式 / 双面，再右边是清除按钮（材质名太长时被裁掉，不压到右边的标签）
 					{
 						const float textY = p0.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f;
 						const float textX = p0.x + kRowPad + kRowThumb + style.ItemSpacing.x;
@@ -3351,11 +3372,11 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 								tag += tag.empty() ? "双面" : " · 双面";
 						}
 						const float tagWidth = tag.empty() ? 0.0f : ImGui::CalcTextSize(tag.c_str()).x;
-						const float tagX = p1.x - style.FramePadding.x - tagWidth;
+						const float tagX = p1.x - style.FramePadding.x - rightReserved - tagWidth;
 						if (!tag.empty())
 							drawList->AddText(ImVec2(tagX, textY), ImGui::GetColorU32(ImGuiCol_TextDisabled), tag.c_str());
 
-						const float nameRight = tag.empty() ? p1.x - style.FramePadding.x : tagX - style.ItemSpacing.x;
+						const float nameRight = tag.empty() ? tagX : tagX - style.ItemSpacing.x;
 						const std::string slotTag = std::format("#{}", slot);
 						drawList->PushClipRect(ImVec2(textX, p0.y), ImVec2(std::max(textX, nameRight), p1.y), true);
 						drawList->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_TextDisabled), slotTag.c_str());
@@ -3412,9 +3433,11 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 				ImguiLayout::OpenMaterialEditor(materialMeta->guid);
 
 			const char* editLabel = "编辑";
+			const char* clearLabel = "清除";
 			const float editWidth = ImGui::CalcTextSize(editLabel).x + style.FramePadding.x * 2.0f;
+			const float clearWidth = ImGui::CalcTextSize(clearLabel).x + style.FramePadding.x * 2.0f;
 			const float infoX = h0.x + kHeaderThumb + style.ItemSpacing.x;
-			const float infoRight = h0.x + headerWidth - editWidth - style.ItemSpacing.x;
+			const float infoRight = h0.x + headerWidth - editWidth - clearWidth - style.ItemSpacing.x * 2.0f;
 
 			// 三行信息，裁剪到编辑按钮左边
 			ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -3457,6 +3480,15 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 				else
 					ImGui::SetTooltip("%s\n%s", materialDisplayName(slot).c_str(), line2.c_str());
 			}
+
+			// 清除按钮：编辑按钮左边，恢复默认白色无资产材质
+			ImGui::SetCursorScreenPos(ImVec2(h0.x + headerWidth - editWidth - clearWidth - style.ItemSpacing.x, h0.y + (kHeaderThumb - frameHeight) * 0.5f));
+			ImGui::BeginDisabled(!material);
+			if (ImGui::Button(clearLabel, ImVec2(clearWidth, 0.0f)))
+				clears.push_back(slot);
+			ImGui::EndDisabled();
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("%s", material ? "清除材质资产：恢复默认白色无资产材质，之后可在下方调整材质属性" : "这个槽已经没有材质");
 
 			// 编辑按钮：右边，垂直居中
 			ImGui::SetCursorScreenPos(ImVec2(h0.x + headerWidth - editWidth, h0.y + (kHeaderThumb - frameHeight) * 0.5f));
@@ -3735,8 +3767,7 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 			materialInstance->SetProperty(edit.properties);
 			editedMeshInfos[edit.slot].material = std::move(materialInstance);
 			const uint32_t index = static_cast<uint32_t>(edit.slot);
-			comp.materialOverrideGUIDs.erase(index);
-			comp.materialOverrideProperties[index] = edit.properties;
+			comp.materialOverrides[index] = ModelMaterialOverride::FromProperties(edit.properties);
 		}
 	}
 
@@ -3753,21 +3784,31 @@ bool PropertiesHelper::DrawModelComponent(ModelComponent& comp, ProjectManager* 
 			const uint32_t index = static_cast<uint32_t>(drop.slot);
 			const auto& guid = drop.material->GetAssetGUID();
 			if (guid.empty())
-			{
-				comp.materialOverrideGUIDs.erase(index);
-				comp.materialOverrideProperties[index] = drop.material->GetProperties();
-			}
+				comp.materialOverrides[index] = ModelMaterialOverride::FromProperties(drop.material->GetProperties());
 			else
-			{
-				comp.materialOverrideGUIDs[index] = guid;
-				comp.materialOverrideProperties.erase(index);
-			}
+				comp.materialOverrides[index] = ModelMaterialOverride::FromAsset(guid);
+		}
+	}
+	if (!clears.empty())
+	{
+		if (!instanceModel)
+			instanceModel = comp.model->Clone(false, false);
+		auto& editedMeshInfos = instanceModel->GetMeshInfos();
+		for (const size_t slot : clears)
+		{
+			if (slot >= editedMeshInfos.size())
+				continue;
+			const MaterialProperties defaultProperties{};
+			editedMeshInfos[slot].material = std::make_shared<Material>(defaultProperties);
+			const uint32_t index = static_cast<uint32_t>(slot);
+			comp.materialOverrides[index] = ModelMaterialOverride::FromProperties(defaultProperties);
+			s_pendingMaterialEdits.erase(pendingKey(slot));
 		}
 	}
 	if (instanceModel)
 		comp.model = std::move(instanceModel);
 
-	return anyChanged || !edits.empty() || !drops.empty();
+	return anyChanged || !edits.empty() || !drops.empty() || !clears.empty();
 }
 
 template<>

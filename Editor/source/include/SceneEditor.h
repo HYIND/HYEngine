@@ -79,7 +79,7 @@ public:
 	void StopWorld();
 	bool PlayWorld();
 	void StopPlayback();
-	void UpdateEditorFrame(ProjectManager* projectManager);
+	void UpdateEditorFrame(ProjectManager* projectManager, float deltaMilliseconds);
 	EditorWorldState GetEditorState() const;
 
 	World* GetWorld();

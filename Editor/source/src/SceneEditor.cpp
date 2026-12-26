@@ -637,7 +637,7 @@ void SceneEditor::StopPlayback()
     }
 }
 
-void SceneEditor::UpdateEditorFrame(ProjectManager* projectManager)
+void SceneEditor::UpdateEditorFrame(ProjectManager* projectManager, float deltaMilliseconds)
 {
 	if (!_world || (_editorState != EditorWorldState::Editing && _editorState != EditorWorldState::Paused))
 		return;
@@ -659,7 +659,9 @@ void SceneEditor::UpdateEditorFrame(ProjectManager* projectManager)
         }
     }
 
-    m_runtime.StepEditorFrame(1000.f / 60.f);
+	// 编辑态每个渲染帧都会推进一次相机/输入，必须传真实帧间隔；
+	// 写死 1000/60 会让高帧率下自由相机按同样步长多跑几倍。
+	m_runtime.StepEditorFrame(std::clamp(deltaMilliseconds, 0.0f, 100.0f));
 }
 
 EditorWorldState SceneEditor::GetEditorState() const

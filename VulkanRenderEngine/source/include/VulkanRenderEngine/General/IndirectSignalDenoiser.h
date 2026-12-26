@@ -133,6 +133,9 @@ public:
 	// 下一次 Execute 先清空历史（Pass 重新开启时）
 	void ResetHistory() { _firstDraw = true; }
 
+	// 历史是否已经建立（用于隔帧更新时判断首帧必须走一次完整链路）
+	bool HasHistory() const { return !_firstDraw; }
+
 	// 上一次时域累积的调试热力图（没开调试时为空）
 	std::shared_ptr<Texture2D> GetDebugTexture() const { return _temporal.GetDebugTexture(); }
 

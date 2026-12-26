@@ -125,6 +125,7 @@ namespace
 		{ UI::EngineCommands::Setting3DGammaOn, &Scene3DRenderOption::PostProcessFlags::gammaOn },
 		{ UI::EngineCommands::Setting3DDDGIProbeDrawOn, &Scene3DRenderOption::PostProcessFlags::ddgiProbeDrawOn },
 		{ UI::EngineCommands::Setting3DDrawTransparent, &Scene3DRenderOption::PostProcessFlags::drawTransparent },
+		{ UI::EngineCommands::Setting3DSSAOOn, &Scene3DRenderOption::PostProcessFlags::ssaoOn },
 		{ UI::EngineCommands::Setting3DSSROn, &Scene3DRenderOption::PostProcessFlags::ssrOn },
 		{ UI::EngineCommands::Setting3DSSGIOn, &Scene3DRenderOption::PostProcessFlags::ssgiOn },
 		{ UI::EngineCommands::Setting3DSkyboxOn, &Scene3DRenderOption::PostProcessFlags::skyboxOn },
@@ -362,7 +363,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceGen
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::TransparentParams, mode)
 
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessFlags,
-		bloomOn, gammaOn, lightDrawOn, ddgiProbeDrawOn, drawTransparent, ssrOn, ssgiOn, skyboxOn,
+		bloomOn, gammaOn, lightDrawOn, ddgiProbeDrawOn, drawTransparent, ssaoOn, ssrOn, ssgiOn, skyboxOn,
 		exponentialHeightFogOn, atmosphereOn, volumetricCloudOn, rayTraceReflectOn, rayTraceGIOn,
 		ddgiOn, autoExposureOn, localExposureOn, calculateOcclusionCulling)
 

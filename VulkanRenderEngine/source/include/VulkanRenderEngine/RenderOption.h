@@ -249,6 +249,7 @@ struct Scene3DRenderOption
 		bool lightDrawOn = false;
 		bool ddgiProbeDrawOn = false;		// DDGI 探针可视化（编辑器调试）
 		bool drawTransparent = true;
+		bool ssaoOn = true;
 		bool ssrOn = false;
 		bool ssgiOn = false;
 		bool skyboxOn = true;

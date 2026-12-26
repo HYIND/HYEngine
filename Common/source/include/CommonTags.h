@@ -9,6 +9,8 @@ struct TagMainCamera :public IComponent {};
 
 struct TagCurrentControl :public IComponent {};
 
+// velocity：自由相机移动速度，单位是「每 1/60 秒的位移」
+// 因此实际速度等价于 velocity * 60 米/秒，与逻辑帧率 / 渲染帧率无关
 struct TagFreeCamera :public IComponent { float velocity = 0.8f; };
 
 

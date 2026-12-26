@@ -1221,15 +1221,9 @@ void ImguiLayout::HandleAssetDrop(const AssetMeta& meta, EditorApp* editorApp, P
 						rModel->model = std::move(instanceModel);
 						const auto& materialGuid = material->GetAssetGUID();
 						if (materialGuid.empty())
-						{
-							rModel->materialOverrideGUIDs.erase(0);
-							rModel->materialOverrideProperties[0] = material->GetProperties();
-						}
+							rModel->materialOverrides[0] = ModelMaterialOverride::FromProperties(material->GetProperties());
 						else
-						{
-							rModel->materialOverrideGUIDs[0] = materialGuid;
-							rModel->materialOverrideProperties.erase(0);
-						}
+							rModel->materialOverrides[0] = ModelMaterialOverride::FromAsset(materialGuid);
 					}
 
 				}).get();

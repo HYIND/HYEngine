@@ -21,6 +21,7 @@ namespace UI
 
 
 		inline constexpr const char* Setting3DBloomOn = "engine.setting3d.bloomon";
+		inline constexpr const char* Setting3DSSAOOn = "engine.setting3d.ssaoon";
 		inline constexpr const char* Setting3DSSROn = "engine.setting3d.ssron";
 		inline constexpr const char* Setting3DSSGIOn = "engine.setting3d.ssgion";
 		inline constexpr const char* Setting3DRTROn = "engine.setting3d.rtron";
@@ -73,6 +74,7 @@ namespace UI
 
 
 			{ Setting3DBloomOn, "enabled = Bloom 开关" },
+			{ Setting3DSSAOOn, "enabled = SSAO 开关" },
 			{ Setting3DSSROn, "enabled = SSR 开关（引擎不做互斥，直接赋值）" },
 			{ Setting3DSSGIOn, "enabled = SSGI 开关（引擎不做互斥，直接赋值）" },
 			{ Setting3DRTROn, "enabled = RTR 开关（引擎不做互斥，直接赋值）" },
@@ -150,6 +152,7 @@ namespace UI
 		}
 
 		inline Message MakeSetting3DBloomOn(bool enabled) { return MakeSetting3DFlag(Setting3DBloomOn, enabled); }
+		inline Message MakeSetting3DSSAOOn(bool enabled) { return MakeSetting3DFlag(Setting3DSSAOOn, enabled); }
 		inline Message MakeSetting3DSSROn(bool enabled) { return MakeSetting3DFlag(Setting3DSSROn, enabled); }
 		inline Message MakeSetting3DSSGIOn(bool enabled) { return MakeSetting3DFlag(Setting3DSSGIOn, enabled); }
 		inline Message MakeSetting3DRTROn(bool enabled) { return MakeSetting3DFlag(Setting3DRTROn, enabled); }

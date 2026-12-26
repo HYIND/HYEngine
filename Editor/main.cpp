@@ -622,7 +622,7 @@ int ImGuiMain()
 
 		ImguiLayout::DrawMainMenu(window, editorApp, projectManager);
 		ImguiLayout::DrawPlayControls(editorApp, projectManager);
-		editorApp->Scene().UpdateEditorFrame(projectManager);
+		editorApp->Scene().UpdateEditorFrame(projectManager, io.DeltaTime * 1000.0f);
 		// ============ 创建 Dockspace（直接在主窗口内容区域） ============
 		ImguiLayout::SetDockspace(firstFrame);
 		if (firstFrame) firstFrame = false;

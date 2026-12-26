@@ -40,7 +40,7 @@ namespace
 		{ "Transparent", "半透明", 0, "drawTransparent", &Flags::drawTransparent, nullptr,
 			[](Scene3DRenderOption& o) { return PropertiesHelper::DrawDataResettable(o.transparentParams); },
 			[](Scene3DRenderOption& o) { o.transparentParams = {}; return true; }, 160.0f },
-		{ "SSAO", "SSAO", 0, nullptr, nullptr, "SSAO 没有单独的开关，始终开启",
+		{ "SSAO", "SSAO", 0, "ssaoOn", &Flags::ssaoOn, nullptr,
 			[](Scene3DRenderOption& o) { return PropertiesHelper::DrawDataResettable(o.ssaoParams); },
 			[](Scene3DRenderOption& o) { o.ssaoParams = {}; return true; }, 180.0f },
 
@@ -174,7 +174,7 @@ namespace
 				changed = true;
 			}
 			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("最终 LDR 画面后处理抗锯齿（色调映射之后、2D / UI 之前）；None = 关闭。");
+				ImGui::SetTooltip("仅3D层生效");
 			ImGui::PopID();
 		}
 

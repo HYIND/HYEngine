@@ -848,7 +848,11 @@ void VKRenderer3D::InitSceneRenderGraph()
 	if (GeometryPass::HasEntityIdOutput())
 		gEntityId = resbuilder.CreateTexture(width, height, GeometryPass::GetEntityIdFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gEntityId");
 
-	auto ssaoOutPut = resbuilder.CreateTexture(width, height, vk::Format::eR8Unorm, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "ssaoOutPutBuffer");
+	// SSAO / SSR / SSGI 共用 2/3 分辨率
+	const uint32_t ssLowResWidth = std::max(1u, (width * 2) / 3);
+	const uint32_t ssLowResHeight = std::max(1u, (height * 2) / 3);
+	auto ssaoOutPut = resbuilder.CreateTexture(ssLowResWidth, ssLowResHeight, vk::Format::eR8Unorm, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge, "ssaoOutPutBuffer");
+
 	// RTR / RTGI：按 2/3 分辨率追踪、时域累积、空域滤波（rtLowRes 的 Temp / Persistent），
 	// 最后一步联合双边上采样 + 材质重新调制写到全分辨率输出（IndirectUpsample），合成 Pass 直接读全分辨率结果
 	const uint32_t rtLowResWidth = std::max(1u, (width * 2) / 3);
@@ -859,8 +863,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 	auto rayTraceReflect_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "rayTraceReflect_Output");
 	auto rayTraceGI_Output = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "rayTraceGI_Output");
 
-	const uint32_t ssLowResWidth = std::max(1u, (width * 2) / 3);
-	const uint32_t ssLowResHeight = std::max(1u, (height * 2) / 3);
 	auto ssLowRes = [&](const RenderGraph::ResourceName& name) {
 		return resbuilder.CreateTexture(ssLowResWidth, ssLowResHeight, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge, name);
 		};

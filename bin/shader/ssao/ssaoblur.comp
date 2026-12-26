@@ -9,7 +9,7 @@
 
 layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
 
-layout(binding = 0, r32f) uniform image2D outputBlur;
+layout(binding = 0, r8) uniform image2D outputBlur;
 
 layout(binding = 1) uniform sampler2D ssaoInput;
 

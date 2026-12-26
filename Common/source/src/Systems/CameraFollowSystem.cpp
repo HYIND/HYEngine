@@ -25,18 +25,18 @@ void CameraFollowSystem::postUpdate(float deltaTime)
 		auto& cameraFollow = entity.getComponent<CameraFollow>();
 		if (!cameraFollow.target || !cameraFollow.target.hasComponent<Transform>())
 			continue;
-		ProcessCameraFollow(entity, cameraFollow.target);
+		ProcessCameraFollow(entity, cameraFollow.target, deltaTime);
 	}
 }
 
-void CameraFollowSystem::ProcessCameraFollow(Entity& cameraEntity, Entity& targetEntity)
+void CameraFollowSystem::ProcessCameraFollow(Entity& cameraEntity, Entity& targetEntity, float deltaTime)
 {
 	World& world = getWorld();
 	auto& cameraFollow = cameraEntity.getComponent<CameraFollow>();
 
 	if (targetEntity.hasComponent<TagFreeCamera>())
 	{
-		ProcessFreeCmaeraFollow(cameraEntity, targetEntity);
+		ProcessFreeCmaeraFollow(cameraEntity, targetEntity, deltaTime);
 		return;
 	}
 
@@ -72,7 +72,7 @@ void CameraFollowSystem::ProcessCameraFollow(Entity& cameraEntity, Entity& targe
 	}
 }
 
-void CameraFollowSystem::ProcessFreeCmaeraFollow(Entity& cameraEntity, Entity& targetEntity)
+void CameraFollowSystem::ProcessFreeCmaeraFollow(Entity& cameraEntity, Entity& targetEntity, float deltaTime)
 {
 	if (!targetEntity.hasComponent<Controller>())
 		return;
@@ -96,7 +96,9 @@ void CameraFollowSystem::ProcessFreeCmaeraFollow(Entity& cameraEntity, Entity& t
 	const glm::vec3 worldUp = ResolveWorldUp(cameraEntity);
 	CameraFrontData data(controller.yaw, controller.pitch, worldUp);
 
-	float velocity = std::max(0.05f, targetEntity.getComponent<TagFreeCamera>().velocity);
+	constexpr float kReferenceLogicDeltaMs = 1000.0f / 60.0f;
+	const float stepScale = std::max(0.0f, deltaTime) / kReferenceLogicDeltaMs;
+	const float velocity = std::max(0.05f, targetEntity.getComponent<TagFreeCamera>().velocity) * stepScale;
 	if (controller.getWantToForWard())
 		cameraPosition += data.cameraFront * velocity;
 	else if (controller.getWantToBackWard())

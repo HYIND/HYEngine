@@ -258,30 +258,30 @@ bool SceneCodec::Deserialize(
 			if (!model || model->GetAssetGUID() != guid)
 				continue;
 
-			const bool hasOverrides = !renderModel->materialOverrideGUIDs.empty() || !renderModel->materialOverrideProperties.empty();
+			const bool hasOverrides = !renderModel->materialOverrides.empty();
 			auto instanceModel = hasOverrides ? model->Clone(false, false) : std::move(model);
 			auto& meshInfos = instanceModel->GetMeshInfos();
-			for (const auto& [index, overrideGuid] : renderModel->materialOverrideGUIDs)
+			for (const auto& [index, override] : renderModel->materialOverrides)
 			{
 				if (index >= meshInfos.size())
 					continue;
 				auto& currentMaterial = meshInfos[index].material;
-				if (currentMaterial && currentMaterial->GetAssetGUID() == overrideGuid)
-					continue;
-				if (!resolveMaterialAsset)
-					continue;
-				auto overrideMaterial = resolveMaterialAsset(overrideGuid);
-				if (overrideMaterial && overrideMaterial->GetAssetGUID() == overrideGuid)
-					currentMaterial = std::move(overrideMaterial);
-			}
-			for (const auto& [index, properties] : renderModel->materialOverrideProperties)
-			{
-				if (index >= meshInfos.size())
-					continue;
-				auto& currentMaterial = meshInfos[index].material;
-				if (currentMaterial && !currentMaterial->GetAssetGUID().empty())
-					continue;
-				currentMaterial = std::make_shared<Material>(properties);
+				switch (override.kind)
+				{
+				case ModelMaterialOverride::Kind::Asset:
+					if (currentMaterial && currentMaterial->GetAssetGUID() == override.guid)
+						break;
+					if (resolveMaterialAsset)
+					{
+						auto overrideMaterial = resolveMaterialAsset(override.guid);
+						if (overrideMaterial && overrideMaterial->GetAssetGUID() == override.guid)
+							currentMaterial = std::move(overrideMaterial);
+					}
+					break;
+				case ModelMaterialOverride::Kind::Properties:
+					currentMaterial = std::make_shared<Material>(override.properties);
+					break;
+				}
 			}
 			renderModel->model = std::move(instanceModel);
 		}
@@ -299,30 +299,30 @@ bool SceneCodec::Deserialize(
 			if (!model || model->GetAssetGUID() != guid)
 				continue;
 
-			const bool hasOverrides = !renderModel->materialOverrideGUIDs.empty() || !renderModel->materialOverrideProperties.empty();
+			const bool hasOverrides = !renderModel->materialOverrides.empty();
 			auto instanceModel = hasOverrides ? model->Clone(false, false) : std::move(model);
 			auto& meshInfos = instanceModel->GetMeshInfos();
-			for (const auto& [index, overrideGuid] : renderModel->materialOverrideGUIDs)
+			for (const auto& [index, override] : renderModel->materialOverrides)
 			{
 				if (index >= meshInfos.size())
 					continue;
 				auto& currentMaterial = meshInfos[index].material;
-				if (currentMaterial && currentMaterial->GetAssetGUID() == overrideGuid)
-					continue;
-				if (!resolveMaterialAsset)
-					continue;
-				auto overrideMaterial = resolveMaterialAsset(overrideGuid);
-				if (overrideMaterial && overrideMaterial->GetAssetGUID() == overrideGuid)
-					currentMaterial = std::move(overrideMaterial);
-			}
-			for (const auto& [index, properties] : renderModel->materialOverrideProperties)
-			{
-				if (index >= meshInfos.size())
-					continue;
-				auto& currentMaterial = meshInfos[index].material;
-				if (currentMaterial && !currentMaterial->GetAssetGUID().empty())
-					continue;
-				currentMaterial = std::make_shared<Material>(properties);
+				switch (override.kind)
+				{
+				case ModelMaterialOverride::Kind::Asset:
+					if (currentMaterial && currentMaterial->GetAssetGUID() == override.guid)
+						break;
+					if (resolveMaterialAsset)
+					{
+						auto overrideMaterial = resolveMaterialAsset(override.guid);
+						if (overrideMaterial && overrideMaterial->GetAssetGUID() == override.guid)
+							currentMaterial = std::move(overrideMaterial);
+					}
+					break;
+				case ModelMaterialOverride::Kind::Properties:
+					currentMaterial = std::make_shared<Material>(override.properties);
+					break;
+				}
 			}
 			renderModel->model = std::move(instanceModel);
 		}

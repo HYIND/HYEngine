@@ -1680,8 +1680,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                     return false;
                 renderModel.overlayTarget = data["overlayTarget"].get<uint32_t>();
             }
-            renderModel.materialOverrideGUIDs.clear();
-            renderModel.materialOverrideProperties.clear();
+            renderModel.materialOverrides.clear();
             if (data.contains("materials"))
             {
                 if (!data["materials"].is_array())
@@ -1690,13 +1689,16 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 {
                     if (!record.is_object()
                         || !record.contains("index") || !record["index"].is_number_unsigned()
-                        || !record.contains("guid") || !record["guid"].is_string())
+                        || !record.contains("guid"))
                         return false;
                     const uint32_t index = record["index"].get<uint32_t>();
-                    const auto guid = record["guid"].get<std::string>();
+                    const auto& guidJson = record["guid"];
+                    if (!guidJson.is_string())
+                        return false;
+                    const auto guid = guidJson.get<std::string>();
                     if (!guid.empty())
                     {
-                        renderModel.materialOverrideGUIDs[index] = guid;
+                        renderModel.materialOverrides[index] = ModelMaterialOverride::FromAsset(guid);
                         continue;
                     }
                     if (!record.contains("properties") || !record["properties"].is_object())
@@ -1726,7 +1728,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                         return false;
                     if (p.contains("uvOffset") && !DecodeVec2(p["uvOffset"], properties.uvOffset))
                         return false;
-                    renderModel.materialOverrideProperties[index] = properties;
+                    renderModel.materialOverrides[index] = ModelMaterialOverride::FromProperties(properties);
                 }
             }
             if (modelGuid.is_null())
@@ -1819,8 +1821,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 renderModel.overlayTarget = data["overlayTarget"].get<uint32_t>();
             }
 
-            renderModel.materialOverrideGUIDs.clear();
-            renderModel.materialOverrideProperties.clear();
+            renderModel.materialOverrides.clear();
             if (data.contains("materials"))
             {
                 if (!data["materials"].is_array())
@@ -1829,13 +1830,16 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                 {
                     if (!record.is_object()
                         || !record.contains("index") || !record["index"].is_number_unsigned()
-                        || !record.contains("guid") || !record["guid"].is_string())
+                        || !record.contains("guid"))
                         return false;
                     const uint32_t index = record["index"].get<uint32_t>();
-                    const auto guid = record["guid"].get<std::string>();
+                    const auto& guidJson = record["guid"];
+                    if (!guidJson.is_string())
+                        return false;
+                    const auto guid = guidJson.get<std::string>();
                     if (!guid.empty())
                     {
-                        renderModel.materialOverrideGUIDs[index] = guid;
+                        renderModel.materialOverrides[index] = ModelMaterialOverride::FromAsset(guid);
                         continue;
                     }
                     if (!record.contains("properties") || !record["properties"].is_object())
@@ -1866,7 +1870,7 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
                         return false;
                     if (p.contains("uvOffset") && !DecodeVec2(p["uvOffset"], properties.uvOffset))
                         return false;
-                    renderModel.materialOverrideProperties[index] = properties;
+                    renderModel.materialOverrides[index] = ModelMaterialOverride::FromProperties(properties);
                 }
             }
 

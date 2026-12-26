@@ -109,6 +109,8 @@ SSAOPass::~SSAOPass()
 
 void SSAOPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
+	if (!state.option.flags.ssaoOn)
+		return;
 
 	Params params{
 		.radius = state.option.ssaoParams.radius,
@@ -126,14 +128,32 @@ void SSAOPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState&
 
 void SSAOPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)
 {
-	uint32_t width = state.framebuffer.width;
-	uint32_t height = state.framebuffer.height;
-
-	auto gPosition = ctx.GetInput(0);
-	auto gNormal = ctx.GetInput(1);
 	auto ssaoColorMap = ctx.GetTemp(0);
 	auto ssaoBlurColorMap = ctx.GetOutput(0);
 
+	// 关闭 SSAO 时不清输出会让后续 Pass 读到上一帧或未定义的 AO 值，
+	// 这里把输出直接清成 1.0（无遮蔽），跳过两次 dispatch。
+	if (!state.option.flags.ssaoOn)
+	{
+		if (ssaoBlurColorMap && !ssaoBlurColorMap->IsEmpty())
+		{
+			auto cmd = cmdCtx.GetCmd();
+			ssaoBlurColorMap->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
+			auto range = vk::ImageSubresourceRange()
+				.setAspectMask(vk::ImageAspectFlagBits::eColor)
+				.setBaseMipLevel(0).setLevelCount(1)
+				.setBaseArrayLayer(0).setLayerCount(1);
+			cmd->clearColorImage(ssaoBlurColorMap->GetImage(), vk::ImageLayout::eGeneral,
+				vk::ClearColorValue{ std::array<float, 4>{ 1.0f, 1.0f, 1.0f, 1.0f } }, range);
+			cmd->SubmitToQueue();
+		}
+		return;
+	}
+
+	auto gPosition = ctx.GetInput(0);
+	auto gNormal = ctx.GetInput(1);
+	// 按 AO 输出纹理自身的分辨率 dispatch（当前 2/3 宽高），不再按全分辨率帧缓冲
+	auto size = ssaoColorMap->GetSize();
 	auto gDepthStencil = ctx.GetFrameLocal(0);
 
 	auto& binding = registry.Get<ComputeBindingRecord>("binding");
@@ -149,7 +169,7 @@ void SSAOPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::Fr
 	ssaoColorMap->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
 
 	_ssaoShader.Bind(cmd, binding);
-	cmd->dispatch((width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
+	cmd->dispatch((size.x + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (size.y + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
 
 	ssaoColorMap->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
 
@@ -158,7 +178,7 @@ void SSAOPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::Fr
 	ssaoBlurBinding.SetUniformTexture(ssaoColorMap, vk::ImageAspectFlagBits::eColor, 1);
 
 	_ssaoBlurShader.Bind(cmd, ssaoBlurBinding);
-	cmd->dispatch((width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
+	cmd->dispatch((size.x + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (size.y + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
 
 	cmd->SubmitToQueue();
 }
