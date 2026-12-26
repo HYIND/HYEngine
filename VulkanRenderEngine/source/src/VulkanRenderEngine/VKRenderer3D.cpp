@@ -848,9 +848,9 @@ void VKRenderer3D::InitSceneRenderGraph()
 	if (GeometryPass::HasEntityIdOutput())
 		gEntityId = resbuilder.CreateTexture(width, height, GeometryPass::GetEntityIdFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gEntityId");
 
-	// SSAO / SSR / SSGI 共用 2/3 分辨率
-	const uint32_t ssLowResWidth = std::max(1u, (width * 2) / 3);
-	const uint32_t ssLowResHeight = std::max(1u, (height * 2) / 3);
+	// SSAO / SSR / SSGI 共用低分辨率
+	const uint32_t ssLowResWidth = std::max(1u, width / 2);
+	const uint32_t ssLowResHeight = std::max(1u, height / 2);
 	auto ssaoOutPut = resbuilder.CreateTexture(ssLowResWidth, ssLowResHeight, vk::Format::eR8Unorm, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge, "ssaoOutPutBuffer");
 
 	// RTR / RTGI：按 2/3 分辨率追踪、时域累积、空域滤波（rtLowRes 的 Temp / Persistent），
