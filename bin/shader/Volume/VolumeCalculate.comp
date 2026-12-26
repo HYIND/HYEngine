@@ -9,22 +9,8 @@
 
 layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in; 
 
-layout (binding = 0) uniform AtmoParams
-{
-    vec3 DirLightColor;
-    vec3 DirLightDir;
-    vec3 CubeCapturePosition;
-    float PlanetRadius;
-    float AtmosphereHeight;
-    float RayleighScatteringScalarHeight;
-    float MieScatteringScalarHeight;
-    float MieAnisotropy;
-    float OzoneLevelCenterHeight;
-    float OzoneLevelWidth;
-
-    uint AtmoScatterPathSampleCount;
-    uint AtmoTransmittanceSampleCount;
-};
+#include "shader/dataDef/camerauboDef.comp"
+#include "shader/Atmosphere/AtmoPublic.comp"
 
 layout (binding = 1) uniform FogParams
 {
@@ -52,6 +38,70 @@ layout (binding = 5) uniform sampler2D depthMap;
 layout (binding = 6) uniform sampler2D skyViewLut;
 layout (binding = 7) uniform sampler2D scatterLut;
 layout (binding = 8) uniform sampler2D tramsmittanceLut;
+layout (binding = 9) uniform sampler2D atmoTransmittanceLut;
+
+// 大气透射率 LUT 采样（与 SkyViewLut.comp 相同，LUT 布局为高度 × 天顶角）
+// 返回值的 alpha 通道带符号：正负号表示 ray 是否从大气外部/内部开始，供透射率相除判断
+vec4 TransmittanceSample(float height, float cos_theta)
+{
+    height = max(0.0, height);
+
+    float uv_x = height / AtmosphereHeight;
+
+    float theta = acos(clamp(cos_theta, -1.0, 1.0));
+    float uv_y = theta / PI;
+
+    uv_x = clamp(uv_x, 0.0, 1.0);
+    uv_y = clamp(uv_y, 0.0, 1.0);
+
+    return texture(atmoTransmittanceLut, vec2(uv_x, uv_y)).rgba;
+}
+
+// 计算两点之间的透射率
+vec3 TransmittanceWithLut(vec3 p1, vec3 p2)
+{
+    vec3 dir = normalize(p2 - p1);
+
+    float h1 = max(0.0, length(p1) - PlanetRadius);
+    float h2 = max(0.0, length(p2) - PlanetRadius);
+
+    vec3 up1 = normalize(p1);
+    vec3 up2 = normalize(p2);
+    float cos_theta1 = dot(dir, up1);
+    float cos_theta2 = dot(dir, up2);
+
+    vec4 T1 = TransmittanceSample(h1, cos_theta1);
+    vec4 T2 = TransmittanceSample(h2, cos_theta2);
+
+    if (sign(T1.a) == sign(T2.a))
+    {
+        const vec3 EPS = vec3(1e-6);
+        return min(max(T1.rgb, EPS) / max(T2.rgb, EPS), vec3(1.0));
+    }
+    return vec3(0.0);
+}
+
+vec3 GetViewDir(vec2 uv)
+{
+    vec2 ndc = uv * 2.0 - 1.0;
+    vec4 clipPos = vec4(ndc, 1.0, 1.0);
+    vec4 viewPos = camera.invProjection * clipPos;
+    viewPos /= viewPos.w;
+    return normalize((camera.invView * vec4(viewPos.xyz, 0.0)).xyz);
+}
+
+// 可见天空中的太阳圆盘亮度：相机 → 太阳方向的大气透射率 × 太阳光颜色
+vec3 SunDiscRadiance(vec3 cameraPosInPlanet, vec3 toSunDir)
+{
+    float tStart, tEnd;
+    if (GetAtmosphereRaySegment(cameraPosInPlanet, toSunDir, tStart, tEnd))
+    {
+        vec3 atmosphereStart = cameraPosInPlanet + toSunDir * tStart;
+        vec3 atmosphereEnd = cameraPosInPlanet + toSunDir * tEnd;
+        return TransmittanceWithLut(atmosphereStart, atmosphereEnd) * DirLightColor;
+    }
+    return DirLightColor;
+}
 
 void main()
 {
@@ -87,6 +137,39 @@ void main()
         if (AtmoVolumeEnable && normalize(DirLightDir).y < 0.2)
         {
             vec3 skyViewColor = texture(skyViewLut, TexCoords).rgb;
+
+            // 太阳圆盘：SkyViewLut 只有 256x256 且内部是硬阈值，放大后锯齿明显；
+            // 改为在这里按全分辨率逐像素解析绘制，LUT 只负责平滑的大气散射。
+            vec3 viewDir = GetViewDir(TexCoords);
+            vec3 toSunDir = -normalize(DirLightDir);
+            float cosAngle = dot(viewDir, toSunDir);
+
+            // 圆盘角半径沿用原 LUT 阈值 cosAngle > 0.9998（约 1.15°）
+            const float cosOuter = 0.9998;
+            float sinOuter = sqrt(max(0.0, 1.0 - cosOuter * cosOuter));
+            // 每像素对应的张角，用竖向 FOV（camera.fov 单位为度）与画面高度换算；边缘按 1 像素宽 smoothstep 抗锯齿
+            float pixelAngle = 2.0 * tan(radians(camera.fov) * 0.5) / float(imageSize.y);
+            float cosAA = max(sinOuter * pixelAngle, 1e-6);
+
+            if (cosAngle > cosOuter - cosAA)
+            {
+                vec3 cameraPosInPlanet = camera.position + vec3(0.0, PlanetRadius, 0.0);
+                float planetNear, planetFar;
+                bool hitPlanet = RaySphereIntersection(
+                    vec3(0.0),
+                    PlanetRadius,
+                    cameraPosInPlanet,
+                    viewDir,
+                    planetNear,
+                    planetFar
+                );
+                if (!hitPlanet || (planetNear < 0.0 && planetFar < 0.0))
+                {
+                    float discMask = smoothstep(cosOuter - cosAA, cosOuter + cosAA, cosAngle);
+                    skyViewColor += SunDiscRadiance(cameraPosInPlanet, toSunDir) * discMask;
+                }
+            }
+
             fragColor = skyViewColor;
         }
 

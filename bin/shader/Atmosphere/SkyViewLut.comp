@@ -214,41 +214,6 @@ void main()
 
         if (shouldCalculateSkyLight && sunLightDir.y < 0.3)
             result += singleScatterSkyColor(startPosInPlanet, targetPosInPlanet, sunLightColor, sunLightDir);
-
-        vec3 toLightDir = -sunLightDir;
-        float cosAngle = dot(viewDir, toLightDir);
-        if(cosAngle > 0.9998) {// 视线指向太阳圆盘
-            
-            float planetNear, planetFar;
-            bool hitPlanet = RaySphereIntersection(
-                vec3(0,0,0),
-                PlanetRadius,
-                cameraPosInPlanet,
-                viewDir,
-                planetNear,
-                planetFar
-            );
-            if (!hitPlanet || (planetNear < 0 && planetFar < 0))
-            {
-                float tStart, tEnd;
-                bool validSegment = GetAtmosphereRaySegment(
-                    cameraPosInPlanet,
-                    toLightDir,
-                    tStart,
-                    tEnd
-                );
-                if (validSegment)
-                {
-                    vec3 atmosphereStart = cameraPosInPlanet + toLightDir * tStart;
-                    vec3 atmosphereEnd = cameraPosInPlanet + toLightDir * tEnd;
-                    result += TransmittanceWithLut(atmosphereStart, atmosphereEnd) * sunLightColor;
-                }
-                else 
-                {
-                    result += sunLightColor;
-                }
-            }
-        }
     }
 
     

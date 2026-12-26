@@ -584,7 +584,9 @@ VolumeCombinePass::VolumeCombinePass(const std::string& combinShaderPath, std::s
 		.AddUnifromTexture(5)
 		.AddUnifromTexture(6)
 		.AddUnifromTexture(7)
-		.AddUnifromTexture(8);
+		.AddUnifromTexture(8)
+		.AddUnifromTexture(9)		// 大气透射率 LUT（天空太阳圆盘透射率）
+		.AddCameraUnifromDataBinding();	// 全分辨率反算视线方向（太阳圆盘边缘抗锯齿）
 
 	if (config.Validate())
 		_combinShader.Create(config);
@@ -636,12 +638,15 @@ void VolumeCombinePass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Render
 
 	auto& binding = registry.Get<ComputeBindingRecord>("combinBinding");
 
+	binding.SetCameraUnifromData(state.camera.curUBO, state.camera.prevUBO);
+
 	binding.SetStorageImage(target, vk::ImageAspectFlagBits::eColor, 3);
 	binding.SetUniformTexture(tempSceneColor, vk::ImageAspectFlagBits::eColor, 4);
 	binding.SetUniformTexture(depth, vk::ImageAspectFlagBits::eDepth, 5);
 	if (flags.atmoEnable)
 	{
 		binding.SetUniformTexture(state.skyAtmosphereParams.skyViewLut, vk::ImageAspectFlagBits::eColor, 6);
+		binding.SetUniformTexture(state.skyAtmosphereParams.transmittanceLut, vk::ImageAspectFlagBits::eColor, 9);
 	}
 	// 跑了滤波就读滤波后的散射；只开非体积高度雾时散射全是 0，没跑滤波，读原始散射（滤波结果这一帧没写过）
 	if (flags.scatterFiltered)
