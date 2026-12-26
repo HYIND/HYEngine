@@ -202,10 +202,14 @@ public:
 	void RequestQuit();
 	bool TakeQuitRequest();
 
+	std::shared_ptr<EngineInputContext> GetInputContext() const noexcept { return m_inputContext; }
+
+public: //消息总线
 	UI::MessageBus& GetMessageBus() noexcept { return m_messages; }
 	const UI::PumpReport& GetLastUiPumpReport() const noexcept { return m_lastPumpReport; }
-
-	std::shared_ptr<EngineInputContext> GetInputContext() const noexcept { return m_inputContext; }
+	bool Post(const UI::Message& source);
+	bool Send(const UI::Message& source, UI::Message& dest);
+	bool Send(const UI::Message& source);
 
 private:
 	void RegisterBaseSystems(World& world);
@@ -220,10 +224,16 @@ private:
 	void PumpUiEvents();    // 场景线程每帧调：把队列里的 UI 事件派发给模块的 handler。
 
 	void RegisterEngineCommands();
-	void ApplyEngineCommand(const UI::Message& message, World& world);
+	void ApplyEngineCommand(const UI::Message& message, UI::Message& dest, World& world);
+	void PublishSceneLoaded(const std::string& scenePath, const std::string& sceneName);
+	bool OpenSceneInternal(const std::shared_ptr<SceneCodec>& scene, const SceneOpenHooks& hooks,
+		const std::string& scenePath, std::string* error);
 
 	void RequestHostInput(HostInputRequestKind kind, bool value);
 	static void OnModuleRequestSceneChange(void* owner, const char* sceneAsset);
+	static bool OnModuleRegisterMessageHandler(void* owner, const char* moduleId, const char* topic, void* handlerOwner, NComponentCodec::ModuleMessageHandler handler);
+	static bool OnModulePostMessage(void* owner, const UI::Message* source);
+	static bool OnModuleSendMessage(void* owner, const UI::Message* source, UI::Message* dest);
 	static void OnModuleRequestQuit(void* owner);
 	static void OnModuleRequestCursorCaptured(void* owner, bool captured);
 	static void OnModuleRequestMouseInputEnabled(void* owner, bool enabled);

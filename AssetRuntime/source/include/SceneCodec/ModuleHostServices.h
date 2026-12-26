@@ -3,20 +3,43 @@
 #include "EngineExport.h"
 #include "Input/EngineKey.h"
 #include "Project/AssetMeta.h"
-#include "UI/MessageBus.h"
+#include "UI/Message.h"
 
 #include <memory>
 
+class World;
+
 namespace NComponentCodec
 {
+	using ModuleMessageHandler = void (*)(void* handlerOwner, const UI::Message& source,
+		UI::Message& dest, World& world);
+
 	struct HY_ENGINE_API ModuleHostServices
 	{
-		// UI 事件总线
-		// 为空表示宿主没有开 UI 服务，模块应该静默跳过注册
-		UI::MessageBus* messageBus = nullptr;
-
 		// serviceOwner 是引擎自己传回来的不透明句柄，调用服务回调时会用到
 		void* serviceOwner = nullptr;
+
+		// 消息服务由引擎托管，不向 DLL 暴露 MessageBus 对象。
+		bool (*registerMessageHandler)(void* serviceOwner, const char* moduleId, const char* topic,
+			void* handlerOwner, ModuleMessageHandler handler) = nullptr;
+		bool (*postMessage)(void* serviceOwner, const UI::Message* source) = nullptr;
+		bool (*sendMessage)(void* serviceOwner, const UI::Message* source, UI::Message* dest) = nullptr;
+
+		bool Post(const UI::Message& source) const
+		{
+			return serviceOwner && postMessage && postMessage(serviceOwner, &source);
+		}
+		// 同步请求：跨线程入队按 FIFO 执行并取回 dest；
+		// 同线程（派发上下文内）立即执行、可能插队；无活动上下文时返回 false。
+		bool Send(const UI::Message& source, UI::Message& dest) const
+		{
+			return serviceOwner && sendMessage && sendMessage(serviceOwner, &source, &dest);
+		}
+		bool Send(const UI::Message& source) const
+		{
+			UI::Message ignored;
+			return Send(source, ignored);
+		}
 
 		void (*requestSceneChange)(void* serviceOwner, const char* sceneAsset) = nullptr;
 		void (*requestQuit)(void* serviceOwner) = nullptr;

@@ -33,6 +33,7 @@
 
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <type_traits>
 
 #include <algorithm>
 #include <cmath>
@@ -701,10 +702,16 @@ bool EngineRuntime::OpenScene(const std::string& sceneAsset, const SceneOpenHook
 	}
 
 	// 场景数据的反序列化与资源解析交给引擎，宿主只决定自己那部分内容。
-	return OpenScene(scene, hooks, error);
+	return OpenSceneInternal(scene, hooks, meta->path, error);
 }
 
 bool EngineRuntime::OpenScene(const std::shared_ptr<SceneCodec>& scene, const SceneOpenHooks& hooks, std::string* error)
+{
+	return OpenSceneInternal(scene, hooks, {}, error);
+}
+
+bool EngineRuntime::OpenSceneInternal(const std::shared_ptr<SceneCodec>& scene, const SceneOpenHooks& hooks,
+	const std::string& scenePath, std::string* error)
 {
 	if (!m_initialized)
 	{
@@ -858,7 +865,14 @@ bool EngineRuntime::OpenScene(const std::shared_ptr<SceneCodec>& scene, const Sc
 
 	if (!opened && error)
 		*error = "场景反序列化失败";
+	if (opened)
+		PublishSceneLoaded(scenePath, scene->GetName());
 	return opened;
+}
+
+void EngineRuntime::PublishSceneLoaded(const std::string& scenePath, const std::string& sceneName)
+{
+	m_messages.Post(UI::EngineEvents::MakeSceneLoaded(scenePath, sceneName));
 }
 
 void EngineRuntime::BindVulkanRenderer(std::shared_ptr<VKRenderer3D> renderer)
@@ -880,8 +894,10 @@ bool EngineRuntime::LoadModules(const std::string& directory, std::string* error
 		return false;
 	}
 
-	m_hostServices.messageBus = &m_messages;
 	m_hostServices.serviceOwner = this;
+	m_hostServices.registerMessageHandler = m_renderer ? &EngineRuntime::OnModuleRegisterMessageHandler : nullptr;
+	m_hostServices.postMessage = m_renderer ? &EngineRuntime::OnModulePostMessage : nullptr;
+	m_hostServices.sendMessage = m_renderer ? &EngineRuntime::OnModuleSendMessage : nullptr;
 	// 请求族：只登记，由宿主 Take 后裁决
 	m_hostServices.requestSceneChange = &EngineRuntime::OnModuleRequestSceneChange;
 	m_hostServices.requestQuit = &EngineRuntime::OnModuleRequestQuit;
@@ -1016,6 +1032,14 @@ void EngineRuntime::SceneThreadLoop()
 	{
 		bool waitedForEditor = false;
 		if (!world->RunFrame([&] {
+			// RunFrame 期间本线程持有 World 访问权；把消息总线的派发上下文铺满整帧，
+			// 这样 Pump 派发和 world->update 里的 System 都能同步 Execute/Send（同线程退化为 Execute）。
+			m_messages.BeginDispatch(*world);
+			struct DispatchScope
+			{
+				EngineRuntime& self;
+				~DispatchScope() { self.m_messages.EndDispatch(); }
+			} scope{ *this };
 			// Exclude editor ownership time from the simulation step.
 			if (waitedForEditor) fpsController.reset();
 			// 把通过宿主闸门进来的按键状态变化广播成引擎事件，和 UI 事件同帧派发。
@@ -1050,6 +1074,8 @@ void EngineRuntime::StopSceneThread()
 		auto access = m_world->AcquireEditorAccess();
 		m_world->ProcessCommands();
 	}
+	// 场景线程停了就不会再 Pump，唤醒所有阻塞中的 Send。
+	m_messages.Discard();
 }
 
 void EngineRuntime::SetTargetFps(uint32_t fps)
@@ -1338,6 +1364,8 @@ void EngineRuntime::CloseScene()
 	if (m_world)
 		m_world->ProcessCommands();
 	m_world.reset();
+	// 场景线程已停，不会再 Pump；唤醒所有阻塞中的 Send，避免调用方永久等待。
+	m_messages.Discard();
 }
 
 void EngineRuntime::OnUiEvents(const std::vector<UI::UiEvent>& events)
@@ -1352,6 +1380,25 @@ void EngineRuntime::PumpUiEvents()
 		return;
 
 	m_lastPumpReport = m_messages.Pump(*m_world);
+}
+
+bool EngineRuntime::Post(const UI::Message& source)
+{
+	return m_messages.Post(source);
+}
+
+bool EngineRuntime::Send(const UI::Message& source, UI::Message& dest)
+{
+	// 场景未运行或 UI 服务未开启时不接受：总线侧也无活动派发上下文，直接失败。
+	if (!m_renderer || !m_world || !m_world->isRunning())
+		return false;
+	return m_messages.Send(source, dest);
+}
+
+bool EngineRuntime::Send(const UI::Message& source)
+{
+	UI::Message ignore;
+	return Send(source, ignore);
 }
 
 void EngineRuntime::RequestSceneChange(const std::string& sceneAsset)
@@ -1403,6 +1450,33 @@ void EngineRuntime::OnModuleRequestSceneChange(void* owner, const char* sceneAss
 	if (!runtime || !sceneAsset)
 		return;
 	runtime->RequestSceneChange(sceneAsset);
+}
+
+bool EngineRuntime::OnModuleRegisterMessageHandler(void* owner, const char* moduleId, const char* topic,
+	void* handlerOwner, NComponentCodec::ModuleMessageHandler handler)
+{
+	auto* runtime = static_cast<EngineRuntime*>(owner);
+	if (!runtime || !runtime->m_renderer || !moduleId || !topic || !handler)
+		return false;
+	return runtime->m_messages.Register(moduleId, topic,
+		[handlerOwner, handler](const UI::Message& source, UI::Message& dest, World& world)
+		{
+			handler(handlerOwner, source, dest, world);
+		});
+}
+
+bool EngineRuntime::OnModulePostMessage(void* owner, const UI::Message* source)
+{
+	auto* runtime = static_cast<EngineRuntime*>(owner);
+	return runtime && runtime->m_renderer && source && runtime->Post(*source);
+}
+
+bool EngineRuntime::OnModuleSendMessage(void* owner, const UI::Message* source, UI::Message* dest)
+{
+	auto* runtime = static_cast<EngineRuntime*>(owner);
+	if (!runtime || !runtime->m_renderer || !source || !dest)
+		return false;
+	return runtime->Send(*source, *dest);
 }
 
 void EngineRuntime::RequestQuit()
@@ -1545,17 +1619,116 @@ std::shared_ptr<void> EngineRuntime::OnModuleResolveAsset(void* owner, const cha
 
 void EngineRuntime::RegisterEngineCommands()
 {
-	UI::MessageHandler handler = [this](const UI::Message& message, World& world)
+	UI::MessageHandler handler = [this](const UI::Message& message, UI::Message& dest, World& world)
 		{
-			ApplyEngineCommand(message, world);
+			ApplyEngineCommand(message, dest, world);
 		};
 
 	for (const auto& desc : UI::EngineCommands::Table)
 		m_messages.Register(UI::EngineModuleId, desc.name, handler);
 }
 
-void EngineRuntime::ApplyEngineCommand(const UI::Message& message, World& world)
+void EngineRuntime::ApplyEngineCommand(const UI::Message& message, UI::Message& dest, World& world)
 {
+	(void)world;
+	const auto isSetting3DFlag = [&](const char* topic) { return message.topic == topic; };
+	if (isSetting3DFlag(UI::EngineCommands::Setting3DGet))
+	{
+		dest = UI::EngineCommands::MakeSetting3DState(nlohmann::json(GetSceneRenderOption()).dump());
+		return;
+	}
+
+	const bool isSetting3DCommand =
+		isSetting3DFlag(UI::EngineCommands::Setting3DBloomOn)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DSSROn)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DSSGIOn)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DRTROn)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DDDGION)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DRTGION)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightOn)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DBloomConfig)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DSSRConfig)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DSSGIConfig)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DRTRConfig)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DRTGIConfig)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DRayTraceGeneralConfig)
+		|| isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightConfig);
+	if (isSetting3DCommand)
+	{
+		Scene3DRenderOption option = GetSceneRenderOption();
+		if (!message.Find("enabled")
+			&& (isSetting3DFlag(UI::EngineCommands::Setting3DBloomOn)
+				|| isSetting3DFlag(UI::EngineCommands::Setting3DSSROn)
+				|| isSetting3DFlag(UI::EngineCommands::Setting3DSSGIOn)
+				|| isSetting3DFlag(UI::EngineCommands::Setting3DRTROn)
+				|| isSetting3DFlag(UI::EngineCommands::Setting3DRTGION)
+				|| isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightOn)))
+			return;
+
+		// 引擎不做开关间的互斥，每条命令只改自己对应的字段；互斥由 DLL 侧业务逻辑裁决。
+		if (isSetting3DFlag(UI::EngineCommands::Setting3DBloomOn))
+			option.flags.bloomOn = message.GetFlag("enabled");
+		else if (isSetting3DFlag(UI::EngineCommands::Setting3DSSROn))
+			option.flags.ssrOn = message.GetFlag("enabled");
+		else if (isSetting3DFlag(UI::EngineCommands::Setting3DSSGIOn))
+			option.flags.ssgiOn = message.GetFlag("enabled");
+		else if (isSetting3DFlag(UI::EngineCommands::Setting3DRTROn))
+			option.flags.rayTraceReflectOn = message.GetFlag("enabled");
+		else if (isSetting3DFlag(UI::EngineCommands::Setting3DDDGION))
+			option.flags.ddgiOn = message.GetFlag("enabled");
+		else if (isSetting3DFlag(UI::EngineCommands::Setting3DRTGION))
+			option.flags.rayTraceGIOn = message.GetFlag("enabled");
+		else if (isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightOn))
+			option.exponentialHeightFogParams.volumeFogOn = message.GetFlag("enabled");
+		else
+		{
+			const std::string configText = message.GetText("json");
+			if (configText.empty())
+				return;
+
+			try
+			{
+				const nlohmann::json patch = nlohmann::json::parse(configText);
+				if (!patch.is_object())
+					return;
+
+				auto mergeConfig = [&patch](auto& config)
+				{
+					nlohmann::json merged = config;
+					merged.merge_patch(patch);
+					config = merged.template get<std::decay_t<decltype(config)>>();
+				};
+
+				if (isSetting3DFlag(UI::EngineCommands::Setting3DBloomConfig))
+					mergeConfig(option.bloomParams);
+				else if (isSetting3DFlag(UI::EngineCommands::Setting3DSSRConfig))
+					mergeConfig(option.ssrTraceParams);
+				else if (isSetting3DFlag(UI::EngineCommands::Setting3DSSGIConfig))
+					mergeConfig(option.ssgiTraceParams);
+				else if (isSetting3DFlag(UI::EngineCommands::Setting3DRTRConfig))
+					mergeConfig(option.rayTraceReflectParams);
+				else if (isSetting3DFlag(UI::EngineCommands::Setting3DRTGIConfig))
+					mergeConfig(option.rayTraceGIParams);
+				else if (isSetting3DFlag(UI::EngineCommands::Setting3DRayTraceGeneralConfig))
+					mergeConfig(option.rayTraceGeneralParams);
+				else if (isSetting3DFlag(UI::EngineCommands::Setting3DVolumeLightConfig))
+				{
+					for (auto it = patch.begin(); it != patch.end(); ++it)
+						if (it.key() != "volumeFogOn" && it.key() != "VolumeLightScatterPathSampleCount")
+							return;
+					mergeConfig(option.exponentialHeightFogParams);
+				}
+				else
+					return;
+			}
+			catch (const nlohmann::json::exception&)
+			{
+				return;
+			}
+		}
+		SetSceneRenderOption(option);
+	}
+
 	if (message.topic == UI::EngineCommands::TargetFps)
 	{
 		if (!message.Find("value"))
