@@ -31,7 +31,6 @@ layout (binding = 6) uniform CubeParams
 {
     bool CubeEnable;
     bool IBLEnable;
-    bool DDGIEnable;    // 命中点的漫反射间接光取自 DDGI（DDGI 开启且有可用体积时）
 };
 
 layout(binding = 7, rgba16f) uniform image2D outputImage;
@@ -47,33 +46,20 @@ layout (binding = 16) uniform samplerCube IBLDiffuse;
 layout (binding = 17) uniform samplerCube IBLPrefilter;
 layout (binding = 18) uniform sampler2D IBLBrdfLUT;
 
-// DDGI（与 DDGIApply 同一份图集 / UBO / 体积表），DDGIEnable 为 0 时不绑定
-#define DDGI_UBO_BINDING 19
-#define DDGI_VOLUME_BINDING 20
-#include "shader/DDGI/DDGICore.comp"
-#include "shader/DDGI/DDGIUniforms.comp"
-layout (binding = 21) uniform sampler2D ddgiIrradianceTex;
-layout (binding = 22) uniform sampler2D ddgiDepthTex;
-layout (binding = 23) uniform sampler2D ddgiProbeDataTex;
 // 第一次反弹命中点的世界空间运动（上一帧位置 - 本帧位置），xyz = 运动，w = 1 有效 / 0 没打中物体。时域累积按它重投影虚像
 layout(binding = 24, rgba16f) uniform image2D outputHitMotionImage;
 // 第一次反弹命中物体 ID（本帧，供 TemporalAccumulate 做虚像历史判定，可选，不读不影响任何现有行为）
 layout(binding = 26, r32ui) uniform uimage2D outputHitEntityIdImage;
-#include "shader/DDGI/DDGISample.comp"
 
 const float RussianRouletteFactor = 0.8f;
 
-// 反射路径命中点自身的漫反射间接光（命中点多在屏幕外，取不到屏幕空间的结果）：
-// DDGI 的 Lbar × kD·albedo × energy（与 DDGIApply 相同的约定），DDGI 没覆盖到的权重回退到 IBL 漫反射。
+// 反射路径命中点自身的漫反射间接光（命中点多在屏幕外，取不到屏幕空间的结果）：只用 IBL 漫反射。
 vec3 reflectHitDiffuseIndirect(vec3 pos, vec3 normal, vec3 toViewer, PBRProperties prop)
 {
     vec3 kdAlbedo = prop.albedo * (1.0 - prop.metallic);
     vec3 result = vec3(0.0);
-    float remaining = 1.0;
-    if (DDGIEnable)
-        result = kdAlbedo * ddgiSampleIrradianceEx(pos, normal, toViewer, remaining) * ddgi.shadingParams.z;
-    if (IBLEnable && remaining > 1e-3)
-        result += remaining * kdAlbedo / PI * textureLod(IBLDiffuse, normal, 0.0).rgb;
+    if (IBLEnable)
+        result = kdAlbedo / PI * textureLod(IBLDiffuse, normal, 0.0).rgb;
     return result * prop.ambientOcclusion;
 }
 
@@ -168,7 +154,7 @@ vec3 traceRay(
 
             vec3 emission = calculateEmissionLod(hit.materialdata, hit.texCoords, coneLod);
             vec3 lightingColor = CalcLightingWithShadowRay(ray.origin, hit.position, normal, prop);
-            // 命中点出射辐亮度 = 直接光 + 自发光 + 漫反射间接光（DDGI / IBL）
+            // 命中点出射辐亮度 = 直接光 + 自发光 + 漫反射间接光（IBL）
             vec3 indirectDiffuse = reflectHitDiffuseIndirect(hit.position, normal, -ray.direction, prop);
             colors[hitCount] = lightingColor + emission + indirectDiffuse;
 

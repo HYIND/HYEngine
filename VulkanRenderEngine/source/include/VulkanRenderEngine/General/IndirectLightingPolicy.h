@@ -22,11 +22,11 @@
 //   combinIndirectLightingNode = 场景颜色 + 漫反射 + 镜面
 // 漫反射 / 镜面两路只收纯漫反射 / 纯镜面的方案。同一路里多个 Pass 同时开启时不做互斥，直接相加。
 // indirect*_Output 是相机视角下的最终合成结果，只给 combinIndirectLightingNode 用，不被前面的 Pass 回读。
-// 反射（SSR / RTR）路径命中点的漫反射间接光按命中点的世界位置 / 法线直接采样 DDGI（没开或没覆盖到时用 IBL）。
+// 反射（SSR / RTR）路径命中点的漫反射间接光只用 IBL（不联动 DDGI）；
 struct IndirectLightingPolicy
 {
 	bool reflectOn = false;				// SSR / RTR：镜面
-	bool ddgiOn = false;				// 真正的 DDGI（体积探针）是否开启；只给 RTR/SSR 判断要不要采样 DDGI 用，不代表"漫反射是否已被覆盖"
+	bool ddgiOn = false;				// 真正的 DDGI（体积探针）是否开启；反射（SSR / RTR）命中点已不采样 DDGI，不代表"漫反射是否已被覆盖"
 	bool diffuseIndirectOn = false;		// 纯漫反射间接光是否已被覆盖（DDGI / RTGI / SSGI 任一开启）；给 LightingPass 判断要不要补 IBL 漫反射用
 
 	bool lightingIBLDiffuse = false;	// LightingPass 需要补 IBL 漫反射

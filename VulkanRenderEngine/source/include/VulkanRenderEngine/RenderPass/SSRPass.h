@@ -7,8 +7,6 @@
 #include "VulkanRenderEngine/General/TemporalAccumulate.h"
 #include "VulkanRenderEngine/General/IndirectUpsample.h"
 
-class DDGISharedState;
-
 class HY_ENGINE_API SSRPass :public RenderPassBase
 {
 public:
@@ -18,8 +16,6 @@ public:
 	virtual void Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state);
 	virtual void FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state);
 	virtual void OnResize(uint32_t width, uint32_t height) override;	// 历史纹理按新尺寸重新分配，下一帧清历史
-
-	void SetSharedState(std::shared_ptr<DDGISharedState> sharedState);	// 命中点采样 DDGI 用
 
 private:
 	struct FrameRenderData
@@ -51,10 +47,6 @@ private:
 
 		std::shared_ptr<Texture2D> temporalAccumulateHistoryColorTexture;
 		std::shared_ptr<Texture2D> temporalAccumulateHistoryMomentTexture;
-
-		std::shared_ptr<Texture2D> ddgiIrradianceAtlas;
-		std::shared_ptr<Texture2D> ddgiDepthAtlas;
-		std::shared_ptr<Texture2D> ddgiProbeData;
 	};
 
 	bool DrawSSR(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, FrameRenderData& data, RenderGraph::FrameDataRegistry& registry, RenderState& state);
@@ -71,7 +63,6 @@ private:
 	mutable bool _enable;
 
 	std::shared_ptr<UniformBlock> _SSRParamsUBO;
-	std::shared_ptr<DDGISharedState> _sharedState;
 
 	TemporalAccumulate _temporalAccumulate;
 	AtrousBilateralFilter _spatialDenoisingFilter;

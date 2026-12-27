@@ -754,7 +754,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 			auto t_giPass = rtCoreGITask->get();
 
 			t_reflectPass->SetGeneralBuffer(rtCoreGeneralBuffer);
-			t_reflectPass->SetSharedState(ddgiSharedState);		// 反射命中点采样 DDGI
 			t_giPass->SetGeneralBuffer(rtCoreGeneralBuffer);
 			static_cast<DDGIProbeUpdateRTCorePass*>(ddgiUpdatePass.get())->SetGeneralBuffer(rtCoreGeneralBuffer);
 
@@ -773,8 +772,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 			reflectPass = std::move(t_reflectPass);
 			giPass = std::move(t_giPass);
 		}
-
-		ssrPass->SetSharedState(ddgiSharedState);		// 反射命中点采样 DDGI
 
 		std::cout << std::format("[ Renderer ] 场景 Pass 并行构造完成，耗时 {} ms\n", ElapsedMs(constructStart));
 
@@ -1050,12 +1047,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 			// Temp 6：第一次反弹命中物体 ID（可选信号，软硬光追都写；软件没有命中运动但一样写它）
 			ResourceData{ resbuilder.CreateTexture(rtLowResWidth, rtLowResHeight, GeometryPass::GetEntityIdFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "rayTraceReflect_HitEntityId"), computeWriteLayout }
 		)
-		// 命中点的漫反射间接光采样 DDGI（可选持久资源：DDGI 从没执行过时为空，不会因此分配）
-		.PersistentOption(
-			ResourceData{ ddgiIrradianceAtlas, computeReadLayout },
-			ResourceData{ ddgiDepthAtlas, computeReadLayout },
-			ResourceData{ ddgiProbeData, computeReadLayout }
-		)
 		.Output(ResourceData{ rayTraceReflect_Output, computeWriteLayout })
 		.Persistent(
 			ResourceData{ rtLowRes("rayTraceReflect_historyColorTexture"), computeReadLayout },
@@ -1067,7 +1058,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 			// Persistent 5：命中物体 ID 的历史（与 Temp 6 配对，本 Pass 自己手动拷贝，不走 IndirectSignalDenoiser）
 			ResourceData{ resbuilder.CreateTexture(rtLowResWidth, rtLowResHeight, GeometryPass::GetEntityIdFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "rayTraceReflect_HitEntityIdHistory"), computeReadLayout }
 		)
-		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, lightingShadowDepthNode, geometryNode, rayTraceGeneralNode, ddgiBlendNode)
+		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, lightingShadowDepthNode, geometryNode, rayTraceGeneralNode)
 		.Before(opaqueFence)
 		.FrameLocal(ResourceData{ gDepthStencil, computeReadLayout });
 	if (gEntityId)
@@ -1115,12 +1106,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 			ResourceData{ gMotionVector, computeReadLayout },
 			ResourceData{ hzbMinDepthMap, computeReadLayout }
 		)
-		// 命中点的漫反射间接光采样 DDGI（可选持久资源：DDGI 从没执行过时为空，不会因此分配）
-		.PersistentOption(
-			ResourceData{ ddgiIrradianceAtlas, computeReadLayout },
-			ResourceData{ ddgiDepthAtlas, computeReadLayout },
-			ResourceData{ ddgiProbeData, computeReadLayout }
-		)
 		.Temp(
 			ResourceData{ ssLowRes("ssrPass_temp1"), computeWriteLayout },
 			ResourceData{ ssLowRes("ssrPass_temp2"), computeWriteLayout },
@@ -1138,7 +1123,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 			ResourceData{ gNormalHistory, computeReadLayout },
 			ResourceData{ gDepthStencilHistory, computeReadLayout }
 		)
-		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, geometryNode, lightingNode, ddgiBlendNode)
+		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, geometryNode, lightingNode)
 		.Before(opaqueFence)
 		.FrameLocal(ResourceData{ gDepthStencil, computeReadLayout });
 
