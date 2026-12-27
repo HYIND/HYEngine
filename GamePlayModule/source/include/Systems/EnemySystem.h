@@ -4,9 +4,9 @@
 
 struct EntityDeathEvent;
 
-// 敌人死亡处理（Demo M1）：监听 EntityDeathEvent。
-// 有蒙皮动画时播放 Death；占位假人没有动画资源，用变灰表示已死亡。
-// 后续 EnemyAI 状态机可并入或复用本系统。
+// 敌人死亡处理：监听 EntityDeathEvent。
+// 注销物理碰撞（Physics + PhysicsRuntime）、停止移动，并挂 6 秒 LifeTime 自动销毁尸体；
+// 无 CharacterState 的蒙皮实体由这里播放 Death；带 CharacterState 的实体由 CharacterStateSystem 处理。
 class EnemySystem : public System
 {
 public:

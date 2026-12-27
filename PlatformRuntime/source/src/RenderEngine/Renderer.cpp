@@ -368,7 +368,7 @@ void Renderer::WaitImage(const WaitImageCallback& callback)
 	// 回调在流水线的完成队列锁外执行，这一帧的最终画面在下一次取帧之前一直归这里用
 	pipeline->WaitImage([this, &callback](std::shared_ptr<Texture2D> tex, std::shared_ptr<RenderState> state)
 		{
-			if (_uiRender && _layerUIVisible.load(std::memory_order_acquire))
+			if (_uiRender && (_layerUIVisible.load(std::memory_order_acquire) || _uiRender->HasTransitionOverlay()))
 				_uiRender->Render(tex);
 
 			// 事件是 Render 里面（ImGui 控件判定时）产生的，所以只能在这里、同一线程紧接着取。

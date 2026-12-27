@@ -69,6 +69,7 @@ namespace Render
 			std::shared_ptr<UI::UiInstanceState> instance;  // 该实例自己的运行时状态（开关/滑块等）
 			std::shared_ptr<const Render2D::UIImageTable> images;	// 文档里图像引用的解析结果（Sprite / Texture / 动图）
 			int layer = 0;                                  // 大的后画
+			bool interactionEnabled = true;                 // false 时只绘制，不向消息总线发送交互事件
 		};
 
 		std::vector<View> views;

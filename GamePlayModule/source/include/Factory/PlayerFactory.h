@@ -13,6 +13,7 @@ struct PlayerSpawnParams
 	glm::vec3 position{ 0.0f, 1.5f, -8.0f };
 	glm::quat rotation{ 1.0f, 0.0f, 0.0f, 0.0f };
 	glm::vec3 eyeOffset{ 0.0f, 0.8f, 0.0f };
+	float cameraPitch = 0.0f;
 	float cameraFov = 80.0f;
 };
 

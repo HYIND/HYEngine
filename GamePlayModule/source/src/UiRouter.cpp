@@ -7,7 +7,6 @@
 #include "Input/EngineKey.h"
 #include "SceneCodec/ModuleHostServices.h"
 #include "UI/EngineCommands.h"
-#include "UI/MessageBus.h"
 #include "UI/UiDom.h"
 #include "UI/UiTypes.h"
 #include "UserSettings.h"
@@ -17,11 +16,14 @@
 #include <cstring>
 #include <string>
 
+#include <nlohmann/json.hpp>
+
 namespace
 {
 	// 场景资源在工程资产库里的路径（与 .project 里登记的 path 一致）。
 	const char* const kMenuScene = "Scene\\menu.scene";
-	const char* const kGameScene = "Scene\\street_demo.scene";
+	const char* const kGameScene = "Scene\\cyber_street.scene";
+	const char* const kTransitionUi = "UI\\transition_loading.ui";
 
 	const char* const kCommands[] = {
 		"flow.restart", "flow.menu",
@@ -29,7 +31,9 @@ namespace
 		"pause.resume", "pause.open_settings", "pause.back_to_menu", "pause.quit",
 		"settings.tab_video", "settings.tab_audio", "settings.tab_game", "settings.back",
 		"settings.fps", "settings.master_volume", "settings.music_volume", "settings.sound_volume",
-		"settings.mouse_sensitivity", "settings.fov",
+		"settings.mouse_sensitivity", "settings.fov", "settings.ads_mode",
+		"settings.bloom", "settings.ssr", "settings.ssgi", "settings.ddgi", "settings.rtr", "settings.rtgi",
+		"settings.volume_light", "settings.fxaa",
 	};
 }
 
@@ -50,17 +54,47 @@ const char* UiRouter::ViewName(Screen screen)
 	return "";
 }
 
-void UiRouter::Register(UI::MessageBus& bus, const std::string& moduleId)
+void UiRouter::Register(const NComponentCodec::ModuleHostServices& services, const std::string& moduleId)
 {
+	if (!services.registerMessageHandler)
+		return;
 	for (const char* command : kCommands)
-	{
-		bus.RegisterUiCommand(moduleId, command,
-			[this](const UI::UiEvent& event, World& world) { Handle(event, world); });
-	}
+		services.registerMessageHandler(services.serviceOwner, moduleId.c_str(), command, this, &UiRouter::OnUiCommand);
 
 	// ESC 等按键由引擎广播状态变化事件，DLL 自己决定语义；宿主不参与解释。
-	bus.Register(moduleId, UI::EngineEvents::KeyState,
-		[this](const UI::Message& message, World& world) { OnKeyState(message, world); });
+	services.registerMessageHandler(services.serviceOwner, moduleId.c_str(), UI::EngineEvents::KeyState,
+		this, &UiRouter::OnKeyStateMessage);
+	// 场景加载完（引擎已应用场景自身的 RenderOption）后，重新套用玩家保存的渲染开关。
+	services.registerMessageHandler(services.serviceOwner, moduleId.c_str(), UI::EngineEvents::SceneLoaded,
+		this, &UiRouter::OnSceneLoadedMessage);
+}
+
+void UiRouter::OnUiCommand(void* handlerOwner, const UI::Message& source, UI::Message&, World& world)
+{
+	if (auto* router = static_cast<UiRouter*>(handlerOwner))
+		router->Handle(UI::ToUiEvent(source), world);
+}
+
+void UiRouter::OnKeyStateMessage(void* handlerOwner, const UI::Message& source, UI::Message&, World& world)
+{
+	if (auto* router = static_cast<UiRouter*>(handlerOwner))
+		router->OnKeyState(source, world);
+}
+
+void UiRouter::OnSceneLoadedMessage(void* handlerOwner, const UI::Message&, UI::Message&, World&)
+{
+	if (auto* router = static_cast<UiRouter*>(handlerOwner))
+	{
+		// 这一条消息是在 Pump 派发上下文里执行的，可以同步 Send 渲染设置命令。
+		router->m_sceneChangePending = false;
+		if (router->m_services)
+		{
+			UserSettings& settings = GetUserSettings();
+			// 先记下场景自身的原始开关作为基线，再套用玩家覆盖与优先级收敛。
+			settings.CaptureSceneRenderBaseline(*router->m_services);
+			settings.ApplySetting3D(*router->m_services);
+		}
+	}
 }
 
 bool UiRouter::HasView(World& world, Screen screen) const
@@ -73,6 +107,11 @@ bool UiRouter::HasView(World& world, Screen screen) const
 			return true;
 	}
 	return false;
+}
+
+bool UiRouter::GameplayInputBlocked() const
+{
+	return m_inputMode != InputMode::Gameplay || m_inMenu || m_paused || m_settingsOpen || m_flowFinished;
 }
 
 bool UiRouter::ViewsReady(World& world) const
@@ -95,10 +134,13 @@ void UiRouter::OnWorldStarted(World& world)
 	m_inMenu = HasView(world, Screen::MainMenu);
 	m_paused = false;
 	m_flowFinished = false;
+	m_openingActive = false;
 	m_settingsOpen = false;
 	m_activeTab = 0;
 	m_visibilityPending = true;
 	m_sceneChangePending = false;
+	// 新场景一律从干净输入开始；旧场景残留的 UI 点击抑制不能带到新关卡。
+	m_suppressFireUntilRelease = false;
 
 	// 切场景/重新进关时恢复逻辑与输入默认状态，避免上一个场景残留的暂停缩放/请求带进来。
 	ApplyInputMode(m_inMenu ? InputMode::Menu : InputMode::Gameplay);
@@ -147,8 +189,13 @@ void UiRouter::ApplyVisibility(World& world) const
 	// HUD 是运行时创建的视图：菜单/暂停/设置/过场打开时藏起来，回到游戏再显示。
 	if (UI::Doc hud = UI::FindDoc(world, "Hud"); hud.Valid())
 	{
+		const bool showDocument = !m_inMenu && !showSettings && !showPause;
 		if (UI::Element root = hud.Get("Root"); root.Valid())
-			root.SetVisible(!m_inMenu && !showSettings && !showPause && m_inputMode != InputMode::Cutscene);
+			root.SetVisible(showDocument);
+		if (UI::Element gameplay = hud.Get("GameplayLayer"); gameplay.Valid())
+			gameplay.SetVisible(showDocument && m_inputMode != InputMode::Cutscene);
+		if (UI::Element opening = hud.Get("OpeningLayer"); opening.Valid())
+			opening.SetVisible(showDocument && m_openingActive);
 	}
 }
 
@@ -176,6 +223,25 @@ void UiRouter::SyncSettingsValues(World& world) const
 	doc.Get("SoundVolume").SetValue(static_cast<float>(settings.SfxVolume()));
 	doc.Get("MouseSensitivity").SetValue(settings.MouseSensitivity());
 	doc.Get("CameraFov").SetValue(static_cast<float>(settings.CameraFov()));
+	doc.Get("AdsModeCombo").SetValue(static_cast<float>(settings.AdsMode()));
+
+	// 开关显示只看「玩家请求态」（场景基线 + 玩家覆盖），不回读引擎生效态：
+	// 引擎里的值已经被优先级收敛过，拿它回显会把被压掉的场景开关显示成关闭。
+	const UserSettings::RenderSwitchState requested = settings.RequestedRenderSwitches();
+
+	// 置灰规则只取决于请求态里更高优先级是否开启，置灰不改勾选值、不改玩家保存的选择：
+	// 反射 RTR > SSR；间接光 RTGI > DDGI > SSGI（RTGI 开 → DDGI/SSGI 灰；DDGI 开 → SSGI 灰）。
+	doc.Get("BloomToggle").SetToggled(requested.bloom);
+	doc.Get("SSRToggle").SetToggled(requested.ssr);
+	doc.Get("SSRToggle").SetEnabled(!requested.rtr);
+	doc.Get("RTRToggle").SetToggled(requested.rtr);
+	doc.Get("SSGIToggle").SetToggled(requested.ssgi);
+	doc.Get("SSGIToggle").SetEnabled(!requested.ddgi && !requested.rtgi);
+	doc.Get("DDGIToggle").SetToggled(requested.ddgi);
+	doc.Get("DDGIToggle").SetEnabled(!requested.rtgi);
+	doc.Get("RTGIToggle").SetToggled(requested.rtgi);
+	doc.Get("VolumeLightToggle").SetToggled(requested.volumeLight);
+	doc.Get("FXAACombo").SetValue(static_cast<float>(requested.fxaaMode));
 }
 
 void UiRouter::ApplyGameplaySettings(World& world) const
@@ -215,6 +281,9 @@ void UiRouter::Resume(World& world)
 {
 	m_paused = false;
 	m_settingsOpen = false;
+	// 点“继续游戏”的那次左键可能还按着，或输入帧里还冻结着按下状态：
+	// 先挂起开火，等 WeaponSystem 看到左键松开后再放行。
+	m_suppressFireUntilRelease = true;
 	ApplyVisibility(world);
 	ApplyInputMode(InputMode::Gameplay);
 }
@@ -251,6 +320,17 @@ void UiRouter::SetCutsceneMode(World& world, bool active)
 	if (active == (m_inputMode == InputMode::Cutscene))
 		return;
 	ApplyInputMode(active ? InputMode::Cutscene : InputMode::Gameplay);
+	// 过场结束回到玩法：过场中残留/按住的左键先按到松开为止，不立刻开火。
+	if (!active)
+		m_suppressFireUntilRelease = true;
+	m_visibilityPending = true;
+	ApplyVisibility(world);
+}
+
+void UiRouter::SetOpeningMode(World& world, bool active)
+{
+	m_openingActive = active;
+	m_visibilityPending = true;
 	ApplyVisibility(world);
 }
 
@@ -309,7 +389,7 @@ void UiRouter::Handle(const UI::UiEvent& event, World& world)
 		{
 			m_sceneChangePending = true;
 			ApplyInputMode(InputMode::Menu);
-			RequestSceneChange(command == "flow.restart" ? kGameScene : kMenuScene);
+			RequestSceneChange(command == "flow.restart" ? kGameScene : kMenuScene, kTransitionUi);
 		}
 		return;
 	}
@@ -320,7 +400,7 @@ void UiRouter::Handle(const UI::UiEvent& event, World& world)
 		if (m_inMenu && !m_sceneChangePending)
 		{
 			m_sceneChangePending = true;
-			RequestSceneChange(kGameScene);
+			RequestSceneChange(kGameScene, kTransitionUi);
 		}
 		return;
 	}
@@ -364,7 +444,7 @@ void UiRouter::Handle(const UI::UiEvent& event, World& world)
 		m_settingsOpen = false;
 		ApplyVisibility(world);
 		ApplyInputMode(InputMode::Menu);
-		RequestSceneChange(kMenuScene);
+		RequestSceneChange(kMenuScene, kTransitionUi);
 		return;
 	}
 	if (command == "pause.quit")
@@ -439,6 +519,40 @@ void UiRouter::Handle(const UI::UiEvent& event, World& world)
 		ApplyAndSaveSettings();
 		return;
 	}
+	if (command == "settings.ads_mode")
+	{
+		// 机瞄切换方式：0 = 按住右键，1 = 右键点击切换。WeaponSystem 每帧读取，无需推送到实体。
+		settings.SetAdsMode(static_cast<int>(std::lround(event.value)));
+		ApplyAndSaveSettings();
+		return;
+	}
+
+	// 渲染开关事件处于消息派发上下文，Send 立即应用；切场景后由 engine.scene_loaded 再套用一次。
+	auto setRenderToggle = [&](void (UserSettings::*setter)(int))
+	{
+		(settings.*setter)(event.value > 0.5f ? 1 : 0);
+		ApplyAndSaveSettings();
+		if (m_services)
+			settings.ApplySetting3D(*m_services);
+		SyncSettingsValues(world);
+	};
+	if (command == "settings.bloom") { setRenderToggle(&UserSettings::SetBloomOn); return; }
+	if (command == "settings.ssr") { setRenderToggle(&UserSettings::SetSSROn); return; }
+	if (command == "settings.rtr") { setRenderToggle(&UserSettings::SetRTROn); return; }
+	if (command == "settings.ssgi") { setRenderToggle(&UserSettings::SetSSGIOn); return; }
+	if (command == "settings.ddgi") { setRenderToggle(&UserSettings::SetDDGIOn); return; }
+	if (command == "settings.rtgi") { setRenderToggle(&UserSettings::SetRTGIOn); return; }
+	if (command == "settings.volume_light") { setRenderToggle(&UserSettings::SetVolumeLightOn); return; }
+	if (command == "settings.fxaa")
+	{
+		// 抗锯齿模式：0 = None，1 = FXAA Low，2 = FXAA High。与渲染开关一样立即下发并刷新界面。
+		settings.SetFXAAMode(static_cast<int>(std::lround(event.value)));
+		ApplyAndSaveSettings();
+		if (m_services)
+			settings.ApplySetting3D(*m_services);
+		SyncSettingsValues(world);
+		return;
+	}
 }
 
 void UiRouter::SetTimeScale(float scale) const
@@ -464,16 +578,16 @@ void UiRouter::ApplyInputMode(InputMode mode)
 		m_services->requestCursorCaptured(m_services->serviceOwner, inGame || cutscene);
 	if (m_services->requestInputEnabled)
 		m_services->requestInputEnabled(m_services->serviceOwner, inputEnabled);
-	if (m_services->messageBus)
-		m_services->messageBus->Post(UI::EngineCommands::MakeUiInputEnabled(uiInput));
+	const UI::Message message = UI::EngineCommands::MakeUiInputEnabled(uiInput);
+	m_services->Post(message);
 
 	SetTimeScale(mode == InputMode::Pause ? 0.0f : 1.0f);
 }
 
-void UiRouter::RequestSceneChange(const char* sceneAsset) const
+void UiRouter::RequestSceneChange(const char* sceneAsset, const char* uiPath) const
 {
 	if (m_services && m_services->requestSceneChange && sceneAsset)
-		m_services->requestSceneChange(m_services->serviceOwner, sceneAsset);
+		m_services->requestSceneChange(m_services->serviceOwner, sceneAsset, uiPath ? uiPath : "");
 }
 
 void UiRouter::RequestQuit() const

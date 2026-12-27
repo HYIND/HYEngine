@@ -24,11 +24,16 @@ private:
 	int m_lastPlayerHealth = -1;
 	bool m_reloadHintVisible = false;
 	bool m_initialized = false;
+	bool m_crosshairVisible = true;	// 机瞄时隐藏 2D 准星，让位给 3D 瞄具准星点
 
 	// Boss 血条（BossFight 阶段 + Boss 存活时显示）
 	bool m_bossBarVisible = false;
 	int m_lastBossBarPercent = -1;
 	std::string m_lastBossName;
+
+	// 任务目标指引点 + 距离
+	bool m_objectiveVisible = false;
+	std::string m_lastObjectiveDistance;
 
 	std::string m_lastHealthText;
 	std::string m_lastAmmoText;

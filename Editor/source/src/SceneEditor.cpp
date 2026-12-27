@@ -16,10 +16,12 @@
 
 #include "EditorTags.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 #include <Windows.h>
 
 static std::filesystem::path GetEditorExecutableDirectory()
@@ -604,6 +606,14 @@ void SceneEditor::StopPlayback()
     if (_editorState == EditorWorldState::Editing)
         return;
 
+    // 场景加载在引擎工作线程中进行；停止 Play 前等它提交结果，避免回滚快照与加载线程同时替换 World。
+    while (m_runtime.IsSceneChangeInProgress())
+    {
+        m_runtime.PumpSceneChanges();
+        if (m_runtime.IsSceneChangeInProgress())
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
     m_runtime.StopSceneThread();
     // Play session state must not leak into the next world. In particular a
     // paused world cannot run its bootstrap system to restore time scale.
@@ -625,6 +635,8 @@ void SceneEditor::StopPlayback()
 void SceneEditor::UpdateEditorFrame(ProjectManager* projectManager, float deltaMilliseconds)
 {
 	if (!_world || (_editorState != EditorWorldState::Editing && _editorState != EditorWorldState::Paused))
+		return;
+	if (m_runtime.IsSceneChangeInProgress())
 		return;
 
     if (_editorState == EditorWorldState::Editing && projectManager)
@@ -658,6 +670,8 @@ void SceneEditor::PauseWorld()
 {
     if (!_world || _editorState != EditorWorldState::Playing)
         return;
+    // 转场加载继续进行，但加载完成后不要自动启动新 World。
+    m_runtime.SetSceneChangeResumeSceneThread(false);
     m_runtime.StopSceneThread();
 	SetHostInputMode(EditorInputMode::EditorInput);
     _editorState = EditorWorldState::Paused;
@@ -667,6 +681,15 @@ void SceneEditor::ContinueWorld()
 {
     if (!_world || _editorState != EditorWorldState::Paused)
         return;
+    if (m_runtime.IsSceneChangeInProgress())
+    {
+        // 只恢复“加载完成后启动新 World”的意图；当前旧 World 不得在后台加载期间重新运行。
+        m_runtime.SetSceneChangeResumeSceneThread(true);
+        SetInputActive(true);
+        SetHostInputMode(EditorInputMode::PlayInput);
+        _editorState = EditorWorldState::Playing;
+        return;
+    }
     RunWorld();
 }
 

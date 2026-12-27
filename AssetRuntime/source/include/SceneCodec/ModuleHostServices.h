@@ -41,7 +41,8 @@ namespace NComponentCodec
 			return Send(source, ignored);
 		}
 
-		void (*requestSceneChange)(void* serviceOwner, const char* sceneAsset) = nullptr;
+		// 请求切换场景。uiPath 可为空；非空时由引擎在加载期间显示该转场 UI。
+		void (*requestSceneChange)(void* serviceOwner, const char* sceneAsset, const char* uiPath) = nullptr;
 		void (*requestQuit)(void* serviceOwner) = nullptr;
 		void (*requestCursorCaptured)(void* serviceOwner, bool captured) = nullptr;
 		void (*requestMouseInputEnabled)(void* serviceOwner, bool enabled) = nullptr;

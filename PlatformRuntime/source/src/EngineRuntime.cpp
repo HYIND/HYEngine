@@ -14,6 +14,7 @@
 #include "PlatformRuntimeSystems.h"
 #include "RenderEngine/Renderer3D.h"
 #include "RenderEngine/Renderer2D.h"
+#include "RenderEngine/Renderer.h"
 #include "VulkanRenderEngine/VKContext.h"
 #include "VulkanRenderEngine/VKCore/VulkanInstance.h"
 #include "VulkanRenderEngine/VKCore/VulkanDevice.h"
@@ -40,8 +41,10 @@
 #include <condition_variable>
 #include <cwctype>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
+#include <set>
 
 namespace
 {
@@ -416,6 +419,12 @@ void EngineRuntime::Shutdown()
 	if (!m_initialized)
 		return;
 
+	if (m_sceneTransitionThread.joinable() && m_sceneTransitionThread.get_id() != std::this_thread::get_id())
+		m_sceneTransitionThread.join();
+	m_sceneChangeInProgress.store(false, std::memory_order_release);
+	m_sceneChangeCandidateWorld.reset();
+	m_hasSceneTransitionPreviousRenderOption = false;
+	ClearSceneTransitionOverlay();
 	if (m_renderer)
 		m_renderer->StopFrameLoop();
 	CloseScene();
@@ -797,6 +806,17 @@ bool EngineRuntime::OpenSceneInternal(const std::shared_ptr<SceneCodec>& scene, 
 			*error = "场景数据为空";
 		return false;
 	}
+	if (m_sceneChangeInProgress.load(std::memory_order_acquire))
+	{
+		std::lock_guard<std::mutex> lock(m_sceneLoadResultMutex);
+		if (m_sceneTransitionWorkerId != std::this_thread::get_id())
+		{
+			if (error) *error = "场景转场期间不能并行打开另一场景";
+			return false;
+		}
+	}
+	if (m_sceneChangeInProgress.load(std::memory_order_acquire))
+		SetSceneTransitionData("building_world", 55.0f, "Building scene world");
 
 	auto* project = m_project.get();
 
@@ -937,7 +957,17 @@ bool EngineRuntime::OpenSceneInternal(const std::shared_ptr<SceneCodec>& scene, 
 	if (!opened && error)
 		*error = "场景反序列化失败";
 	if (opened)
-		PublishSceneLoaded(scenePath, scene->GetName());
+	{
+		if (m_sceneChangeInProgress.load(std::memory_order_acquire))
+		{
+			SetSceneTransitionData("finalizing", 95.0f, "Finalizing scene");
+			std::lock_guard<std::mutex> lock(m_sceneLoadResultMutex);
+			m_sceneLoadScenePath = scenePath;
+			m_sceneLoadSceneName = scene->GetName();
+		}
+		else
+			PublishSceneLoaded(scenePath, scene->GetName());
+	}
 	return opened;
 }
 
@@ -1422,13 +1452,23 @@ bool EngineRuntime::OpenEmptyScene(const std::function<bool(World&)>& initialize
 	// 完全空的场景（比如工程没设默认场景）也给一台兜底相机；OpenScene 走到这里时已经有主相机了，不会重复建
 	EnsureMainCamera(*candidate, nullptr);
 
-	CloseScene();
-	m_world = std::move(candidate);
+	if (m_sceneChangeInProgress.load(std::memory_order_acquire))
+		m_sceneChangeCandidateWorld = std::move(candidate);
+	else
+	{
+		CloseScene();
+		m_world = std::move(candidate);
+	}
 	return true;
 }
 
 void EngineRuntime::CloseScene()
 {
+	if (m_sceneTransitionThread.joinable() && m_sceneTransitionThread.get_id() != std::this_thread::get_id())
+		m_sceneTransitionThread.join();
+	m_sceneChangeInProgress.store(false, std::memory_order_release);
+	m_sceneChangeCandidateWorld.reset();
+	ClearSceneTransitionOverlay();
 	StopSceneThread();
 	if (m_world && m_world->isRunning())
 		m_world->stop();
@@ -1472,7 +1512,7 @@ bool EngineRuntime::Send(const UI::Message& source)
 	return Send(source, ignore);
 }
 
-void EngineRuntime::RequestSceneChange(const std::string& sceneAsset)
+void EngineRuntime::RequestSceneChange(const std::string& sceneAsset, const std::string& uiPath)
 {
 	if (sceneAsset.empty())
 		return;
@@ -1480,47 +1520,270 @@ void EngineRuntime::RequestSceneChange(const std::string& sceneAsset)
 	{
 		std::lock_guard<std::mutex> lock(m_pendingSceneMutex);
 		m_pendingSceneAsset = sceneAsset;
+		m_pendingSceneUiPath = uiPath;
+		m_hasPendingScene.store(true, std::memory_order_release);
 	}
-	m_hasPendingScene = true;
 }
 
 bool EngineRuntime::TakeSceneChangeRequest(std::string& sceneAsset)
 {
-	if (!m_hasPendingScene)
-		return false;
+	std::string ignoredUiPath;
+	return TakeSceneChangeRequest(sceneAsset, ignoredUiPath);
+}
 
+bool EngineRuntime::TakeSceneChangeRequest(std::string& sceneAsset, std::string& uiPath)
+{
 	{
 		std::lock_guard<std::mutex> lock(m_pendingSceneMutex);
+		if (!m_hasPendingScene.load(std::memory_order_acquire))
+			return false;
 		sceneAsset = std::move(m_pendingSceneAsset);
+		uiPath = std::move(m_pendingSceneUiPath);
 		m_pendingSceneAsset.clear();
+		m_pendingSceneUiPath.clear();
+		m_hasPendingScene.store(false, std::memory_order_release);
 	}
-
-	m_hasPendingScene = false;
-
 	return !sceneAsset.empty();
+}
+
+void EngineRuntime::SetSceneChangeResumeSceneThread(bool resume)
+{
+	if (m_sceneChangeInProgress.load(std::memory_order_acquire))
+		m_sceneChangeWasThreaded = resume;
 }
 
 bool EngineRuntime::PumpSceneChanges(std::string* error)
 {
+	if (m_sceneChangeInProgress.load(std::memory_order_acquire))
+	{
+		if (!m_sceneTransitionSettled)
+		{
+			if (!m_sceneLoadFinished.load(std::memory_order_acquire))
+				return false;
+
+			if (m_sceneTransitionThread.joinable())
+				m_sceneTransitionThread.join();
+
+			{
+				std::lock_guard<std::mutex> lock(m_sceneLoadResultMutex);
+				m_sceneTransitionSettledSuccess = m_sceneLoadResult;
+				m_sceneTransitionSettledAsset = m_sceneLoadAsset;
+				m_sceneTransitionSettledError = m_sceneLoadError;
+				if (m_sceneTransitionSettledSuccess && m_sceneChangeCandidateWorld)
+				{
+					auto candidate = std::move(m_sceneChangeCandidateWorld);
+					StopSceneThread();
+					if (m_world && m_world->isRunning())
+						m_world->stop();
+					if (m_world)
+						m_world->ProcessCommands();
+					m_world.reset();
+					m_messages.Discard();
+					m_world = std::move(candidate);
+					PublishSceneLoaded(m_sceneLoadScenePath, m_sceneLoadSceneName);
+				}
+				else
+				{
+					m_sceneTransitionSettledSuccess = false;
+					if (m_sceneTransitionSettledError.empty())
+						m_sceneTransitionSettledError = "场景加载线程没有生成有效 World";
+					if (m_hasSceneTransitionPreviousRenderOption)
+						SetSceneRenderOption(m_sceneTransitionPreviousRenderOption);
+				}
+			}
+
+			m_sceneTransitionSettled = true;
+			if (m_sceneTransitionSettledSuccess)
+				SetSceneTransitionData("completed", 100.0f, "Complete");
+			else
+				SetSceneTransitionData("failed", 100.0f, m_sceneTransitionSettledError);
+		}
+
+		// 最短停留时间从引擎挂上转场覆盖时起算；缺少有效配置或覆盖时长为 0 时直接结束。
+		if (m_sceneTransitionMinDisplayTimeMs > 0.0f)
+		{
+			const auto shownFor = std::chrono::duration<float, std::milli>(
+				std::chrono::steady_clock::now() - m_sceneTransitionStartedAt).count();
+			if (shownFor < m_sceneTransitionMinDisplayTimeMs)
+				return false;
+		}
+
+		if (m_sceneChangeWasThreaded && m_world)
+			StartSceneThread(m_logicDeltaMilliseconds, m_fixedDeltaMilliseconds);
+
+		const bool opened = m_sceneTransitionSettledSuccess;
+		if (!opened)
+			m_messages.Post(UI::EngineEvents::MakeSceneTransitionFailed(
+				m_sceneTransitionSettledAsset, m_sceneTransitionSettledError));
+		ClearSceneTransitionOverlay();
+		m_sceneChangeInProgress.store(false, std::memory_order_release);
+		m_sceneLoadFinished.store(false, std::memory_order_release);
+		m_sceneChangeCandidateWorld.reset();
+		m_hasSceneTransitionPreviousRenderOption = false;
+		m_sceneTransitionSettled = false;
+		m_sceneTransitionMinDisplayTimeMs = 0.0f;
+		if (!opened && error)
+			*error = m_sceneTransitionSettledError;
+		m_sceneTransitionSettledAsset.clear();
+		m_sceneTransitionSettledError.clear();
+		return opened;
+	}
+
 	std::string sceneAsset;
-	if (!TakeSceneChangeRequest(sceneAsset))
+	std::string uiPath;
+	if (!TakeSceneChangeRequest(sceneAsset, uiPath))
 		return false;
 
-	const bool wasThreaded = static_cast<bool>(m_sceneThread);
+	m_sceneChangeWasThreaded = static_cast<bool>(m_sceneThread);
 	StopSceneThread();
+	m_sceneTransitionPreviousRenderOption = GetSceneRenderOption();
+	m_hasSceneTransitionPreviousRenderOption = true;
+	PrepareSceneTransitionOverlay(uiPath);
 
-	const bool opened = OpenScene(sceneAsset, {}, error);
-	if (wasThreaded && opened)
-		StartSceneThread(m_logicDeltaMilliseconds, m_fixedDeltaMilliseconds);
-	return opened;
+	SetSceneTransitionData("preparing", 0.0f, "Preparing transition");
+	m_sceneChangeCandidateWorld.reset();
+	m_sceneTransitionSettled = false;
+	m_sceneTransitionSettledSuccess = false;
+	m_sceneTransitionSettledAsset.clear();
+	m_sceneTransitionSettledError.clear();
+	m_sceneLoadFinished.store(false, std::memory_order_release);
+	m_sceneChangeInProgress.store(true, std::memory_order_release);
+	{
+		std::lock_guard<std::mutex> lock(m_sceneLoadResultMutex);
+		m_sceneLoadAsset = sceneAsset;
+		m_sceneLoadError.clear();
+		m_sceneLoadScenePath.clear();
+		m_sceneLoadSceneName.clear();
+		m_sceneTransitionWorkerId = {};
+		m_sceneLoadResult = false;
+	}
+	m_sceneTransitionThread = std::thread([this, sceneAsset]()
+		{
+			{
+				std::lock_guard<std::mutex> lock(m_sceneLoadResultMutex);
+				m_sceneTransitionWorkerId = std::this_thread::get_id();
+			}
+			SetSceneTransitionData("loading_scene", 15.0f, "Loading scene asset");
+			std::string loadError;
+			bool opened = false;
+			try
+			{
+				opened = OpenScene(sceneAsset, {}, &loadError);
+			}
+			catch (const std::exception& exception)
+			{
+				loadError = exception.what();
+			}
+			catch (...)
+			{
+				loadError = "场景加载时发生未知错误";
+			}
+			{
+				std::lock_guard<std::mutex> lock(m_sceneLoadResultMutex);
+				m_sceneLoadResult = opened;
+				m_sceneLoadError = std::move(loadError);
+			}
+			m_sceneLoadFinished.store(true, std::memory_order_release);
+		});
+	return false;
 }
 
-void EngineRuntime::OnModuleRequestSceneChange(void* owner, const char* sceneAsset)
+void EngineRuntime::PrepareSceneTransitionOverlay(const std::string& uiPath)
+{
+	ClearSceneTransitionOverlay();
+	if (uiPath.empty())
+		return;
+	if (!m_renderer || !m_project)
+		return;
+
+	auto database = m_project->GetDatabase();
+	auto meta = database ? FindAssetMetaByPath(*database, uiPath) : nullptr;
+	if (!meta && database)
+		meta = database->GetAssetMetaByGuid(uiPath);
+	if (!meta || meta->type != AssetType::UiDocument)
+		return;
+	auto asset = m_project->LoadAsset(meta->guid);
+	auto document = asset ? asset->AsUIDocument() : nullptr;
+	if (!document || !document->ok)
+		return;
+
+	auto images = std::make_shared<Render2D::UIImageTable>();
+	std::set<std::string> references;
+	std::function<void(const UI::UiNode&)> collect = [&](const UI::UiNode& node)
+		{
+			if (!node.image.empty()) references.insert(node.image);
+			auto addStyleImage = [&references](const UI::StyleFields& style)
+				{
+					if (style.image && !style.image->empty()) references.insert(*style.image);
+				};
+			if (node.inlineStyle) addStyleImage(*node.inlineStyle);
+			for (const auto& state : node.inlineStates) addStyleImage(state.second);
+			if (auto resolved = document->resolved.find(&node); resolved != document->resolved.end())
+			{
+				addStyleImage(resolved->second.effective);
+				for (const auto& state : resolved->second.states) addStyleImage(state.second);
+			}
+			for (const auto& child : node.children) collect(child);
+		};
+	collect(document->document.root);
+	for (const auto& reference : references)
+	{
+		auto source = ResolveImageReference(reference);
+		if (source.IsValid()) images->emplace(reference, std::move(source));
+	}
+
+	auto instance = std::make_shared<UI::UiInstanceState>();
+	UI::SeedInstanceState(document->document, *instance);
+	m_sceneTransitionDocument = std::move(document);
+	m_sceneTransitionInstance = std::move(instance);
+	m_sceneTransitionImages = std::move(images);
+	SetSceneTransitionData("preparing", 0.0f, "Preparing transition");
+
+	Render::RenderUIFrameData::View view;
+	view.document = m_sceneTransitionDocument;
+	view.instance = m_sceneTransitionInstance;
+	view.images = m_sceneTransitionImages;
+	view.layer = std::numeric_limits<int>::max();
+	view.interactionEnabled = false;
+	if (auto* rendererUI = m_renderer->GetRendererUI())
+	{
+		if (m_renderer->IsFrameLoopRunning() && m_renderer->IsRenderTargetReady())
+		{
+			m_sceneTransitionMinDisplayTimeMs = m_sceneTransitionDocument->document.transitionMinDisplayTimeMs;
+			m_sceneTransitionStartedAt = std::chrono::steady_clock::now();
+		}
+		rendererUI->SetTransitionOverlay(std::move(view));
+	}
+}
+
+void EngineRuntime::SetSceneTransitionData(const char* state, float progress, const std::string& message)
+{
+	auto instance = m_sceneTransitionInstance;
+	if (!instance)
+		return;
+	std::lock_guard<CriticalSectionLock> lock(instance->mutex);
+	instance->dataStrings["transition.state"] = state ? state : "";
+	instance->dataStrings["transition.message"] = message;
+	instance->dataNumbers["transition.progress"] = std::clamp(progress, 0.0f, 100.0f);
+}
+
+void EngineRuntime::ClearSceneTransitionOverlay()
+{
+	if (m_renderer)
+		if (auto* rendererUI = m_renderer->GetRendererUI())
+			rendererUI->ClearTransitionOverlay();
+	m_sceneTransitionDocument.reset();
+	m_sceneTransitionInstance.reset();
+	m_sceneTransitionImages.reset();
+	m_sceneTransitionMinDisplayTimeMs = 0.0f;
+}
+
+void EngineRuntime::OnModuleRequestSceneChange(void* owner, const char* sceneAsset, const char* uiPath)
 {
 	auto* runtime = static_cast<EngineRuntime*>(owner);
 	if (!runtime || !sceneAsset)
 		return;
-	runtime->RequestSceneChange(sceneAsset);
+	runtime->RequestSceneChange(sceneAsset, uiPath ? uiPath : "");
 }
 
 bool EngineRuntime::OnModuleRegisterMessageHandler(void* owner, const char* moduleId, const char* topic,

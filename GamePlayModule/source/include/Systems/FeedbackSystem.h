@@ -29,6 +29,7 @@ private:
 	};
 
 	void onWeaponShoot(const WeaponShootEvent& event);
+	void updateFootsteps(float deltaTime);
 	void ensureModels();
 	// 枪口粒子：核心暖白柔边闪光 + 沿枪管方向喷出的火星/火药焰。
 	// position/dir 已换算到第一人称叠加层的显示空间；sizeScale/distanceScale 是枪模空间到
@@ -64,6 +65,10 @@ private:
 	std::vector<MuzzleFollower> m_muzzleFollowers;
 	std::vector<TracerFollower> m_tracers;
 	std::shared_ptr<StaticModel> m_tracerModel;
+	EntityID m_footstepPlayerId = Entity::INVALID_ID;
+	glm::vec3 m_lastFootstepPosition{ 0.0f };
+	float m_footstepElapsed = 0.0f;
+	bool m_hasFootstepPosition = false;
 };
 
 HY_DECLARE_ECS_TYPE(FeedbackSystem, "hy.gameplay.system.Feedback");

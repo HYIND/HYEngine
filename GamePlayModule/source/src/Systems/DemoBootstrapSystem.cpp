@@ -1,10 +1,5 @@
 #include "Systems/DemoBootstrapSystem.h"
 #include "Factory/PlayerFactory.h"
-#include "Factory/EnemyFactory.h"
-#include "Components/PatrolAgent.h"
-#include "Components/CharacterState.h"
-#include "Components/Movement.h"
-#include "Components/Physics.h"
 
 #include "ECSCore/World.h"
 #include "GamePlayComponents.h"
@@ -13,6 +8,8 @@
 #include "UI/UiDom.h"
 
 #include <iostream>
+#include <cmath>
+#include <glm/gtc/constants.hpp>
 
 namespace
 {
@@ -35,7 +32,7 @@ void DemoBootstrapSystem::update(float deltaTime)
 		// 菜单场景/关卡场景的区分与界面显隐、时间缩放、光标状态都由路由统一处理。
 		router.OnWorldStarted(world);
 
-		// 主菜单场景不生成玩家与假人；关卡场景才生成。场景里已有玩家时不重复生成。
+		// 主菜单场景不生成玩家；关卡场景只在没有场景玩家时生成玩家。
 		if (!router.InMenu())
 		{
 			// HUD 视图运行时创建（viewName = Hud），不进场景文件；主菜单场景不需要。
@@ -50,45 +47,30 @@ void DemoBootstrapSystem::update(float deltaTime)
 		{
 			PlayerSpawnParams spawnParams;
 			spawnParams.cameraFov = static_cast<float>(GetUserSettings().CameraFov());
+			// A scene entity marked PlayerSpawnPoint is the authoritative spawn pose.
+			// Keep the legacy default if no marked Transform exists.
+			for (Entity marker : world.getEntitiesWith<PlayerSpawnPoint, Transform>())
+			{
+				glm::vec3 position, scale;
+				glm::quat rotation;
+				if (!world.GetWorldTransformNow(marker, position, rotation, scale))
+					continue;
+				const glm::vec3 forward = rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+				const float horizontalLength = glm::length(glm::vec2(forward.x, forward.z));
+				if (horizontalLength < 1e-3f)
+					continue;
+				const float yaw = std::atan2(forward.z, forward.x);
+				spawnParams.rotation = glm::angleAxis(glm::half_pi<float>() - yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+				spawnParams.cameraPitch = std::atan2(forward.y, horizontalLength) * 180.0f / glm::pi<float>();
+				// The marker is the camera pose. Offset the capsule origin so its follow camera lands exactly there.
+				spawnParams.position = position - spawnParams.rotation * spawnParams.eyeOffset;
+				break;
+			}
 			const Entity player = PlayerFactory::CreatePlayerWithCamera(world, spawnParams);
 			const Entity camera = world.GetMainCameraEntity();
 
 			std::cout << "[DemoBootstrap] spawned player entity=" << player.getId()
 				<< " camera entity=" << camera.getId() << std::endl;
-
-			// 场景已放置角色时保留场景布置，仅为没有角色的测试场景生成占位目标。
-			if (world.getEntitiesWith<TagEnemy>().empty())
-			{
-				// 假人目标：正前方一个 + 两侧各一个。
-				const glm::vec3 dummyPositions[] = {
-					glm::vec3(-2.5f, 1.4f, 2.0f),
-					glm::vec3(14.0f, 1.4f, 8.0f),
-					glm::vec3(24.0f, 1.4f, 25.0f),
-				};
-				for (const glm::vec3& position : dummyPositions)
-				{
-					DummySpawnParams params;
-					params.position = position;
-					params.maxHealth = 100;
-					// 左侧假人继续用 PatrolAgent 演示两点巡逻；其余启用 EnemyAI 主动索敌/开火
-					params.enableAI = position.x >= 0.0f;
-					Entity dummy = EnemyFactory::CreateDummy(world, params);
-					// The left placeholder demonstrates a two-point patrol.
-					if (position.x < 0.0f)
-					{
-						dummy.addComponent<Movement>();
-						dummy.addComponent<PatrolAgent>();
-						dummy.addComponent<CharacterState>();
-						auto& physics = dummy.getComponent<Physics>();
-						physics.bodyType = Physics::BodyType::Dynamic;
-						physics.isCharacter = true;
-						physics.walkSpeed = 1.6f;
-						physics.stepHeight = 0.3f;
-					}
-					std::cout << "[DemoBootstrap] spawned dummy entity=" << dummy.getId()
-						<< " at (" << position.x << ", " << position.y << ", " << position.z << ")" << std::endl;
-				}
-			}
 		}
 		else if (router.InMenu())
 		{

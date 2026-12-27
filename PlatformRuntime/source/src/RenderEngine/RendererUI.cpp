@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <limits>
 #include "imgui_impl_vulkan.h"
 
 using namespace Render;
@@ -727,7 +728,14 @@ void RendererUI::DrawNode(ImDrawList* drawList, const UI::UiNode& node, const UI
 		}
 	}
 
-	float ratio = ranged ? (state.value - rangeMin) / (rangeMax - rangeMin) : 0.0f;
+	float displayedValue = state.value;
+	if (node.bind && !node.bind->data.empty() && instance)
+	{
+		auto dataValue = instance->dataNumbers.find(node.bind->data);
+		if (dataValue != instance->dataNumbers.end())
+			displayedValue = dataValue->second;
+	}
+	float ratio = ranged ? (displayedValue - rangeMin) / (rangeMax - rangeMin) : 0.0f;
 	ratio = std::clamp(ratio, 0.0f, 1.0f);
 
 	// 前景色：优先用样式里的 color（通常和底色对比明显），没有再退回白色。
@@ -773,8 +781,25 @@ void RendererUI::DrawNode(ImDrawList* drawList, const UI::UiNode& node, const UI
 	std::string label = node.text;
 	if (nodeState.hasLabel)
 		label = nodeState.label;
+	if (node.bind && !node.bind->data.empty() && instance)
+	{
+		auto textValue = instance->dataStrings.find(node.bind->data);
+		if (textValue != instance->dataStrings.end())
+			label = textValue->second;
+		else
+		{
+			auto numberValue = instance->dataNumbers.find(node.bind->data);
+			if (numberValue != instance->dataNumbers.end())
+			{
+				char boundBuffer[64];
+				std::snprintf(boundBuffer, sizeof(boundBuffer),
+					node.bind->format.empty() ? "%.0f" : node.bind->format.c_str(), static_cast<double>(numberValue->second));
+				label = boundBuffer;
+			}
+		}
+	}
 	// 绑定：从别的节点的运行时值格式化出文本（例如滑动条右边的百分比）。
-	if (node.bind && node.bind->targetId != 0)
+	if (node.bind && node.bind->data.empty() && node.bind->targetId != 0)
 	{
 		const UI::UiNodeState& boundState = instance ? instance->Get(node.bind->targetId) : m_fallbackState;
 		char boundBuffer[64];
@@ -945,9 +970,36 @@ std::vector<UI::UiEvent> RendererUI::PollEvents()
 	return events;
 }
 
+void RendererUI::SetTransitionOverlay(RenderUIFrameData::View view)
+{
+	std::lock_guard<std::mutex> lock(m_transitionMutex);
+	view.layer = std::numeric_limits<int>::max();
+	m_transitionOverlay = std::move(view);
+}
+
+void RendererUI::ClearTransitionOverlay()
+{
+	std::lock_guard<std::mutex> lock(m_transitionMutex);
+	m_transitionOverlay.reset();
+}
+
+bool RendererUI::HasTransitionOverlay() const
+{
+	std::lock_guard<std::mutex> lock(m_transitionMutex);
+	return m_transitionOverlay.has_value();
+}
+
 void RendererUI::DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame)
 {
-	if (!frame || frame->views.empty())
+	std::vector<RenderUIFrameData::View> views;
+	if (frame)
+		views = frame->views;
+	{
+		std::lock_guard<std::mutex> lock(m_transitionMutex);
+		if (m_transitionOverlay)
+			views.push_back(*m_transitionOverlay);
+	}
+	if (views.empty())
 		return;
 
 	const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
@@ -978,7 +1030,7 @@ void RendererUI::DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame)
 
 	int viewIndex = 0;
 
-	for (const auto& view : frame->views)
+	for (const auto& view : views)
 	{
 		if (!view.document || !view.document->ok)
 			continue;
@@ -1012,7 +1064,10 @@ void RendererUI::DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame)
 			}
 
 			m_currentImages = view.images.get();
+			const size_t eventCountBeforeView = m_events.size();
 			DrawNode(drawList, document.root, *view.document, view.instance.get(), scaleX, scaleY, offsetX, offsetY);
+			if (!view.interactionEnabled)
+				m_events.resize(eventCountBeforeView);
 			m_currentImages = nullptr;
 		}
 		ImGui::PopID();

@@ -223,6 +223,7 @@ namespace UI
 	{
 		inline constexpr const char* KeyState = "engine.input_key_state";
 		inline constexpr const char* SceneLoaded = "engine.scene_loaded";
+		inline constexpr const char* SceneTransitionFailed = "engine.scene_transition_failed";
 
 		inline Message MakeKeyState(EngineKey key, bool down)
 		{
@@ -239,6 +240,15 @@ namespace UI
 			message.topic = SceneLoaded;
 			message.Set("scenePath", scenePath);
 			message.Set("sceneName", sceneName);
+			return message;
+		}
+
+		inline Message MakeSceneTransitionFailed(const std::string& scenePath, const std::string& error)
+		{
+			Message message;
+			message.topic = SceneTransitionFailed;
+			message.Set("scenePath", scenePath);
+			message.Set("error", error);
 			return message;
 		}
 	}

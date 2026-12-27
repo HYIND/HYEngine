@@ -59,6 +59,14 @@ namespace
         if (!group) return;
 
         const char* clip = ClipFor(state.state);
+        if (state.state == CharacterMotionState::Dead)
+        {
+            // 死亡后锁住倒地姿态：不再回 Idle，也不回 Default 第 0 帧（站立），
+            // 由 AnimationSystem 在 Death 播完后停在最后一帧。
+            group->holdLastFrame = true;
+            group->idleAnimator.clear();
+            group->defaultAnimator.clear();
+        }
         // 有 Shoot 动画资源时，开火后短暂覆盖移动/待机动画（一次性，播完自然回 Idle）
         if (state.shootRemaining > 0.0f && state.state != CharacterMotionState::Dead
             && state.state != CharacterMotionState::Hit && HasClip(*group, "Shoot"))

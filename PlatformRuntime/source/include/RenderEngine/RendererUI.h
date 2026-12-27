@@ -6,6 +6,8 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
+#include <optional>
 
 #include "Helper/TripleBuffer.h"
 #include "RenderEngine/RenderFrameData.h"
@@ -51,6 +53,11 @@ namespace Render
 		// 渲染层只负责产出，派发是 UI::MessageBus 的事。
 		std::vector<UI::UiEvent> PollEvents();
 
+		// 引擎级场景转场 UI：不挂在 World 上，World 替换期间仍可绘制。
+		void SetTransitionOverlay(RenderUIFrameData::View view);
+		void ClearTransitionOverlay();
+		bool HasTransitionOverlay() const;
+
 	private:
 		// 按 RenderUIFrameData 画这一帧的内容。
 		void DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame);
@@ -85,6 +92,8 @@ namespace Render
 		std::chrono::steady_clock::time_point m_lastFrameTime{};
 
 		std::shared_ptr<FrameBuffer> m_frameBuffer;
+		mutable std::mutex m_transitionMutex;
+		std::optional<RenderUIFrameData::View> m_transitionOverlay;
 		std::shared_ptr<EngineInputContext> m_input;
 		std::atomic<bool> m_uiInputEnabled{ true };
 		std::vector<UI::UiEvent> m_events;

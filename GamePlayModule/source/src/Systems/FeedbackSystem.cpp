@@ -8,6 +8,8 @@
 #include "PlatformRuntimeComponents.h"
 #include "GamePlayComponents.h"
 #include "GamePlayEventDef.h"
+#include "Audio/Systems/AudioSystem.h"
+#include "UiRouter.h"
 
 #include "Render/Components/RenderStaticModel.h"
 #include "Render/Components/RenderSkinnedModel.h"
@@ -17,7 +19,7 @@
 #include "VulkanRenderEngine/Base/StaticModel.h"
 #include "VulkanRenderEngine/Base/Material.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
-#include "Helper/DemoRifleAsset.h"
+#include "Helper/PlayerWeaponAsset.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -37,6 +39,11 @@ namespace
 	// 把已发射粒子一起搬移；发射器先删的话粒子会脱离跟随留在世界旧位置。
 	constexpr float kMuzzleEmitterLifetime = 0.20f;
 	constexpr float kImpactEmitterLifetime = 0.12f;
+	constexpr const char* kWalkFootstepAudioPath = "Asset/Audio/Footsteps/Au_1_footstep_walk_single.wav.meta";
+	constexpr const char* kRunFootstepAudioPath = "Asset/Audio/Footsteps/Au_1_footstep_run_single.wav.meta";
+	constexpr const char* kGunshotAudioPath = "Asset/Audio/Weapon/Au_1_gunshot.wav.meta";
+	constexpr float kWalkFootstepIntervalSeconds = 0.50f;
+	constexpr float kRunFootstepIntervalSeconds = 0.28f;
 
 	// 枪口在武器实体本地空间的位置：
 	// - 正式枪模（RenderSkinnedModel，DemoRifle）：用资产模型空间的枪口坐标（骨骼 Idle 轻微摆动忽略不计）；
@@ -66,9 +73,16 @@ namespace
 		if (weapon && weapon.isValid() && weapon.hasComponent<Transform>())
 		{
 			const glm::mat4 weaponWorld = world.GetWorldMatrixNow(weapon);
-			const glm::vec3 muzzleLocal = weapon.hasComponent<RenderSkinnedModel>()
-				? DemoRifleAsset::kMuzzleLocal
-				: kPlaceholderMuzzleLocal;
+			// 枪模换了（VX9 Carbine / 旧 DemoRifle / 占位方块），枪口偏移跟着资产走
+			glm::vec3 muzzleLocal = kPlaceholderMuzzleLocal;
+			if (weapon.hasComponent<RenderSkinnedModel>())
+			{
+				const PlayerWeaponModel gun = PlayerWeaponAsset::ResolvePreferred();
+				const auto& renderModel = weapon.getComponent<RenderSkinnedModel>();
+				muzzleLocal = (gun.model && renderModel.model == gun.model)
+					? gun.muzzleLocal
+					: DemoRifleAsset::kMuzzleLocal;
+			}
 			gunMuzzleWorld = glm::vec3(weaponWorld * glm::vec4(muzzleLocal, 1.0f));
 		}
 
@@ -166,7 +180,7 @@ void FeedbackSystem::ensureModels()
 	if (!base)
 		return;
 
-	// 弹道拖尾仍是拉伸的自发光方块；枪口/命中已改为粒子发射器，不再需要方块占位模型。
+	// 弹道拖尾是拉伸的自发光方块；枪口/命中已改为粒子发射器，不再需要方块占位模型。
 	m_tracerModel = base->Clone(true, true);
 	if (m_tracerModel)
 	{
@@ -174,6 +188,10 @@ void FeedbackSystem::ensureModels()
 		{
 			if (!info.material)
 				continue;
+			// Blend 材质只进透明列表，不写 G-Buffer / 不进光追 BLAS / 不参与阴影深度，
+			// 避免细长弹道在地面和物体上投出突兀的白色阴影。
+			info.material->SetAlpahMode(AlphaMode::Blend);
+			info.material->SetOpacity(0.8f);
 			info.material->SetAlbedo(glm::vec3(1.0f, 0.9f, 0.5f));
 			info.material->SetMetallic(0.0f);
 			info.material->SetRoughness(1.0f);
@@ -367,6 +385,12 @@ void FeedbackSystem::spawnHitBurst(const glm::vec3& point, const glm::vec3& norm
 
 void FeedbackSystem::onWeaponShoot(const WeaponShootEvent& event)
 {
+	// 第一人称枪声居中播放；每个 WeaponShootEvent 都对应一发真正消耗弹药的子弹。
+	if (event.source && event.source.isValid() && event.source.hasComponent<TagPlayer>())
+		if (auto* audioSystem = m_world->getSystem<AudioSystem>())
+			audioSystem->PlayOneShot(kGunshotAudioPath,
+				static_cast<AudioChannelID>(AudioChannelDef::SoundEffects_Channel), 0.8f);
+
 	ensureModels();
 
 	glm::vec3 dir = event.direction;
@@ -407,6 +431,91 @@ void FeedbackSystem::onWeaponShoot(const WeaponShootEvent& event)
 	// 命中火花：敌人和场景同一套粒子效果
 	if (event.hit)
 		spawnHitBurst(event.hitPoint, event.hitNormal);
+}
+
+void FeedbackSystem::updateFootsteps(float deltaTime)
+{
+	const float dt = std::max(0.0f, deltaTime) * 0.001f; // postUpdate deltaTime 是毫秒
+	auto* audioSystem = m_world->getSystem<AudioSystem>();
+	if (!audioSystem || GetUiRouter().InCutscene())
+	{
+		m_footstepElapsed = 0.0f;
+		m_hasFootstepPosition = false;
+		return;
+	}
+
+	Entity player;
+	for (Entity entity : m_world->getEntitiesWith<TagPlayer, Transform, Movement, Physics, PhysicsRuntime, Health>())
+	{
+		player = entity;
+		break;
+	}
+	if (!player)
+	{
+		m_footstepElapsed = 0.0f;
+		m_hasFootstepPosition = false;
+		return;
+	}
+
+	const auto* health = player.tryGetComponent<Health>();
+	const auto* movement = player.tryGetComponent<Movement>();
+	const auto* runtime = player.tryGetComponent<PhysicsRuntime>();
+	if (!health || !health->isAlive() || !movement || !runtime || !runtime->character)
+	{
+		m_footstepElapsed = 0.0f;
+		m_hasFootstepPosition = false;
+		return;
+	}
+
+	glm::vec3 position;
+	glm::quat rotation;
+	glm::vec3 scale;
+	if (!m_world->GetWorldTransformNow(player, position, rotation, scale))
+	{
+		m_footstepElapsed = 0.0f;
+		m_hasFootstepPosition = false;
+		return;
+	}
+	if (!runtime->character->onGround()
+		|| glm::dot(movement->currentMoveDirection, movement->currentMoveDirection) < 1e-4f
+		|| dt <= 0.0f || dt > 0.25f)
+	{
+		m_footstepPlayerId = player.getId();
+		m_lastFootstepPosition = position;
+		m_footstepElapsed = 0.0f;
+		m_hasFootstepPosition = true;
+		return;
+	}
+
+	if (!m_hasFootstepPosition || m_footstepPlayerId != player.getId())
+	{
+		m_footstepPlayerId = player.getId();
+		m_lastFootstepPosition = position;
+		m_footstepElapsed = 0.0f;
+		m_hasFootstepPosition = true;
+		return;
+	}
+
+	const glm::vec3 displacement = position - m_lastFootstepPosition;
+	m_lastFootstepPosition = position;
+	const float horizontalDistance = glm::length(glm::vec2(displacement.x, displacement.z));
+	const float horizontalSpeed = horizontalDistance / dt;
+	if (horizontalSpeed < 0.15f)
+	{
+		m_footstepElapsed = 0.0f;
+		return;
+	}
+
+	const bool running = movement->isSprinting;
+	const float interval = running ? kRunFootstepIntervalSeconds : kWalkFootstepIntervalSeconds;
+	m_footstepElapsed += dt;
+	if (m_footstepElapsed >= interval)
+	{
+		m_footstepElapsed = std::fmod(m_footstepElapsed, interval);
+		audioSystem->PlayOneShot(running ? kRunFootstepAudioPath : kWalkFootstepAudioPath,
+			static_cast<AudioChannelID>(AudioChannelDef::SoundEffects_Channel), running ? 0.82f : 0.78f,
+			running ? 1.02f : 0.98f);
+	}
 }
 
 void FeedbackSystem::updateTracers()
@@ -465,6 +574,8 @@ void FeedbackSystem::updateTracers()
 
 void FeedbackSystem::postUpdate(float deltaTime)
 {
+	updateFootsteps(deltaTime);
+
 	// 相机/武器在 postUpdate 才更新到本帧位姿：每帧把枪口发射器与已喷出的粒子同步搬过去，
 	// 弹道拖尾起点也同步贴到枪口
 	updateMuzzleFollowers();

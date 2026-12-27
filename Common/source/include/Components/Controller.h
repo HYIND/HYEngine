@@ -38,10 +38,13 @@ struct Controller :public IComponent
 	float pitch = 0.0f;     // 垂直旋转增量（鼠标）
 	float mouseSensitivity = 0.8f;
 
-	// 后坐力自动回正：开火瞬间抬起的角度额外记账，之后由 WeaponSystem 按指数速度慢慢扣回，
-	// 玩家手动往反方向拉视角时优先抵消这笔欠账（避免回正叠加把手感压过头）。
-	float recoilPitchRecovery = 0.0f;	// 待回正的 pitch（度）
-	float recoilYawRecovery = 0.0f;		// 待回正的 yaw（度）
+	// 后坐力模型：开火只累加目标偏移（recoilTarget*），WeaponSystem 每帧把实际偏移
+	// （recoilPitchRecovery / recoilYawRecovery）平滑追向目标，玩家反向拉视角时抵消欠账。
+	float recoilPitchRecovery = 0.0f;	// 当前已施加到 pitch 的后坐偏移（度），也是待回正量
+	float recoilYawRecovery = 0.0f;		// 当前已施加到 yaw 的后坐偏移（度）
+	float recoilTargetPitch = 0.0f;		// 垂直后坐目标偏移（度）
+	float recoilTargetYaw = 0.0f;		// 水平后坐目标偏移（度）
+	float recoilIdleTime = 0.0f;		// 距上次开火的时间（秒），用于停火延迟回正
 
 	// 攻击 / 移动意图
 	bool wantToFire = false;	// 是否想射击
@@ -82,20 +85,30 @@ struct Controller :public IComponent
 		if (newPitch < -89.0f)
 			newPitch = -89.0f;
 
-		// 手动回拉视角时先抵掉尚未回收的后坐欠账：prevent auto-recovery stacking on top of manual compensation
+		// 手动反向压枪时先抵消尚未回正的后坐偏移/目标（避免自动回正再叠一层压过头）：
+		// applied 与 offset 反向才抵消，同向移动（继续抬/继续偏）不动欠账。
 		const float appliedPitch = newPitch - pitch;
-		if (appliedPitch > 0.0f && recoilPitchRecovery > 0.0f)
-			recoilPitchRecovery = (std::max)(0.0f, recoilPitchRecovery - appliedPitch);
-		else if (appliedPitch < 0.0f && recoilPitchRecovery < 0.0f)
-			recoilPitchRecovery = (std::min)(0.0f, recoilPitchRecovery - appliedPitch);
+		compensateRecoil(appliedPitch, recoilPitchRecovery, recoilTargetPitch);
 		const float appliedYaw = newYaw - yaw;
-		if (appliedYaw > 0.0f && recoilYawRecovery > 0.0f)
-			recoilYawRecovery = (std::max)(0.0f, recoilYawRecovery - appliedYaw);
-		else if (appliedYaw < 0.0f && recoilYawRecovery < 0.0f)
-			recoilYawRecovery = (std::min)(0.0f, recoilYawRecovery - appliedYaw);
+		compensateRecoil(appliedYaw, recoilYawRecovery, recoilTargetYaw);
 
 		yaw = newYaw;
 		pitch = newPitch;
+	}
+
+private:
+	// 玩家往某轴的反方向拉视角时，按实际拉到量抵消后坐偏移和剩余目标（不越过 0）
+	static void compensateRecoil(float applied, float& offset, float& target)
+	{
+		if (applied == 0.0f || offset == 0.0f || applied * offset > 0.0f)
+			return;
+		const float amount = (std::min)(std::abs(applied), std::abs(offset));
+		const float sign = offset > 0.0f ? 1.0f : -1.0f;
+		offset -= sign * amount;
+		if (target > 0.0f)
+			target = (std::max)(0.0f, target - amount);
+		else if (target < 0.0f)
+			target = (std::min)(0.0f, target + amount);
 	}
 };
 

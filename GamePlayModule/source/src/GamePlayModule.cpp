@@ -3,17 +3,16 @@
 #include "GamePlayComponents.h"
 #include "Components/DemoFlow.h"
 #include "Components/DemoGate.h"
-#include "Components/PatrolAgent.h"
+#include "Components/Helicopter.h"
 #include "Components/CharacterState.h"
 #include "Systems/CharacterStateSystem.h"
-#include "Systems/PatrolSystem.h"
+#include "Systems/HelicopterSystem.h"
 #include "Systems/DemoFlowSystem.h"
 #include "CommonComponent.h"
 #include "EngineSystemPriority.h"
 #include "GamePlaySystems.h"
 #include "SceneCodec/ComponentCodec.h"
 #include "SceneCodec/ModuleHostServices.h"
-#include "UI/MessageBus.h"
 #include "UiRouter.h"
 #include "UserSettings.h"
 #include "Helper/AssetHelper.h"
@@ -103,31 +102,6 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             return ResolveEntity(data.at("target"), entities, value.target);
         });
 
-    NComponentCodec::RegisterComponentCodec<LightShow>(registry,
-        "gameplay.light_show",
-        "LightShow",
-        [](const LightShow& value) {
-            return Json{ {"exposure", value.exposure}, {"threshold", value.thresold}, {"lossRate", value.lossRate}, {"isExcited", value.isExcited} };
-        },
-        [](LightShow& value, const Json& data) {
-            if (!data.is_object() || !data.contains("exposure") || !data["exposure"].is_number()
-                || !data.contains("threshold") || !data["threshold"].is_number()
-                || !data.contains("lossRate") || !data["lossRate"].is_number()
-                || !data.contains("isExcited") || !data["isExcited"].is_boolean())
-                return false;
-            value.exposure = data["exposure"].get<float>();
-            value.thresold = data["threshold"].get<float>();
-            value.lossRate = data["lossRate"].get<float>();
-            value.isExcited = data["isExcited"].get<bool>();
-            return std::isfinite(value.exposure) && std::isfinite(value.thresold) && std::isfinite(value.lossRate);
-        }, {}, {}, {}, 1, {
-            NComponentCodec::MakeComponentProperty<LightShow>("exposure", "Exposure", &LightShow::exposure, NComponentCodec::EditorPropertyKind::Float, false, 0, 1000000, 0.1),
-            NComponentCodec::MakeComponentProperty<LightShow>("threshold", "Threshold", &LightShow::thresold, NComponentCodec::EditorPropertyKind::Float, false, 0, 1000000, 1),
-            NComponentCodec::MakeComponentProperty<LightShow>("lossRate", "Loss Rate", &LightShow::lossRate, NComponentCodec::EditorPropertyKind::Float, false, 0, 1000000, 1),
-            NComponentCodec::MakeComponentProperty<LightShow>("isExcited", "Excited", &LightShow::isExcited, NComponentCodec::EditorPropertyKind::Boolean, true)
-        }
-            );
-
     NComponentCodec::RegisterComponentCodec<WeaponBasic>(registry,
         "gameplay.weapon_basic",
         "WeaponBasic",
@@ -160,7 +134,7 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             value.reloadTime = data["reloadTime"].get<int64_t>();
             value.range = data["range"].get<float>();
             value.spreadAngle = data.value("spreadAngle", 0.6f);
-            value.recoilPitch = data.value("recoilPitch", 0.35f);
+            value.recoilPitch = data.value("recoilPitch", 0.42f);
             value.fireMode = static_cast<WeaponBasic::Mode>(mode);
             return std::isfinite(value.range) && std::isfinite(value.spreadAngle) && std::isfinite(value.recoilPitch)
                 && value.spreadAngle >= 0.0f && value.spreadAngle <= 45.0f
@@ -240,13 +214,12 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             return std::isfinite(value.switchCoolDown) && std::isfinite(value.curSwitchCoolDown);
         });
 
-    RegisterEmptyComponent<TagLightShowLight>(registry, "gameplay.tag_light_show_light", "TagLightShowLight");
-    RegisterEmptyComponent<TagLightShowEntity>(registry, "gameplay.tag_light_show_entity", "TagLightShowLightEntity");
     RegisterEmptyComponent<TagPlayer>(registry, "gameplay.tag_player", "TagPlayer");
     RegisterEmptyComponent<TagCharacter>(registry, "gameplay.tag_character", "TagCharacter");
     RegisterEmptyComponent<TagWeapon>(registry, "gameplay.tag_weapon", "TagWeapon");
     RegisterEmptyComponent<TagEnemy>(registry, "gameplay.tag_enemy", "TagEnemy");
     RegisterEmptyComponent<TagDemoBoss>(registry, "gameplay.tag_demo_boss", "TagDemoBoss");
+    RegisterEmptyComponent<PlayerSpawnPoint>(registry, "gameplay.player_spawn_point", "PlayerSpawnPoint");
     NComponentCodec::RegisterComponentCodec<DemoGate>(registry, "gameplay.demo_gate", "DemoGate",
         [](const DemoGate& g) {
             return Json{{"opensAtStage", g.opensAtStage}, {"openX", g.openX}, {"openY", g.openY},
@@ -290,46 +263,13 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             NComponentCodec::MakeComponentProperty<CharacterState>("hitSeconds", "Hit Duration",
                 &CharacterState::hitSeconds, NComponentCodec::EditorPropertyKind::Float, false, 0, 10, 0.05)
         });
-    NComponentCodec::RegisterComponentCodec<PatrolAgent>(registry, "gameplay.patrol_agent", "PatrolAgent",
-        [](const PatrolAgent& p) {
-            return Json{{"offsetX", p.offsetX}, {"offsetZ", p.offsetZ}, {"speed", p.speed},
-                {"waitSeconds", p.waitSeconds}, {"turnRadiansPerSecond", p.turnRadiansPerSecond},
-                {"probeDistance", p.probeDistance}, {"enabled", p.enabled}};
-        },
-        [](PatrolAgent& p, const Json& data) {
-            if (!data.is_object()) return false;
-            auto read = [&data](const char* key, float& value) {
-                if (!data.contains(key)) return true;
-                if (!data[key].is_number()) return false;
-                value = data[key].get<float>();
-                return std::isfinite(value);
-            };
-            if (!read("offsetX", p.offsetX) || !read("offsetZ", p.offsetZ) || !read("speed", p.speed)
-                || !read("waitSeconds", p.waitSeconds) || !read("turnRadiansPerSecond", p.turnRadiansPerSecond)
-                || !read("probeDistance", p.probeDistance)) return false;
-            if (data.contains("enabled"))
-            {
-                if (!data["enabled"].is_boolean()) return false;
-                p.enabled = data["enabled"].get<bool>();
-            }
-            p.initialized = false;
-            p.walking = false;
-            return p.speed >= 0 && p.waitSeconds >= 0 && p.turnRadiansPerSecond >= 0 && p.probeDistance > 0;
-        }, {}, {}, {}, 1, {
-            NComponentCodec::MakeComponentProperty<PatrolAgent>("offsetX", "Waypoint Offset X", &PatrolAgent::offsetX, NComponentCodec::EditorPropertyKind::Float),
-            NComponentCodec::MakeComponentProperty<PatrolAgent>("offsetZ", "Waypoint Offset Z", &PatrolAgent::offsetZ, NComponentCodec::EditorPropertyKind::Float),
-            NComponentCodec::MakeComponentProperty<PatrolAgent>("speed", "Speed", &PatrolAgent::speed, NComponentCodec::EditorPropertyKind::Float),
-            NComponentCodec::MakeComponentProperty<PatrolAgent>("waitSeconds", "Wait Seconds", &PatrolAgent::waitSeconds, NComponentCodec::EditorPropertyKind::Float),
-            NComponentCodec::MakeComponentProperty<PatrolAgent>("turnRadiansPerSecond", "Turn Rate", &PatrolAgent::turnRadiansPerSecond, NComponentCodec::EditorPropertyKind::Float),
-            NComponentCodec::MakeComponentProperty<PatrolAgent>("probeDistance", "Probe Distance", &PatrolAgent::probeDistance, NComponentCodec::EditorPropertyKind::Float),
-            NComponentCodec::MakeComponentProperty<PatrolAgent>("enabled", "Enabled", &PatrolAgent::enabled, NComponentCodec::EditorPropertyKind::Boolean)
-        });
     NComponentCodec::RegisterComponentCodec<DemoFlow>(registry, "gameplay.demo_flow", "DemoFlow",
         [](const DemoFlow& v) {
             return Json{{"streetAX", v.streetAX}, {"streetAZ", v.streetAZ},
                 {"streetBX", v.streetBX}, {"streetBZ", v.streetBZ}, {"exitX", v.exitX}, {"exitZ", v.exitZ},
                 {"radius", v.radius}, {"introSeconds", v.introSeconds},
-                {"bossIntroSeconds", v.bossIntroSeconds}, {"useExitForVictory", v.useExitForVictory}};
+                {"bossIntroSeconds", v.bossIntroSeconds}, {"playOpeningIntro", v.playOpeningIntro},
+                {"useExitForVictory", v.useExitForVictory}};
         },
         [](DemoFlow& v, const Json& data) {
             if (!data.is_object()) return false;
@@ -349,6 +289,11 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
                 if (!data["useExitForVictory"].is_boolean()) return false;
                 v.useExitForVictory = data["useExitForVictory"].get<bool>();
             }
+            if (data.contains("playOpeningIntro"))
+            {
+                if (!data["playOpeningIntro"].is_boolean()) return false;
+                v.playOpeningIntro = data["playOpeningIntro"].get<bool>();
+            }
             return v.radius > 0 && v.introSeconds >= 0 && v.bossIntroSeconds >= 0;
         }, {}, {}, {}, 1, {
             NComponentCodec::MakeComponentProperty<DemoFlow>("streetAX", "Street A X", &DemoFlow::streetAX, NComponentCodec::EditorPropertyKind::Float),
@@ -360,13 +305,95 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             NComponentCodec::MakeComponentProperty<DemoFlow>("radius", "Checkpoint Radius", &DemoFlow::radius, NComponentCodec::EditorPropertyKind::Float),
             NComponentCodec::MakeComponentProperty<DemoFlow>("introSeconds", "Intro Seconds", &DemoFlow::introSeconds, NComponentCodec::EditorPropertyKind::Float),
             NComponentCodec::MakeComponentProperty<DemoFlow>("bossIntroSeconds", "Boss Intro Seconds", &DemoFlow::bossIntroSeconds, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("playOpeningIntro", "Play Opening Intro", &DemoFlow::playOpeningIntro, NComponentCodec::EditorPropertyKind::Boolean),
             NComponentCodec::MakeComponentProperty<DemoFlow>("useExitForVictory", "Use Exit For Victory", &DemoFlow::useExitForVictory, NComponentCodec::EditorPropertyKind::Boolean)
+        });
+
+    // 撤离直升机机身配置：挂在机身根实体上（场景里没有直升机时 DemoFlow 保持旧流程，Boss 死后直接结算）。
+    NComponentCodec::RegisterComponentCodec<Helicopter>(registry, "gameplay.helicopter", "Helicopter",
+        [](const Helicopter& v) {
+            return Json{{"triggerRadius", v.triggerRadius}, {"idleRotorSpeed", v.idleRotorSpeed},
+                {"takeoffRotorSpeed", v.takeoffRotorSpeed}, {"spoolSeconds", v.spoolSeconds},
+                {"liftSeconds", v.liftSeconds}, {"liftHeight", v.liftHeight},
+                {"orbitCenterX", v.orbitCenterX}, {"orbitCenterZ", v.orbitCenterZ},
+                {"orbitSeconds", v.orbitSeconds}, {"orbitTurns", v.orbitTurns},
+                {"orbitRadiusEnd", v.orbitRadiusEnd}, {"orbitClimb", v.orbitClimb},
+                {"bankAngle", v.bankAngle}, {"departDistance", v.departDistance},
+                {"departClimb", v.departClimb}, {"evacuationSeconds", v.evacuationSeconds}};
+        },
+        [](Helicopter& v, const Json& data) {
+            if (!data.is_object()) return false;
+            auto read = [&data](const char* key, float& value) {
+                if (!data.contains(key)) return true;
+                if (!data[key].is_number()) return false;
+                value = data[key].get<float>();
+                return std::isfinite(value);
+            };
+            if (!read("triggerRadius", v.triggerRadius) || !read("idleRotorSpeed", v.idleRotorSpeed)
+                || !read("takeoffRotorSpeed", v.takeoffRotorSpeed) || !read("spoolSeconds", v.spoolSeconds)
+                || !read("liftSeconds", v.liftSeconds) || !read("liftHeight", v.liftHeight)
+                || !read("orbitCenterX", v.orbitCenterX) || !read("orbitCenterZ", v.orbitCenterZ)
+                || !read("orbitSeconds", v.orbitSeconds) || !read("orbitTurns", v.orbitTurns)
+                || !read("orbitRadiusEnd", v.orbitRadiusEnd) || !read("orbitClimb", v.orbitClimb)
+                || !read("bankAngle", v.bankAngle) || !read("departDistance", v.departDistance)
+                || !read("departClimb", v.departClimb) || !read("evacuationSeconds", v.evacuationSeconds))
+                return false;
+            return v.triggerRadius > 0.0f && v.idleRotorSpeed >= 0.0f && v.takeoffRotorSpeed >= 0.0f
+                && v.spoolSeconds >= 0.0f && v.liftSeconds > 0.0f && v.liftHeight >= 0.0f
+                && v.orbitSeconds > 0.0f && v.orbitRadiusEnd >= 0.0f && v.orbitClimb >= 0.0f
+                && v.bankAngle >= 0.0f && v.departDistance >= 0.0f && v.departClimb >= 0.0f
+                && v.evacuationSeconds >= 0.5f;
+        }, {}, {}, {}, 1, {
+            NComponentCodec::MakeComponentProperty<Helicopter>("triggerRadius", "Trigger Radius", &Helicopter::triggerRadius, NComponentCodec::EditorPropertyKind::Float, false, 0.5, 30, 0.1),
+            NComponentCodec::MakeComponentProperty<Helicopter>("idleRotorSpeed", "Idle Rotor Speed", &Helicopter::idleRotorSpeed, NComponentCodec::EditorPropertyKind::Float, false, 0, 60, 0.1),
+            NComponentCodec::MakeComponentProperty<Helicopter>("takeoffRotorSpeed", "Takeoff Rotor Speed", &Helicopter::takeoffRotorSpeed, NComponentCodec::EditorPropertyKind::Float, false, 0, 120, 0.5),
+            NComponentCodec::MakeComponentProperty<Helicopter>("spoolSeconds", "Spool Seconds", &Helicopter::spoolSeconds, NComponentCodec::EditorPropertyKind::Float, false, 0, 5, 0.05),
+            NComponentCodec::MakeComponentProperty<Helicopter>("liftSeconds", "Lift Seconds", &Helicopter::liftSeconds, NComponentCodec::EditorPropertyKind::Float, false, 0.05, 8, 0.05),
+            NComponentCodec::MakeComponentProperty<Helicopter>("liftHeight", "Lift Height", &Helicopter::liftHeight, NComponentCodec::EditorPropertyKind::Float, false, 0, 100, 0.5),
+            NComponentCodec::MakeComponentProperty<Helicopter>("orbitCenterX", "Orbit Center X", &Helicopter::orbitCenterX, NComponentCodec::EditorPropertyKind::Float, false, -200, 200, 0.5),
+            NComponentCodec::MakeComponentProperty<Helicopter>("orbitCenterZ", "Orbit Center Z", &Helicopter::orbitCenterZ, NComponentCodec::EditorPropertyKind::Float, false, -200, 200, 0.5),
+            NComponentCodec::MakeComponentProperty<Helicopter>("orbitSeconds", "Orbit Seconds", &Helicopter::orbitSeconds, NComponentCodec::EditorPropertyKind::Float, false, 1, 30, 0.1),
+            NComponentCodec::MakeComponentProperty<Helicopter>("orbitTurns", "Orbit Turns", &Helicopter::orbitTurns, NComponentCodec::EditorPropertyKind::Float, false, -3, 3, 0.05),
+            NComponentCodec::MakeComponentProperty<Helicopter>("orbitRadiusEnd", "Orbit Radius End", &Helicopter::orbitRadiusEnd, NComponentCodec::EditorPropertyKind::Float, false, 0, 150, 0.5),
+            NComponentCodec::MakeComponentProperty<Helicopter>("orbitClimb", "Orbit Climb", &Helicopter::orbitClimb, NComponentCodec::EditorPropertyKind::Float, false, 0, 150, 0.5),
+            NComponentCodec::MakeComponentProperty<Helicopter>("bankAngle", "Bank Angle", &Helicopter::bankAngle, NComponentCodec::EditorPropertyKind::Float, false, 0, 45, 0.5),
+            NComponentCodec::MakeComponentProperty<Helicopter>("departDistance", "Depart Distance", &Helicopter::departDistance, NComponentCodec::EditorPropertyKind::Float, false, 0, 500, 1),
+            NComponentCodec::MakeComponentProperty<Helicopter>("departClimb", "Depart Climb", &Helicopter::departClimb, NComponentCodec::EditorPropertyKind::Float, false, 0, 150, 0.5),
+            NComponentCodec::MakeComponentProperty<Helicopter>("evacuationSeconds", "Evacuation Seconds", &Helicopter::evacuationSeconds, NComponentCodec::EditorPropertyKind::Float, false, 1, 40, 0.1)
+        });
+
+    // 旋翼：挂在机身下的旋翼子实体上，本地轴自转（待机慢转、撤离加速）。
+    NComponentCodec::RegisterComponentCodec<HelicopterRotor>(registry, "gameplay.helicopter_rotor", "HelicopterRotor",
+        [](const HelicopterRotor& v) {
+            return Json{{"axis", v.axis}, {"direction", v.direction}, {"speedScale", v.speedScale}};
+        },
+        [](HelicopterRotor& v, const Json& data) {
+            if (!data.is_object()) return false;
+            if (data.contains("axis"))
+            {
+                if (!data["axis"].is_number_integer()) return false;
+                v.axis = data["axis"].get<int>();
+            }
+            auto read = [&data](const char* key, float& value) {
+                if (!data.contains(key)) return true;
+                if (!data[key].is_number()) return false;
+                value = data[key].get<float>();
+                return std::isfinite(value);
+            };
+            if (!read("direction", v.direction) || !read("speedScale", v.speedScale)) return false;
+            return v.axis >= 0 && v.axis <= 2 && v.speedScale >= 0.0f;
+        }, {}, {}, {}, 1, {
+            NComponentCodec::MakeComponentProperty<HelicopterRotor>("axis", "Spin Axis", &HelicopterRotor::axis, NComponentCodec::EditorPropertyKind::Enumeration, false, 0, 2, 1,
+                {{0, "X"}, {1, "Y"}, {2, "Z"}}),
+            NComponentCodec::MakeComponentProperty<HelicopterRotor>("direction", "Direction", &HelicopterRotor::direction, NComponentCodec::EditorPropertyKind::Float, false, -1, 1, 0.1),
+            NComponentCodec::MakeComponentProperty<HelicopterRotor>("speedScale", "Speed Scale", &HelicopterRotor::speedScale, NComponentCodec::EditorPropertyKind::Float, false, 0, 10, 0.1)
         });
 
     NComponentCodec::RegisterComponentCodec<EnemyAI>(registry, "gameplay.enemy_ai", "EnemyAI",
         [](const EnemyAI& ai) {
             return Json{
-                {"enabled", ai.enabled}, {"sightRange", ai.sightRange}, {"sightAngle", ai.sightAngle},
+                {"enabled", ai.enabled}, {"visionRange", ai.visionRange},
+                {"sightRange", ai.sightRange}, {"sightAngle", ai.sightAngle},
                 {"loseSightTime", ai.loseSightTime}, {"attackRange", ai.attackRange},
                 {"preferredRange", ai.preferredRange}, {"moveSpeed", ai.moveSpeed}, {"turnSpeed", ai.turnSpeed},
                 {"alertSeconds", ai.alertSeconds}, {"fireInterval", ai.fireInterval},
@@ -401,7 +428,8 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
                 ai.fireDamage = data["fireDamage"].get<int>();
                 if (ai.fireDamage < 0 || ai.fireDamage > 100000) return false;
             }
-            if (!readFloat("sightRange", ai.sightRange, 0.0f, 500.0f)
+            if (!readFloat("visionRange", ai.visionRange, 0.0f, 500.0f)
+                || !readFloat("sightRange", ai.sightRange, 0.0f, 500.0f)
                 || !readFloat("sightAngle", ai.sightAngle, 0.0f, 180.0f)
                 || !readFloat("loseSightTime", ai.loseSightTime, 0.0f, 60.0f)
                 || !readFloat("attackRange", ai.attackRange, 0.0f, 500.0f)
@@ -438,6 +466,7 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             return true;
         }, {}, {}, {}, 1, {
             NComponentCodec::MakeComponentProperty<EnemyAI>("enabled", "Enabled", &EnemyAI::enabled, NComponentCodec::EditorPropertyKind::Boolean),
+            NComponentCodec::MakeComponentProperty<EnemyAI>("visionRange", "Vision Range", &EnemyAI::visionRange, NComponentCodec::EditorPropertyKind::Float, false, 0, 500, 0.5),
             NComponentCodec::MakeComponentProperty<EnemyAI>("sightRange", "Sight Range", &EnemyAI::sightRange, NComponentCodec::EditorPropertyKind::Float, false, 0, 500, 0.5),
             NComponentCodec::MakeComponentProperty<EnemyAI>("sightAngle", "Sight Angle", &EnemyAI::sightAngle, NComponentCodec::EditorPropertyKind::Float, false, 0, 180, 1),
             NComponentCodec::MakeComponentProperty<EnemyAI>("loseSightTime", "Lose Sight Time", &EnemyAI::loseSightTime, NComponentCodec::EditorPropertyKind::Float, false, 0, 60, 0.1),
@@ -479,7 +508,6 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     auto& weapon = world.registerSystem<WeaponSystem>();
     auto& hud = world.registerSystem<HudSystem>();
     auto& feedback = world.registerSystem<FeedbackSystem>();
-    auto& lightShow = world.registerSystem<LightShowSystem>();
     auto& lightFollow = world.registerSystem<LightFollowSystem>();
     // 敌人 AI 在 update 阶段、物理固定步进之前写移动意图 / 开火
     constexpr int enemyAIPriority = ToSystemPriority(EngineSystemPriority::Physics) + 250;
@@ -490,7 +518,6 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     // 跌落保护：所有宿主（编辑器 Play 与 Game）都启用
     auto& fallProtection = world.registerSystem<FallProtectionSystem>();
 
-    world.registerSystem<PatrolSystem>(movementPriority - 50);
     world.registerSystem<CharacterStateSystem>(movementPriority - 100);
     movement.setPriority(movementPriority);
     weapon.setPriority(weaponPriority);
@@ -502,22 +529,16 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     cameraShake.setPriority(cameraShakePriority);
     fallProtection.setPriority(fallProtectionPriority);
 
-    (void)health;
-    (void)enemy;
-    (void)lightShow;
-    (void)enemyAI;
-    (void)cameraShake;
-    (void)fallProtection;
-
     // 运行时创建第一人称玩家、相机与 UI 路由状态；编辑器 Play 模式和 Game 宿主都要跑，
     // 否则编辑器 Play 时路由从未初始化，所有 UIView 文档都按默认可见叠在一起、按钮回调也不生效。
     // 编辑器编辑态不调用系统 update，不会走到这里，场景实体不会被改动。
     // 优先级排在 UIViewSystem（Render + 100）之后、RenderSystem（Render）之前：
     // 首帧就能拿到已加载的 UI 文档实例，在渲染收集前把菜单/暂停界面的显隐定下来。
     auto& demoBootstrap = world.registerSystem<DemoBootstrapSystem>(ToSystemPriority(EngineSystemPriority::Render) + 75);
-    (void)demoBootstrap;
     world.registerSystem<DemoFlowSystem>(ToSystemPriority(EngineSystemPriority::Render) + 65);
-    // 过场镜头在 DemoFlow 之后读阶段（BossIntro 进入/离开都在同帧生效），渲染收集之前切主相机
+    // 直升机在 DemoFlow 之后读阶段（同帧响应进入 Evacuation），在 Cutscene 之前更新机身位姿供镜头读取
+    auto& helicopter = world.registerSystem<HelicopterSystem>(ToSystemPriority(EngineSystemPriority::Render) + 62);
+    // 过场镜头在 DemoFlow / Helicopter 之后读阶段与机身位姿，渲染收集之前切主相机
     world.registerSystem<CutsceneSystem>(ToSystemPriority(EngineSystemPriority::Render) + 60);
 }
 
@@ -529,7 +550,8 @@ namespace
 static void InitializeGamePlayModule(const NComponentCodec::EngineModuleContext& context)
 {
     auto* services = static_cast<NComponentCodec::ModuleHostServices*>(context.hostServices);
-    if (!services || !services->messageBus || !services->requestSceneChange)
+    if (!services || !services->registerMessageHandler || !services->postMessage
+        || !services->sendMessage || !services->requestSceneChange)
         return;   // 宿主没开 UI 服务：静默降级，模块其它功能照常
 
     g_hostServices = services;
@@ -538,7 +560,7 @@ static void InitializeGamePlayModule(const NComponentCodec::EngineModuleContext&
 
     UiRouter& uiRouter = GetUiRouter();
     uiRouter.SetHostServices(services);
-    uiRouter.Register(*services->messageBus, context.moduleId);
+    uiRouter.Register(*services, context.moduleId);
 
     UserSettings& settings = GetUserSettings();
     settings.Load();

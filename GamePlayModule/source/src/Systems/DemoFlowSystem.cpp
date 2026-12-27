@@ -1,12 +1,14 @@
 #include "Systems/DemoFlowSystem.h"
 #include "Components/DemoFlow.h"
 #include "Components/DemoGate.h"
+#include "Components/Helicopter.h"
 #include "Components/Physics.h"
 #include "Components/Transform.h"
 #include "Components/Health.h"
 #include "GamePlayEventDef.h"
 #include "GamePlayTags.h"
 #include "ECSCore/World.h"
+#include "Systems/HelicopterSystem.h"
 #include "UI/UiDom.h"
 #include "UiRouter.h"
 
@@ -64,10 +66,19 @@ namespace
         case DemoStage::StreetB: return "街区 B · 继续前往广场";
         case DemoStage::BossIntro: return "广场 · 准备迎战重装守卫";
         case DemoStage::BossFight: return "广场 · 击败重装守卫";
+        case DemoStage::Extraction: return "撤离 · 前往停机坪登机";
+        case DemoStage::Evacuation: return "撤离 · 登机起飞中";
         case DemoStage::Victory: return "任务完成";
         case DemoStage::Defeat: return "行动失败";
         }
         return "";
+    }
+
+    // 撤离直升机配置（场景里没有直升机 / 未挂组件时返回 nullptr）。
+    const Helicopter* FindHelicopterConfig(World& world)
+    {
+        const Entity body = HelicopterQuery::FindBody(world);
+        return body ? world.tryGetComponent<Helicopter>(body) : nullptr;
     }
 }
 
@@ -84,6 +95,12 @@ void DemoFlowSystem::onDeath(const EntityDeathEvent& event)
     // 击杀统计只算敌人（Boss 同样是 TagEnemy）
     if (event.entity.hasComponent<TagEnemy>())
         ++m_kills;
+    if (event.entity.hasComponent<TagDemoBoss>())
+    {
+        const EntityID id = event.entity.getId();
+        m_bossEntities.insert(id);
+        m_defeatedBosses.insert(id);
+    }
 }
 
 void DemoFlowSystem::Enter(DemoStage stage)
@@ -101,6 +118,21 @@ void DemoFlowSystem::update(float deltaMilliseconds)
     const auto* config = world.tryGetComponent<DemoFlow>(*flows.begin());
     if (!config)
         return;
+
+    // The opening camera move is opt-in per scene. Other scenes keep the regular Intro timer.
+    if (m_stage == DemoStage::Intro && !config->playOpeningIntro)
+        m_openingComplete = true;
+
+    // Remember objective state while the boss exists. Dead bodies are removed after
+    // their corpse lifetime, so querying only live scene entities loses completion.
+    for (Entity boss : world.getEntitiesWith<TagDemoBoss, Health>())
+    {
+        const EntityID id = boss.getId();
+        m_bossEntities.insert(id);
+        const auto* health = world.tryGetComponent<Health>(boss);
+        if (health && !health->isAlive())
+            m_defeatedBosses.insert(id);
+    }
 
     // Preload the result view while the world is running so it can be displayed when paused.
     if (!m_started)
@@ -123,15 +155,19 @@ void DemoFlowSystem::update(float deltaMilliseconds)
             Enter(DemoStage::Defeat);
     }
 
-    m_elapsed += std::max(0.0f, deltaMilliseconds) * 0.001f;
-    m_totalSeconds += std::max(0.0f, deltaMilliseconds) * 0.001f;
+    const float frameSeconds = std::max(0.0f, deltaMilliseconds) * 0.001f;
+    if (m_stage != DemoStage::Intro || m_openingComplete)
+        m_elapsed += frameSeconds;
+    // 撤离过场（Evacuation）时间不计入结算用时
+    if (m_stage != DemoStage::Evacuation && (m_stage != DemoStage::Intro || m_openingComplete))
+        m_totalSeconds += frameSeconds;
     if (player)
     {
         const float radius = std::max(0.01f, config->radius);
         switch (m_stage)
         {
         case DemoStage::Intro:
-            if (m_elapsed >= std::max(0.0f, config->introSeconds)) Enter(DemoStage::StreetA);
+            if (m_openingComplete && m_elapsed >= std::max(0.0f, config->introSeconds)) Enter(DemoStage::StreetA);
             break;
         case DemoStage::StreetA:
             if (AtCheckpoint(world, player, config->streetAX, config->streetAZ, radius)) Enter(DemoStage::StreetB);
@@ -149,17 +185,42 @@ void DemoFlowSystem::update(float deltaMilliseconds)
             }
             else
             {
-                // An absent objective must never count as a victory.
-                const auto bosses = world.getEntitiesWith<TagDemoBoss, Health>();
-                bool allDefeated = !bosses.empty();
-                for (Entity boss : bosses)
-                {
-                    const auto* health = world.tryGetComponent<Health>(boss);
-                    if (!health || health->isAlive()) allDefeated = false;
-                }
-                if (allDefeated) Enter(DemoStage::Victory);
+                // A boss killed before reaching this stage still completes the objective,
+                // even if its corpse has already been destroyed.
+                bool allDefeated = !m_bossEntities.empty();
+                for (EntityID id : m_bossEntities)
+                    if (!m_defeatedBosses.contains(id)) allDefeated = false;
+                // 有撤离直升机 → 先走到停机坪（Extraction）再起飞撤离；没有则保持旧流程直接结算。
+                if (allDefeated)
+                    Enter(FindHelicopterConfig(world) ? DemoStage::Extraction : DemoStage::Victory);
             }
             break;
+        case DemoStage::Extraction:
+        {
+            const Entity body = HelicopterQuery::FindBody(world);
+            const auto* helicopter = body ? world.tryGetComponent<Helicopter>(body) : nullptr;
+            if (!body || !helicopter)
+            {
+                Enter(DemoStage::Victory);
+                break;
+            }
+            glm::vec3 bodyPosition, bodyScale;
+            glm::quat bodyRotation;
+            if (world.GetWorldTransformNow(body, bodyPosition, bodyRotation, bodyScale))
+            {
+                const float trigger = std::max(0.1f, helicopter->triggerRadius);
+                if (AtCheckpoint(world, player, bodyPosition.x, bodyPosition.z, trigger))
+                    Enter(DemoStage::Evacuation);
+            }
+            break;
+        }
+        case DemoStage::Evacuation:
+        {
+            const auto* helicopter = FindHelicopterConfig(world);
+            const float duration = std::max(0.5f, helicopter ? helicopter->evacuationSeconds : 16.4f);
+            if (m_elapsed >= duration) Enter(DemoStage::Victory);
+            break;
+        }
         default: break;
         }
     }

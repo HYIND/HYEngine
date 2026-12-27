@@ -158,17 +158,17 @@
     <ClInclude Include="source\include\Components\DemoGate.h" />
     <ClInclude Include="source\include\Components\EnemyAI.h" />
     <ClInclude Include="source\include\Components\Health.h" />
+    <ClInclude Include="source\include\Components\Helicopter.h" />
     <ClInclude Include="source\include\Components\LightFollow.h" />
-    <ClInclude Include="source\include\Components\LightShow.h" />
-    <ClInclude Include="source\include\Components\PatrolAgent.h" />
     <ClInclude Include="source\include\Components\WeaponBasic.h" />
     <ClInclude Include="source\include\Components\WeaponOwner.h" />
     <ClInclude Include="source\include\Components\WeaponState.h" />
-    <ClInclude Include="source\include\Factory\EnemyFactory.h" />
     <ClInclude Include="source\include\Factory\PlayerFactory.h" />
     <ClInclude Include="source\include\Helper\AnimatorEventHelper.h" />
     <ClInclude Include="source\include\Helper\AssetHelper.h" />
     <ClInclude Include="source\include\Helper\DemoRifleAsset.h" />
+    <ClInclude Include="source\include\Helper\PlayerWeaponAsset.h" />
+    <ClInclude Include="source\include\Helper\VX9CarbineAsset.h" />
     <ClInclude Include="source\include\stdafx.h" />
     <ClInclude Include="source\include\GamePlayComponents.h" />
     <ClInclude Include="source\include\GamePlayEventDef.h" />
@@ -184,18 +184,16 @@
     <ClInclude Include="source\include\Systems\EnemySystem.h" />
     <ClInclude Include="source\include\Systems\FeedbackSystem.h" />
     <ClInclude Include="source\include\Systems\HealthSystem.h" />
+    <ClInclude Include="source\include\Systems\HelicopterSystem.h" />
     <ClInclude Include="source\include\Systems\HudSystem.h" />
     <ClInclude Include="source\include\Systems\LightFollowSystem.h" />
-    <ClInclude Include="source\include\Systems\LightShowSystem.h" />
     <ClInclude Include="source\include\Systems\FallProtectionSystem.h" />
     <ClInclude Include="source\include\Systems\MovementSystem.h" />
-    <ClInclude Include="source\include\Systems\PatrolSystem.h" />
     <ClInclude Include="source\include\Systems\WeaponSystem.h" />
     <ClInclude Include="source\include\UiRouter.h" />
     <ClInclude Include="source\include\UserSettings.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="source\src\Factory\EnemyFactory.cpp" />
     <ClCompile Include="source\src\Factory\PlayerFactory.cpp" />
     <ClCompile Include="source\src\GamePlayModule.cpp" />
     <ClCompile Include="source\src\Helper\AnimatorEventHelper.cpp" />
@@ -209,12 +207,11 @@
     <ClCompile Include="source\src\Systems\EnemySystem.cpp" />
     <ClCompile Include="source\src\Systems\FeedbackSystem.cpp" />
     <ClCompile Include="source\src\Systems\HealthSystem.cpp" />
+    <ClCompile Include="source\src\Systems\HelicopterSystem.cpp" />
     <ClCompile Include="source\src\Systems\HudSystem.cpp" />
     <ClCompile Include="source\src\Systems\LightFollowSystem.cpp" />
-    <ClCompile Include="source\src\Systems\LightShowSystem.cpp" />
     <ClCompile Include="source\src\Systems\FallProtectionSystem.cpp" />
     <ClCompile Include="source\src\Systems\MovementSystem.cpp" />
-    <ClCompile Include="source\src\Systems\PatrolSystem.cpp" />
     <ClCompile Include="source\src\Systems\WeaponSystem.cpp" />
     <ClCompile Include="source\src\UiRouter.cpp" />
     <ClCompile Include="source\src\UserSettings.cpp" />

@@ -3,6 +3,7 @@
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <set>
@@ -392,9 +393,11 @@ namespace UI
 				UiNodeBinding binding;
 				if (node["bind"].contains("node") && node["bind"]["node"].is_string())
 					binding.node = node["bind"]["node"].get<std::string>();
+				if (node["bind"].contains("data") && node["bind"]["data"].is_string())
+					binding.data = node["bind"]["data"].get<std::string>();
 				if (node["bind"].contains("format") && node["bind"]["format"].is_string())
 					binding.format = node["bind"]["format"].get<std::string>();
-				if (!binding.node.empty())
+				if (!binding.node.empty() || !binding.data.empty())
 					result.bind = std::move(binding);
 			}
 
@@ -420,6 +423,14 @@ namespace UI
 				document.aspectMode = root["aspectMode"].get<std::string>();
 			if (root.contains("layer") && root["layer"].is_number_integer())
 				document.layer = root["layer"].get<int>();
+			if (root.contains("transition") && root["transition"].is_object()
+				&& root["transition"].contains("minDisplayTimeMs")
+				&& root["transition"]["minDisplayTimeMs"].is_number())
+			{
+				const float minimumMs = root["transition"]["minDisplayTimeMs"].get<float>();
+				if (std::isfinite(minimumMs) && minimumMs >= 0.0f)
+					document.transitionMinDisplayTimeMs = minimumMs;
+			}
 
 			if (root.contains("styles") && root["styles"].is_object())
 			{

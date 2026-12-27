@@ -4,6 +4,7 @@
 #include "CommonComponent.h"
 #include "PlatformRuntimeComponents.h"
 #include "GamePlayComponents.h"
+#include "Components/WeaponAimState.h"
 #include "Input/Components/PlayerInput.h"
 #include "UserSettings.h"
 
@@ -14,25 +15,49 @@
 #include "VulkanRenderEngine/Base/AnimationClip.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
 #include "Helper/AssetHelper.h"
-#include "Helper/DemoRifleAsset.h"
+#include "Helper/PlayerWeaponAsset.h"
 
 #include "glm/gtx/quaternion.hpp"
 #include <algorithm>
+#include <cstring>
+#include <cmath>
 
 namespace
 {
 	constexpr float kPlayerCapsuleRadius = 0.35f;
 	constexpr float kPlayerCapsuleHeight = 1.8f;
 
-	// 第一人称步枪相对相机的本地摆位：右下方、枪管朝前。
-	// 叠加层按 firstPersonScale 再压一次深度/横向尺寸（80/50/0.1 时横向 ≈0.18、深度 ≈0.1），
+	// 第一人称步枪相对相机的本地摆位：右手持枪（屏幕右下方）、枪管朝前。
+	// 相机用 quatLookAt(-front, up) 构造，其局部 +X 指向屏幕左（与 CameraHelper 的 right = cross(front, up) 反向），
+	// 所以右手侧取负 X。叠加层按 firstPersonScale 再压一次深度/横向尺寸（80/50/0.1 时横向 ≈0.18、深度 ≈0.1），
 	// 所以这里放在 ~1m 远处，变换后枪体中心在相机前 ~0.105m，枪托末端仍在近裁剪面（0.05）之外。
-	constexpr glm::vec3 kGunLocalPosition(0.34f, -0.24f, 1.05f);
-	// 绕 Y 轴轻微内收（负角度把 +Z 枪管往屏幕中心带一点），避免枪口直愣愣平行视线
-	constexpr float kGunLocalYawDegrees = -4.0f;
+	constexpr glm::vec3 kGunLocalPosition(-0.34f, -0.24f, 1.05f);
+	// 绕 Y 轴轻微内收（正角度把 +Z 枪管往屏幕中心/左侧带一点），避免枪口直愣愣平行视线
+	constexpr float kGunLocalYawDegrees = 4.0f;
 
 	// 旧方块占位枪模尺寸：仅在枪械资产解析不到（宿主未接解析服务 / 资产被删）时兜底。
 	constexpr glm::vec3 kGunHalfExtents(0.075f, 0.065f, 0.34f);
+
+	// VX9 的瞄具玻璃（VX9_OpticGlass）在资产里是 Opaque、深色高光材质，且准星发光点在镜片前方
+	// （从射手视角看在镜片后面）：直接把枪举到正中会被不透明镜片挡住视野中心和准星点。
+	// 只在运行时把这块玻璃改成 Blend + 低透明度，能透出后方的准星点和场景；不写回工程资产文件。
+	void MakeOpticLensTransparent(const std::shared_ptr<SkinnedModel>& model, const char* weaponName)
+	{
+		if (!model || !weaponName || std::strcmp(weaponName, VX9CarbineAsset::kWeaponName) != 0)
+			return;
+		for (auto& info : model->GetMeshInfos())
+		{
+			const auto& material = info.material;
+			if (!material)
+				continue;
+			// VX9 的 7 个材质里只有瞄具玻璃 roughness ≈ 0.10，其余都 ≥ 0.30
+			if (material->GetRoughness() <= 0.15f && material->GetAlphaMode() == AlphaMode::Opaque)
+			{
+				material->SetAlpahMode(AlphaMode::Blend);
+				material->SetOpacity(0.10f);
+			}
+		}
+	}
 }
 
 Entity PlayerFactory::CreatePlayer(World& world, const PlayerSpawnParams& params)
@@ -52,6 +77,10 @@ Entity PlayerFactory::CreatePlayer(World& world, const PlayerSpawnParams& params
 	player.addComponent<PlayerInput>();
 	// Controller defaults: yaw = 90 (looks along +Z), pitch = 0; 灵敏度取用户设置（默认 1.0）。
 	auto& controller = player.addComponent<Controller>();
+	const glm::vec3 spawnForward = params.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+	if (glm::dot(glm::vec2(spawnForward.x, spawnForward.z), glm::vec2(spawnForward.x, spawnForward.z)) > 1e-6f)
+		controller.yaw = glm::degrees(std::atan2(spawnForward.z, spawnForward.x));
+	controller.pitch = std::clamp(params.cameraPitch, -89.0f, 89.0f);
 	controller.mouseSensitivity = GetUserSettings().MouseSensitivity();
 	player.addComponent<Movement>();
 	// 呼吸回血：3 秒未受伤后每秒恢复 10 点生命（demo 容错，降低连续受击压力）。
@@ -64,8 +93,10 @@ Entity PlayerFactory::CreatePlayer(World& world, const PlayerSpawnParams& params
 	physics.isSensor = false;
 	physics.isBullet = true;
 	physics.isCharacter = true;
-	physics.walkSpeed = 6.0f;
+	// 玩家基准速度即跑动速度（原 6.0 略降）；走路由 Movement::speedScale=0.55 缩放到约 3.0 m/s。
+	physics.walkSpeed = 5.5f;
 	physics.jumpSpeed = 5.0f;
+	physics.stepHeight = 0.35f; // 平地最多自动跨 0.35m 台阶/路沿，翻不过路障与车辆
 	physics.collisionShape.AddCapsuleShape(
 		kPlayerCapsuleRadius,
 		std::max(0.0f, kPlayerCapsuleHeight - kPlayerCapsuleRadius * 2.0f));
@@ -80,7 +111,13 @@ Entity PlayerFactory::CreateFirstPersonCamera(World& world, Entity target, const
 	Entity camera = world.createEntity();
 
 	const glm::vec3 worldUp(0.0f, 1.0f, 0.0f);
-	const glm::vec3 front(0.0f, 0.0f, 1.0f); // matches Controller's default yaw = 90
+	const glm::vec3 yawForward = params.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+	const float yawRadians = std::atan2(yawForward.z, yawForward.x);
+	const float pitchRadians = glm::radians(std::clamp(params.cameraPitch, -89.0f, 89.0f));
+	const glm::vec3 front(
+		std::cos(yawRadians) * std::cos(pitchRadians),
+		std::sin(pitchRadians),
+		std::sin(yawRadians) * std::cos(pitchRadians));
 
 	auto& transform = camera.addComponent<Transform>();
 	transform.position = params.position + params.eyeOffset;
@@ -114,8 +151,11 @@ Entity PlayerFactory::CreateDefaultWeapon(World& world, Entity camera)
 	if (camera && camera.hasComponent<Transform>())
 		world.SetParent(weapon, camera);
 
+	// 优先新枪 VX9 Carbine（Asset/Weapon/VX9_Carbine）；还没导入时自动退回旧 DemoRifle。
+	const PlayerWeaponModel gun = PlayerWeaponAsset::ResolvePreferred();
+
 	auto& basic = weapon.addComponent<WeaponBasic>();
-	basic.weaponName = "Demo Rifle";
+	basic.weaponName = gun.valid() ? gun.weaponName : "Demo Rifle";
 	basic.damage = 25;
 	basic.maxAmmo = 30;
 	basic.maxReserveAmmo = 120;
@@ -127,31 +167,43 @@ Entity PlayerFactory::CreateDefaultWeapon(World& world, Entity camera)
 
 	weapon.addComponent<WeaponState>(basic.maxAmmo, basic.maxReserveAmmo);
 
-	// 正式枪模：编辑器导入的 DemoRifle（888 顶点低模步枪，Root/Bolt/Magazine 三根骨骼，
-	// Idle/Fire/Reload 三段动画），走第一人称叠加层（顶点阶段按相机 firstPersonFov/firstPersonScale 拉近）。
+	// 机瞄（ADS）姿态：把准星点对到相机光轴上（屏幕中心）。机瞄时准星点位于相机前
+	// kAdsSightDepth * firstPersonScale(0.1) = 0.10m，近裁剪面 0.05m，不会因贴近相机被裁掉。
+	auto& aimState = weapon.addComponent<WeaponAimState>();
+	aimState.hipLocalPosition = kGunLocalPosition;
+	aimState.hipYawDegrees = kGunLocalYawDegrees;
+	constexpr float kAdsSightDepth = 1.0f;
+	const glm::vec3 sightLocal = gun.valid() ? gun.sightLocal : glm::vec3(0.0f, 0.13f, 0.06f);
+	aimState.adsLocalPosition = glm::vec3(-sightLocal.x, -sightLocal.y, kAdsSightDepth - sightLocal.z);
+	aimState.adsYawDegrees = 0.0f;
+
+	// 正式枪模：VX9 Carbine（新，优先）或旧 DemoRifle，均为 Root/Bolt/Magazine 三根骨骼 + Idle/Fire/Reload 三段动画，
+	// 走第一人称叠加层（顶点阶段按相机 firstPersonFov/firstPersonScale 拉近）。
 	// 按工程内资产路径取（重新导入只换 GUID，路径不变），不写死 GUID。
-	auto skinnedModel = AssetHelper::ResolveSkinnedModel(DemoRifleAsset::kSkinnedModelPath);
-	if (skinnedModel)
+	if (gun.model)
 	{
+		MakeOpticLensTransparent(gun.model, gun.weaponName);
+
 		auto& renderModel = weapon.addComponent<RenderSkinnedModel>();
-		renderModel.model = skinnedModel;
+		renderModel.model = gun.model;
 		renderModel.trans = glm::mat4(1.0f);
 		renderModel.visible = true;
 		renderModel.overlayTarget = RenderOverlayDef::FirstPersonView;
 
-		const auto skeleton = AssetHelper::ResolveSkeleton(DemoRifleAsset::kSkeletonPath);
-		const auto idleClip = AssetHelper::ResolveAnimationClip(DemoRifleAsset::kIdleClipPath);
-		const auto fireClip = AssetHelper::ResolveAnimationClip(DemoRifleAsset::kFireClipPath);
-		const auto reloadClip = AssetHelper::ResolveAnimationClip(DemoRifleAsset::kReloadClipPath);
-		if (skeleton && idleClip && fireClip && reloadClip)
+		if (gun.valid())
 		{
 			// Idle 作为 idleAnimator 常驻循环；Fire/Reload 由 WeaponSystem 在开火/换弹时各播一次（播完自动回 Idle）。
 			// 这里的动画组是运行时直接绑好骨架与 clip 的，不参与场景序列化，所以不需要 skeletonGuid。
 			auto& group = weapon.addComponent<SkeletonAnimatorGroup>();
-			group.skeleton = skeleton;
-			group.AddAnimator("Idle", idleClip, skeleton);
-			group.AddAnimator("Fire", fireClip, skeleton);
-			group.AddAnimator("Reload", reloadClip, skeleton);
+			group.skeleton = gun.skeleton;
+			group.AddAnimator("Idle", gun.idle, gun.skeleton);
+			group.AddAnimator("Fire", gun.fire, gun.skeleton);
+			group.AddAnimator("Reload", gun.reload, gun.skeleton);
+			// Walk / Run 是移动循环动画（VX9 有；老 DemoRifle 没有则留空，切换时自动退回 Idle）
+			if (gun.walk)
+				group.AddAnimator("Walk", gun.walk, gun.skeleton);
+			if (gun.run)
+				group.AddAnimator("Run", gun.run, gun.skeleton);
 			group.defaultAnimator = "Idle";
 			group.idleAnimator = "Idle";
 		}

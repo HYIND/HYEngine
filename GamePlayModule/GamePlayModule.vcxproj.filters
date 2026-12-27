@@ -44,16 +44,13 @@
     <ClInclude Include="source\include\Components\Health.h">
       <Filter>头文件\Components</Filter>
     </ClInclude>
+    <ClInclude Include="source\include\Components\Helicopter.h">
+      <Filter>头文件\Components</Filter>
+    </ClInclude>
     <ClInclude Include="source\include\Components\EnemyAI.h">
       <Filter>头文件\Components</Filter>
     </ClInclude>
     <ClInclude Include="source\include\Components\LightFollow.h">
-      <Filter>头文件\Components</Filter>
-    </ClInclude>
-    <ClInclude Include="source\include\Components\LightShow.h">
-      <Filter>头文件\Components</Filter>
-    </ClInclude>
-    <ClInclude Include="source\include\Components\PatrolAgent.h">
       <Filter>头文件\Components</Filter>
     </ClInclude>
     <ClInclude Include="source\include\Components\WeaponBasic.h">
@@ -65,9 +62,6 @@
     <ClInclude Include="source\include\Components\WeaponState.h">
       <Filter>头文件\Components</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\Factory\EnemyFactory.h">
-      <Filter>头文件\Factory</Filter>
-    </ClInclude>
     <ClInclude Include="source\include\Factory\PlayerFactory.h">
       <Filter>头文件\Factory</Filter>
     </ClInclude>
@@ -78,6 +72,12 @@
       <Filter>头文件\Helper</Filter>
     </ClInclude>
     <ClInclude Include="source\include\Helper\DemoRifleAsset.h">
+      <Filter>头文件\Helper</Filter>
+    </ClInclude>
+    <ClInclude Include="source\include\Helper\PlayerWeaponAsset.h">
+      <Filter>头文件\Helper</Filter>
+    </ClInclude>
+    <ClInclude Include="source\include\Helper\VX9CarbineAsset.h">
       <Filter>头文件\Helper</Filter>
     </ClInclude>
     <ClInclude Include="source\include\stdafx.h">
@@ -128,19 +128,16 @@
     <ClInclude Include="source\include\Systems\HudSystem.h">
       <Filter>头文件\Systems</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\Systems\LightFollowSystem.h">
+    <ClInclude Include="source\include\Systems\HelicopterSystem.h">
       <Filter>头文件\Systems</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\Systems\LightShowSystem.h">
+    <ClInclude Include="source\include\Systems\LightFollowSystem.h">
       <Filter>头文件\Systems</Filter>
     </ClInclude>
     <ClInclude Include="source\include\Systems\FallProtectionSystem.h">
       <Filter>头文件\Systems</Filter>
     </ClInclude>
     <ClInclude Include="source\include\Systems\MovementSystem.h">
-      <Filter>头文件\Systems</Filter>
-    </ClInclude>
-    <ClInclude Include="source\include\Systems\PatrolSystem.h">
       <Filter>头文件\Systems</Filter>
     </ClInclude>
     <ClInclude Include="source\include\Systems\WeaponSystem.h">
@@ -154,9 +151,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="source\src\Factory\EnemyFactory.cpp">
-      <Filter>源文件\Factory</Filter>
-    </ClCompile>
     <ClCompile Include="source\src\Factory\PlayerFactory.cpp">
       <Filter>源文件\Factory</Filter>
     </ClCompile>
@@ -199,19 +193,16 @@
     <ClCompile Include="source\src\Systems\HudSystem.cpp">
       <Filter>源文件\Systems</Filter>
     </ClCompile>
-    <ClCompile Include="source\src\Systems\LightFollowSystem.cpp">
+    <ClCompile Include="source\src\Systems\HelicopterSystem.cpp">
       <Filter>源文件\Systems</Filter>
     </ClCompile>
-    <ClCompile Include="source\src\Systems\LightShowSystem.cpp">
+    <ClCompile Include="source\src\Systems\LightFollowSystem.cpp">
       <Filter>源文件\Systems</Filter>
     </ClCompile>
     <ClCompile Include="source\src\Systems\FallProtectionSystem.cpp">
       <Filter>源文件\Systems</Filter>
     </ClCompile>
     <ClCompile Include="source\src\Systems\MovementSystem.cpp">
-      <Filter>源文件\Systems</Filter>
-    </ClCompile>
-    <ClCompile Include="source\src\Systems\PatrolSystem.cpp">
       <Filter>源文件\Systems</Filter>
     </ClCompile>
     <ClCompile Include="source\src\Systems\WeaponSystem.cpp">

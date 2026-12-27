@@ -115,6 +115,7 @@ namespace UI
 	struct UiNodeBinding
 	{
 		std::string node;    // 目标节点名
+		std::string data;    // 引擎提供的数据字段，例如 transition.state / transition.progress
 		std::string format;  // printf 风格格式串，缺省 "%.0f"
 		int targetId = 0;    // 解析期回填的目标节点 id
 	};
@@ -184,6 +185,7 @@ namespace UI
 		double space = 1000.0;              // 虚拟坐标范围：两轴都是 [0, space]
 		std::string aspectMode = "stretch"; // stretch / fit
 		int layer = 0;
+		float transitionMinDisplayTimeMs = 0.0f; // 转场覆盖至少显示的毫秒数；0 表示场景加载完成就移除
 
 		// 别名 -> 引用字符串（相对路径或工程内路径），真正解析在 Resolve 阶段。
 		std::map<std::string, std::string> styleMap;
@@ -240,6 +242,9 @@ namespace UI
 		// 运行时塞进来的行数据：键是节点 id。
 		std::unordered_map<int, std::vector<UiListItem>> lists;   // scrolllist
 		std::unordered_map<int, std::deque<std::string>> texts;   // textblock
+		// 通用只读展示数据源。引擎或界面控制器在 mutex 下更新，节点通过 bind.data 读取。
+		std::unordered_map<std::string, float> dataNumbers;
+		std::unordered_map<std::string, std::string> dataStrings;
 
 		mutable CriticalSectionLock mutex;
 

@@ -11,9 +11,6 @@
 #include "GamePlayEventDef.h"
 #include "Helper/AnimatorEventHelper.h"
 
-#include "VulkanRenderEngine/Base/StaticModel.h"
-#include "VulkanRenderEngine/Base/Material.h"
-
 #include <iostream>
 
 void EnemySystem::onAttach(World& world)
@@ -28,31 +25,36 @@ void EnemySystem::onEntityDeath(const EntityDeathEvent& event)
 	if (!entity || !entity.hasComponent<TagEnemy>())
 		return;
 
-	// 关闭碰撞与交互：移除 Physics 后 PhysicsRuntime::OnRemove 会把刚体从物理世界撤掉，
-	// 尸体不再挡子弹、也不会被玩家射线命中（保留模型作为尸体）。
+	// 关闭碰撞与交互：真正从 Bullet 世界注销刚体/形状的是 PhysicsRuntime::OnRemove，
+	// 只删 Physics 会留下孤立的 PhysicsRuntime，碰撞体仍在（尸体还会挡路挡子弹）。
+	if (entity.hasComponent<PhysicsRuntime>())
+		entity.removeComponent<PhysicsRuntime>();
 	if (entity.hasComponent<Physics>())
 		entity.removeComponent<Physics>();
+
+	// 倒地尸体保留 6 秒后由 LifetimeSystem 自动销毁（实体立即不再参与碰撞、AI 与射线命中）
+	constexpr float kCorpseLifetimeSeconds = 6.0f;
+	if (auto* life = entity.tryGetComponent<LifeTime>())
+	{
+		life->remainingTime = kCorpseLifetimeSeconds * 1000.0f;
+		life->autoDestroy = true;
+	}
+	else
+	{
+		entity.addComponent<LifeTime>(kCorpseLifetimeSeconds);
+	}
 	if (auto* movement = entity.tryGetComponent<Movement>())
 	{
 		movement->setCurrentMoveDirection(glm::vec3(0.0f));
 		movement->SetCurrentJump(false);
 	}
 
-	// 蒙皮角色：播放 Death 动画（之后可由动画事件或计时隐藏/销毁尸体，当前保留尸体）
+	// 没有 CharacterState 的蒙皮实体：这里直接播一次 Death（有 CharacterState 的由 CharacterStateSystem 播放，
+	// 它会锁住倒地最后一帧不回 Idle）
 	if (!entity.hasComponent<CharacterState>() && AnimatorEventHelper::HasAnimatorGroup(entity))
 	{
 		AnimatorEventHelper::ResetAnimatorGroup(entity);
 		AnimatorEventHelper::PlayAnimator(entity, "Death", 1);
-	}
-
-	// 占位假人：没有动画资源，把模型变灰作为死亡反馈
-	if (auto* renderModel = entity.tryGetComponent<RenderStaticModel>(); renderModel && renderModel->model)
-	{
-		for (auto& info : renderModel->model->GetMeshInfos())
-		{
-			if (info.material)
-				info.material->SetAlbedo(glm::vec3(0.16f, 0.16f, 0.18f));
-		}
 	}
 
 	std::cout << "[Enemy] entity=" << entity.getId() << " died at (" << event.deathPosition.x

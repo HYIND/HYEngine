@@ -15,7 +15,7 @@ struct WeaponBasic : public IComponent
 	int64_t reloadTime = 2000;		// 换弹时间（毫秒）
 	float range = 1000.f;			// 有效范围
 	float spreadAngle = 0.6f;		// 散布半角（度）
-	float recoilPitch = 0.35f;		// 每发抬枪角度（度）
+	float recoilPitch = 1.5f;		// 每发抬枪角度（度）
 	enum Mode { Single, Auto, Burst } fireMode = Auto;// 射击模式：单发、连发、三连发
 };
 

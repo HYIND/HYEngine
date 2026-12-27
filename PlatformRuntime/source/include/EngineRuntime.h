@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <functional>
@@ -28,6 +29,7 @@ class EngineInputContext;
 class SceneCodec;
 namespace Render { class Renderer; class Renderer3D; class Renderer2D; }
 class VKRenderer3D;
+namespace UI { struct ParseResult; struct UiInstanceState; }
 
 enum class EngineHostType : uint32_t
 {
@@ -194,10 +196,16 @@ public:
 	void CloseScene();
 	World* GetWorld() const noexcept { return m_world.get(); }
 
-	void RequestSceneChange(const std::string& sceneAsset);
-	bool HasPendingSceneChange() const noexcept { return m_hasPendingScene; }
-	bool PumpSceneChanges(std::string* error = nullptr);	// 有登记就切一次、并按原节拍重启场景线程；返回是否真的切了。宿主每帧调一次。
+	// uiPath 非空时加载独立于 World 的转场 UI。UI 可用 bind.data 读取，并可用顶层 transition.minDisplayTimeMs 设置最短显示时长：
+	// transition.state (preparing/loading_scene/building_world/finalizing/completed/failed),
+	// transition.progress (0..100，当前为阶段进度), transition.message (阶段文本或错误)。
+	void RequestSceneChange(const std::string& sceneAsset, const std::string& uiPath = {});
+	bool HasPendingSceneChange() const noexcept { return m_hasPendingScene || m_sceneChangeInProgress.load(std::memory_order_acquire); }
+	bool IsSceneChangeInProgress() const noexcept { return m_sceneChangeInProgress.load(std::memory_order_acquire); }
+	void SetSceneChangeResumeSceneThread(bool resume);
+	bool PumpSceneChanges(std::string* error = nullptr);	// 首次调用启动加载，后续调用收取完成结果；宿主每帧调一次，只有成功完成才返回 true。
 	bool TakeSceneChangeRequest(std::string& sceneAsset);	// 只取走登记、不执行：宿主想走自己的打开流程时用它（编辑器要维护编辑相机、选中、播放快照）。
+	bool TakeSceneChangeRequest(std::string& sceneAsset, std::string& uiPath);
 
 	void RequestQuit();
 	bool TakeQuitRequest();
@@ -226,11 +234,13 @@ private:
 	void RegisterEngineCommands();
 	void ApplyEngineCommand(const UI::Message& message, UI::Message& dest, World& world);
 	void PublishSceneLoaded(const std::string& scenePath, const std::string& sceneName);
-	bool OpenSceneInternal(const std::shared_ptr<SceneCodec>& scene, const SceneOpenHooks& hooks,
-		const std::string& scenePath, std::string* error);
+	void PrepareSceneTransitionOverlay(const std::string& uiPath);
+	void SetSceneTransitionData(const char* state, float progress, const std::string& message = {});
+	void ClearSceneTransitionOverlay();
+	bool OpenSceneInternal(const std::shared_ptr<SceneCodec>& scene, const SceneOpenHooks& hooks, const std::string& scenePath, std::string* error);
 
 	void RequestHostInput(HostInputRequestKind kind, bool value);
-	static void OnModuleRequestSceneChange(void* owner, const char* sceneAsset);
+	static void OnModuleRequestSceneChange(void* owner, const char* sceneAsset, const char* uiPath);
 	static bool OnModuleRegisterMessageHandler(void* owner, const char* moduleId, const char* topic, void* handlerOwner, NComponentCodec::ModuleMessageHandler handler);
 	static bool OnModulePostMessage(void* owner, const UI::Message* source);
 	static bool OnModuleSendMessage(void* owner, const UI::Message* source, UI::Message* dest);
@@ -268,7 +278,31 @@ private:
 	// 待执行的场景切换。登记和执行分开，中间只隔一个帧边界。
 	std::mutex m_pendingSceneMutex;
 	std::string m_pendingSceneAsset;
+	std::string m_pendingSceneUiPath;
 	std::atomic<bool> m_hasPendingScene{ false };
+	std::atomic<bool> m_sceneChangeInProgress{ false };
+	std::atomic<bool> m_sceneLoadFinished{ false };
+	std::thread m_sceneTransitionThread;
+	std::mutex m_sceneLoadResultMutex;
+	std::thread::id m_sceneTransitionWorkerId{};
+	bool m_sceneLoadResult = false;
+	bool m_sceneChangeWasThreaded = false;
+	std::string m_sceneLoadAsset;
+	std::string m_sceneLoadError;
+	std::string m_sceneLoadScenePath;
+	std::string m_sceneLoadSceneName;
+	std::shared_ptr<World> m_sceneChangeCandidateWorld;
+	bool m_sceneTransitionSettled = false;
+	bool m_sceneTransitionSettledSuccess = false;
+	std::string m_sceneTransitionSettledAsset;
+	std::string m_sceneTransitionSettledError;
+	float m_sceneTransitionMinDisplayTimeMs = 0.0f;
+	std::chrono::steady_clock::time_point m_sceneTransitionStartedAt{};
+	std::shared_ptr<UI::ParseResult> m_sceneTransitionDocument;
+	std::shared_ptr<UI::UiInstanceState> m_sceneTransitionInstance;
+	std::shared_ptr<const Render2D::UIImageTable> m_sceneTransitionImages;
+	Scene3DRenderOption m_sceneTransitionPreviousRenderOption{};
+	bool m_hasSceneTransitionPreviousRenderOption = false;
 
 	// 待执行的退出请求
 	std::atomic<bool> m_hasQuitRequest{ false };

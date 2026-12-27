@@ -23,7 +23,8 @@ struct EnemyAI : public IComponent
 	bool enabled = true;
 
 	// 视觉
-	float sightRange = 22.0f;             // 视距（米）
+	float visionRange = 16.0f;            // 视野范围（米）：与玩家距离超过此值就放弃索敌/追击，回到巡逻
+	float sightRange = 24.0f;             // 视距（米），实际生效距离不超过 visionRange
 	float sightAngle = 80.0f;             // 视锥半角（度，水平方向）
 	float loseSightTime = 2.5f;           // 战斗中丢失视线多久后进入搜索
 

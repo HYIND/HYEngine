@@ -54,8 +54,7 @@ namespace
 		return current + std::copysign(maxStep, diff);
 	}
 
-	// 从碰撞形状推导眼睛高度（相对实体 Transform 原点）：
-	// 场景敌人原点在脚底（胶囊偏移 0.91），运行时假人原点在胶囊中心。
+	// 从碰撞形状推导眼睛高度（相对实体 Transform 原点）。
 	float EyeOffset(const Physics* physics)
 	{
 		if (physics && !physics->collisionShape.children.empty())
@@ -225,7 +224,8 @@ void EnemyAISystem::fireAtPlayer(World& world, Entity entity, const glm::vec3& e
 	}
 
 	const auto* ai = world.tryGetComponent<EnemyAI>(entity);
-	const float range = ai ? std::max(1.0f, std::max(ai->attackRange, ai->sightRange)) : 30.0f;
+	// 子弹射程不超过视野范围，避免玩家已脱离视野仍被追击命中
+	const float range = ai ? std::max(1.0f, std::min(std::max(ai->attackRange, ai->sightRange), ai->visionRange)) : 30.0f;
 	const int damage = ai ? std::max(0, ai->fireDamage) : 3;
 
 	bool hitSomething = false;
@@ -385,6 +385,25 @@ void EnemyAISystem::updateEnemy(World& world, Entity entity, Entity player, floa
 		ai.lostSightTimer = 0.0f;
 	}
 
+	// 视野范围：玩家超出 visionRange 就彻底放弃索敌/追击，就地转为巡逻。
+	// 把当前位置作为新巡逻起点，避免脱战后长距离跑回原出生点。
+	const float visionRange = std::max(0.0f, ai.visionRange);
+	const float effectiveSight = std::min(std::max(0.1f, ai.sightRange), visionRange);
+	const glm::vec3 toPlayerFlat(playerPosition.x - position.x, 0.0f, playerPosition.z - position.z);
+	const float playerDistance = hasPlayer ? glm::length(toPlayerFlat) : 0.0f;
+	if (ai.state != EnemyAIState::Patrol && (!hasPlayer || playerDistance > visionRange))
+	{
+		ai.state = EnemyAIState::Patrol;
+		ai.stateTime = 0.0f;
+		ai.target = Entity();
+		ai.hasLastSeen = false;
+		ai.lostSightTimer = 0.0f;
+		ai.home = position;
+		ai.homeYaw = YawOfQuat(rotation);
+		ai.patrolTowardEnd = true;
+		ai.patrolWaitRemaining = 0.0f;
+	}
+
 	// Boss 二阶段：血量比例低于阈值后加快射速与移动
 	if (ai.isBoss && ai.phase == 1 && health->maxHealth > 0)
 	{
@@ -408,9 +427,6 @@ void EnemyAISystem::updateEnemy(World& world, Entity entity, Entity player, floa
 	if (glm::length(forward) > 1e-4f)
 		forward = glm::normalize(forward);
 
-	const glm::vec3 toPlayerFlat(playerPosition.x - position.x, 0.0f, playerPosition.z - position.z);
-	const float playerDistance = hasPlayer ? glm::length(toPlayerFlat) : 0.0f;
-
 	float desiredYaw = yaw;
 	glm::vec3 moveDirection(0.0f);
 	bool shouldMove = false;
@@ -429,8 +445,9 @@ void EnemyAISystem::updateEnemy(World& world, Entity entity, Entity player, floa
 	{
 		ai.stateTime += dt;
 
-		if (hasPlayer && CanSee(physicsSystem, entity, eye, forward, player, playerChest,
-			std::max(0.1f, ai.sightRange), std::clamp(ai.sightAngle, 0.0f, 180.0f)))
+		if (hasPlayer && playerDistance <= visionRange
+			&& CanSee(physicsSystem, entity, eye, forward, player, playerChest,
+				effectiveSight, std::clamp(ai.sightAngle, 0.0f, 180.0f)))
 		{
 			ai.target = player;
 			ai.state = EnemyAIState::Alert;
@@ -495,7 +512,7 @@ void EnemyAISystem::updateEnemy(World& world, Entity entity, Entity player, floa
 		ai.stateTime += dt;
 		ai.fireCooldown = std::max(0.0f, ai.fireCooldown - dt);
 
-		const float senseRange = std::max(ai.sightRange, ai.attackRange) * 1.15f;
+		const float senseRange = std::min(std::max(ai.sightRange, ai.attackRange) * 1.15f, visionRange);
 		const bool visible = hasPlayer && playerDistance <= senseRange
 			&& HasLineOfSight(physicsSystem, entity, eye, player, playerChest);
 
@@ -530,7 +547,7 @@ void EnemyAISystem::updateEnemy(World& world, Entity entity, Entity player, floa
 				moveSpeed *= 0.5f;
 			}
 
-			if (ai.fireCooldown <= 0.0f && playerDistance <= std::max(1.0f, ai.attackRange))
+			if (ai.fireCooldown <= 0.0f && playerDistance <= std::min(std::max(1.0f, ai.attackRange), visionRange))
 			{
 				fireAtPlayer(world, entity, eye, player, playerChest, ai.bulletSpreadDegrees);
 				ai.fireCooldown = std::max(0.05f, ai.fireInterval * phaseFireScale);
@@ -553,8 +570,9 @@ void EnemyAISystem::updateEnemy(World& world, Entity entity, Entity player, floa
 	{
 		ai.stateTime += dt;
 
-		if (hasPlayer && CanSee(physicsSystem, entity, eye, forward, player, playerChest,
-			std::max(0.1f, ai.sightRange), std::clamp(ai.sightAngle, 0.0f, 180.0f)))
+		if (hasPlayer && playerDistance <= visionRange
+			&& CanSee(physicsSystem, entity, eye, forward, player, playerChest,
+				effectiveSight, std::clamp(ai.sightAngle, 0.0f, 180.0f)))
 		{
 			ai.target = player;
 			ai.state = EnemyAIState::Combat;
@@ -610,18 +628,18 @@ void EnemyAISystem::updateEnemy(World& world, Entity entity, Entity player, floa
 		return;
 	}
 
-	// 应用移动（避障后沿 XZ 平移）
-	bool moved = false;
+	// AI 只提交移动意图；角色控制器负责实际位移、落地和碰撞响应。
+	if (physics && physics->isCharacter)
+		physics->walkSpeed = moveSpeed;
+	glm::vec3 requestedMoveDirection(0.0f);
+	bool hasRequestedMove = false;
 	if (shouldMove && moveSpeed > 0.0f)
 	{
 		const glm::vec3 steer = AvoidObstacles(physicsSystem, entity, position, moveDirection);
 		if (glm::length(steer) > 1e-4f)
 		{
-			position.x += steer.x * moveSpeed * dt;
-			position.z += steer.z * moveSpeed * dt;
-			moved = true;
-			if (movement)
-				movement->setCurrentMoveDirection(steer);
+			requestedMoveDirection = steer;
+			hasRequestedMove = true;
 		}
 	}
 
@@ -629,11 +647,39 @@ void EnemyAISystem::updateEnemy(World& world, Entity entity, Entity player, floa
 	const float turnStep = glm::radians(std::max(0.0f, ai.turnSpeed)) * dt;
 	yaw = TurnToward(yaw, desiredYaw, turnStep);
 	const bool turned = std::abs(WrapAngle(yaw - initialYaw)) > 1e-5f;
+	const bool useCharacterController = physics && physics->isCharacter;
+	const bool useDynamicBody = physics && !useCharacterController
+		&& physics->bodyType == Physics::BodyType::Dynamic;
+	if (hasRequestedMove && movement)
+	{
+		// PhysicsSystem rotates local Movement by the character's world rotation.
+		// Convert the AI's world-space steering direction into that local space.
+		const glm::quat facing = YawQuat(yaw);
+		movement->setCurrentMoveDirection(glm::inverse(facing) * requestedMoveDirection);
+	}
+	bool dynamicDriven = false;
+	if (useDynamicBody && physicsSystem)
+	{
+		const glm::vec3 horizontalVelocity = hasRequestedMove
+			? requestedMoveDirection * moveSpeed
+			: glm::vec3(0.0f);
+		dynamicDriven = physicsSystem->setDynamicHorizontalVelocity(entity, horizontalVelocity);
+	}
+	bool movedDirectly = false;
+	if (hasRequestedMove && !useCharacterController && !dynamicDriven)
+	{
+		// Static / kinematic bodies follow the AI transform and are synchronized by PhysicsSystem.
+		position.x += requestedMoveDirection.x * moveSpeed * dt;
+		position.z += requestedMoveDirection.z * moveSpeed * dt;
+		movedDirectly = true;
+	}
 
-	if (moved || turned)
+	if (movedDirectly || turned)
 	{
 		world.SetWorldTransform(entity, position, YawQuat(yaw), scale);
-		if (physics)
+		if (dynamicDriven && turned)
+			physicsSystem->setDynamicRotation(entity, YawQuat(yaw));
+		if (physics && !dynamicDriven && (!useCharacterController || turned))
 			physics->forceSyncTransform = true;
 	}
 }
