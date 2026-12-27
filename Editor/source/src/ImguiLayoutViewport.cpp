@@ -2426,8 +2426,23 @@ void ImguiLayout::DrawSceneView(EditorApp* editorApp, ProjectManager* projectMan
 	// 引擎 UI（ImGui 拾取）要知道渲染目标摆在窗口的哪块矩形里。
 	if (auto inputContext = editorApp->GetInputContext())
 		inputContext->SetViewportRect(viewportPos.x, viewportPos.y, viewportSize.x, viewportSize.y);
-	// 宿主也要知道视口矩形：抽身态下点 SceneView 才切回 Play 输入态。
-	editorApp->Scene().SetSceneViewRect(viewportPos.x, viewportPos.y, viewportSize.x, viewportSize.y);
+	// 抽身态只有实际点到最上层 Scene View 的画面区域才恢复 Play 输入。
+	// 在 ImGui 窗口里判定，避免被覆盖的 Scene View 矩形误吃到其它面板的点击。
+	if (editorState == EditorWorldState::Playing
+		&& editorApp->Scene().GetHostInputMode() == EditorInputMode::EditorInput)
+	{
+		const ImVec2 mouse = ImGui::GetMousePos();
+		const bool insideViewport = viewportSize.x > 0.0f && viewportSize.y > 0.0f
+			&& mouse.x >= viewportPos.x && mouse.y >= viewportPos.y
+			&& mouse.x < viewportPos.x + viewportSize.x
+			&& mouse.y < viewportPos.y + viewportSize.y;
+		if (insideViewport
+			&& ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)
+			&& ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		{
+			editorApp->Scene().SetHostInputMode(EditorInputMode::PlayInput);
+		}
+	}
 	ImGuizmo::SetRect(viewportPos.x, viewportPos.y,
 		viewportSize.x, viewportSize.y);
 

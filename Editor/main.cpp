@@ -234,27 +234,8 @@ static void glfw_key_callback(GLFWwindow* /*window*/, int key, int /*scancode*/,
 	g_editorInputContext->SetKeyDown(engineKey, action != GLFW_RELEASE);
 }
 
-static void glfw_mouse_button_callback(GLFWwindow* window, int button, int action, int /*mods*/)
+static void glfw_mouse_button_callback(GLFWwindow* /*window*/, int button, int action, int /*mods*/)
 {
-	auto* app = EditorApp::Instance();
-
-	// 抽身态（EditorInput）下点击 SceneView 回到 Play 输入态；这一下点击只用于收回焦点，
-	// 不转发给玩法输入。
-	if (app && app->Scene().GetEditorState() == EditorWorldState::Playing
-		&& app->Scene().GetHostInputMode() == EditorInputMode::EditorInput
-		&& button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
-	{
-		double cursorX = 0.0;
-		double cursorY = 0.0;
-		glfwGetCursorPos(window, &cursorX, &cursorY);
-		if (app->Scene().IsPointInSceneView(static_cast<float>(cursorX), static_cast<float>(cursorY)))
-		{
-			app->Scene().SetHostInputMode(EditorInputMode::PlayInput);
-			g_cursorCapture.hasLast = false;
-			return;
-		}
-	}
-
 	if (!ShouldForwardMouseInput())
 		return;
 

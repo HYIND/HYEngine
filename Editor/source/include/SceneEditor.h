@@ -33,10 +33,6 @@ struct EditorHostInputState
 	bool cursorCaptured = false;       // 来自模块 requestCursorCaptured
 	bool mouseInputEnabled = true;     // 来自模块 requestMouseInputEnabled
 	bool keyboardInputEnabled = true;  // 来自模块 requestKeyboardInputEnabled
-	float sceneViewX = 0.0f;
-	float sceneViewY = 0.0f;
-	float sceneViewW = 0.0f;
-	float sceneViewH = 0.0f;
 
 	bool ShouldCaptureCursor() const noexcept
 	{
@@ -92,9 +88,6 @@ public:
 	EditorInputMode GetHostInputMode() const noexcept { return m_hostInput.mode; }
 	const EditorHostInputState& GetHostInputState() const noexcept { return m_hostInput; }
 	void ResetHostInputState();
-	void SetSceneViewRect(float x, float y, float w, float h) noexcept;
-	bool IsPointInSceneView(float x, float y) const noexcept;
-
 	// 视口相机操作：相机数学在 ViewportCamera 里，这里只把当前场景和视口高度递过去。
 	void RotateCamera(float deltaX, float deltaY);
 	void PanCamera(float deltaX, float deltaY);

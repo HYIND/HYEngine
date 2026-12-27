@@ -492,21 +492,6 @@ void SceneEditor::ResetHostInputState()
 		input->ReleaseAllKeys();
 }
 
-void SceneEditor::SetSceneViewRect(float x, float y, float w, float h) noexcept
-{
-	m_hostInput.sceneViewX = x;
-	m_hostInput.sceneViewY = y;
-	m_hostInput.sceneViewW = w;
-	m_hostInput.sceneViewH = h;
-}
-
-bool SceneEditor::IsPointInSceneView(float x, float y) const noexcept
-{
-	return m_hostInput.sceneViewW > 0.0f && m_hostInput.sceneViewH > 0.0f
-		&& x >= m_hostInput.sceneViewX && x <= m_hostInput.sceneViewX + m_hostInput.sceneViewW
-		&& y >= m_hostInput.sceneViewY && y <= m_hostInput.sceneViewY + m_hostInput.sceneViewH;
-}
-
 void SceneEditor::RunWorld()
 {
     if (!_world || _world->isRunning())
