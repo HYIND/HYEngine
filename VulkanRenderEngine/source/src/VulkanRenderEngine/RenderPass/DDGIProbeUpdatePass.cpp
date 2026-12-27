@@ -41,7 +41,7 @@ DDGIProbeUpdatePassBase::DDGIProbeUpdatePassBase(const std::string& resetPath)
 
 bool DDGIProbeUpdatePassBase::ShouldExecute(RenderGraph::FrameDataRegistry&, RenderState& state)
 {
-	return state.option.flags.ddgiOn && _sharedState != nullptr && IsTraceReady();
+	return GetIndirectLightingPolicy(state).RunsDDGI() && _sharedState != nullptr && IsTraceReady();
 }
 
 void DDGIProbeUpdatePassBase::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)

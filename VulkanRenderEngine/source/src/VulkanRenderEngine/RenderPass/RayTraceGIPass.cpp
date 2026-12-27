@@ -123,7 +123,7 @@ void RayTraceGIPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGra
 
 void RayTraceGIPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	SetEnable(state.option.flags.rayTraceGIOn);
+	SetEnable(GetIndirectLightingPolicy(state).RunsRTGI());
 
 	if (!ShouldExecute(registry, state))
 		return;

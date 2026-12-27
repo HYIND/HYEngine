@@ -1,6 +1,7 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/RenderPass/DDGIProbeDrawPass.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 
 namespace
@@ -65,7 +66,7 @@ DDGIProbeDrawPass::DDGIProbeDrawPass(const std::string& vertexShaderPath, const 
 
 bool DDGIProbeDrawPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	return state.option.flags.ddgiOn && state.option.flags.ddgiProbeDrawOn
+	return GetIndirectLightingPolicy(state).RunsDDGI() && state.option.flags.ddgiProbeDrawOn
 		&& _sharedState != nullptr && _indexCount > 0;
 }
 

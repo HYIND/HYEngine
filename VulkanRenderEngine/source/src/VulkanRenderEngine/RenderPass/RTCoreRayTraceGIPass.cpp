@@ -131,7 +131,7 @@ void RTCoreRayTraceGIPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Ren
 
 void RTCoreRayTraceGIPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	SetEnable(state.option.flags.rayTraceGIOn);
+	SetEnable(GetIndirectLightingPolicy(state).RunsRTGI());
 
 	if (!ShouldExecute(registry, state))
 		return;

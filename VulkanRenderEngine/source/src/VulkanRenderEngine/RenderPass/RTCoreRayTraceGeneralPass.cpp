@@ -1,5 +1,6 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/RenderPass/RTCoreRayTraceGeneralPass.h"
+#include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 #include <unordered_set>
 #include <algorithm>
@@ -627,7 +628,8 @@ RTCoreRayTraceGeneralPass::~RTCoreRayTraceGeneralPass()
 
 bool RTCoreRayTraceGeneralPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	return state.option.flags.rayTraceGIOn || state.option.flags.rayTraceReflectOn || state.option.flags.ddgiOn;
+	const auto policy = GetIndirectLightingPolicy(state);
+	return policy.RunsRTGI() || policy.RunsRTR() || policy.RunsDDGI();
 }
 
 void RTCoreRayTraceGeneralPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)

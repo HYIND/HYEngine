@@ -58,7 +58,7 @@ DDGIApplyPass::~DDGIApplyPass()
 
 bool DDGIApplyPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	return state.option.flags.ddgiOn && _sharedState != nullptr;
+	return GetIndirectLightingPolicy(state).RunsDDGI() && _sharedState != nullptr;
 }
 
 void DDGIApplyPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)

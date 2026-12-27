@@ -1,6 +1,7 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/RenderPass/DDGIBlendPass.h"
 #include "VulkanRenderEngine/General/DDGIDef.h"
+#include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 
@@ -50,7 +51,7 @@ DDGIBlendPass::~DDGIBlendPass()
 
 bool DDGIBlendPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	return state.option.flags.ddgiOn && _sharedState != nullptr;
+	return GetIndirectLightingPolicy(state).RunsDDGI() && _sharedState != nullptr;
 }
 
 void DDGIBlendPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)

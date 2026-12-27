@@ -101,7 +101,7 @@ void SSGIPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::Fr
 
 	data.outPutTexture = ctx.GetOutput(0);
 
-	data.sceneColorMap = ctx.GetExternal(0);
+	data.sceneColorMap = ctx.GetInput(9);
 
 	auto cmd = cmdCtx.GetCmd();
 
@@ -123,7 +123,7 @@ void SSGIPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::Fr
 
 void SSGIPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	SetEnable(state.option.flags.ssgiOn);
+	SetEnable(GetIndirectLightingPolicy(state).RunsSSGI());
 
 	if (!ShouldExecute(registry, state))
 		return;

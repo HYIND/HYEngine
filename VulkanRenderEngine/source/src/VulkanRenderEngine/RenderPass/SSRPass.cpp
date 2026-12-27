@@ -105,7 +105,7 @@ void SSRPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::Fra
 
 	data.outPutTexture = ctx.GetOutput(0);
 
-	data.sceneColorMap = ctx.GetExternal(0);
+	data.sceneColorMap = ctx.GetInput(8);
 
 	auto cmd = cmdCtx.GetCmd();
 
@@ -136,7 +136,7 @@ void SSRPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::Fra
 
 void SSRPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	SetEnable(state.option.flags.ssrOn);
+	SetEnable(GetIndirectLightingPolicy(state).RunsSSR());
 
 	if (!ShouldExecute(registry, state))
 		return;

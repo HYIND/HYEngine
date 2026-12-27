@@ -134,7 +134,7 @@ void RayTraceReflectPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Rend
 
 void RayTraceReflectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	SetEnable(state.option.flags.rayTraceReflectOn);
+	SetEnable(GetIndirectLightingPolicy(state).RunsRTR());
 
 	if (!ShouldExecute(registry, state))
 		return;
