@@ -19,6 +19,9 @@
 #ifndef COMBIN_MODE
 #define COMBIN_MODE 0 // 0:Alpha Blend 1:Additive
 #endif
+#ifndef PRESERVE_FIRST_ALPHA
+#define PRESERVE_FIRST_ALPHA 0
+#endif
 
 layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
 
@@ -70,6 +73,10 @@ void main()
 		vec4 color = texture(InputMap[nonuniformEXT(i)], TexCoords).rgba;
 		result = combinColor(result, color);
 	}
+	#if PRESERVE_FIRST_ALPHA
+	if (mapcount > 0)
+		result.a = texture(InputMap[nonuniformEXT(0)], TexCoords).a;
+	#endif
 
 	result.a = clamp(result.a, 0, 1);
 	imageStore(outPutColor, coord, result);
