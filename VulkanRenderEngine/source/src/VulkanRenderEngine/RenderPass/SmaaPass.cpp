@@ -47,39 +47,44 @@ SmaaPass::SmaaPass(
 	CreateSmaaPipeline(_blendingWeightShader, blendingWeightShaderPath, { 1, 2, 3 });
 	// Pass 3：binding 0 = outColor（storage），1 = blendTex，2 = colorTex
 	CreateSmaaPipeline(_neighborhoodBlendingShader, neighborhoodBlendingShaderPath, { 1, 2 });
-
-	// 官方 LUT 字节数组直接按纹素紧密排布（AreaTex 每像素 2 字节、SearchTex 每像素 1 字节），
-	// 传成普通纹理后用硬件双线性采样，和官方实现一致；不走 LoadFromFile（DDS 路径会强制转 RGBA8）
-	const TextureConfig lutConfig = MakeLinearClampConfig();
-
-	_areaTex = std::make_shared<Texture2D>(AREATEX_WIDTH, AREATEX_HEIGHT, vk::Format::eR8G8Unorm, lutConfig);
-	_areaTex->UpdateTextureData(const_cast<unsigned char*>(areaTexBytes));
-
-	_searchTex = std::make_shared<Texture2D>(SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, vk::Format::eR8Unorm, lutConfig);
-	_searchTex->UpdateTextureData(const_cast<unsigned char*>(searchTexBytes));
 }
 
 bool SmaaPass::IsValid() const
 {
 	return _edgeDetectionShader.IsValid()
 		&& _blendingWeightShader.IsValid()
-		&& _neighborhoodBlendingShader.IsValid()
-		&& _areaTex && !_areaTex->IsEmpty()
-		&& _searchTex && !_searchTex->IsEmpty();
+		&& _neighborhoodBlendingShader.IsValid();
 }
 
-void SmaaPass::EnsureIntermediateTextures(uint32_t width, uint32_t height)
+void SmaaPass::EnsureTextures(uint32_t width, uint32_t height)
 {
+	const TextureConfig config = MakeLinearClampConfig();
+
+	// 官方 LUT 字节数组直接按纹素紧密排布（AreaTex 每像素 2 字节、SearchTex 每像素 1 字节），
+	// 传成普通纹理后用硬件双线性采样，和官方实现一致；不走 LoadFromFile（DDS 路径会强制转 RGBA8）
+	if (!_areaTex || _areaTex->IsEmpty()
+		|| _areaTex->GetWidth() != AREATEX_WIDTH || _areaTex->GetHeight() != AREATEX_HEIGHT)
+	{
+		_areaTex = std::make_shared<Texture2D>(AREATEX_WIDTH, AREATEX_HEIGHT, vk::Format::eR8G8Unorm, config);
+		_areaTex->UpdateTextureData(const_cast<unsigned char*>(areaTexBytes));
+	}
+
+	if (!_searchTex || _searchTex->IsEmpty()
+		|| _searchTex->GetWidth() != SEARCHTEX_WIDTH || _searchTex->GetHeight() != SEARCHTEX_HEIGHT)
+	{
+		_searchTex = std::make_shared<Texture2D>(SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, vk::Format::eR8Unorm, config);
+		_searchTex->UpdateTextureData(const_cast<unsigned char*>(searchTexBytes));
+	}
+
 	const bool sizeMatches = _edgesTex && _blendTex
 		&& !_edgesTex->IsEmpty() && !_blendTex->IsEmpty()
 		&& _edgesTex->GetWidth() == width && _edgesTex->GetHeight() == height
 		&& _blendTex->GetWidth() == width && _blendTex->GetHeight() == height;
-	if (sizeMatches)
-		return;
-
-	const TextureConfig config = MakeLinearClampConfig();
-	_edgesTex = std::make_shared<Texture2D>(width, height, vk::Format::eR8G8B8A8Unorm, config);
-	_blendTex = std::make_shared<Texture2D>(width, height, vk::Format::eR8G8B8A8Unorm, config);
+	if (!sizeMatches)
+	{
+		_edgesTex = std::make_shared<Texture2D>(width, height, vk::Format::eR8G8B8A8Unorm, config);
+		_blendTex = std::make_shared<Texture2D>(width, height, vk::Format::eR8G8B8A8Unorm, config);
+	}
 }
 
 void SmaaPass::Draw(
@@ -96,7 +101,10 @@ void SmaaPass::Draw(
 
 	const uint32_t width = outPut->GetWidth();
 	const uint32_t height = outPut->GetHeight();
-	EnsureIntermediateTextures(width, height);
+	EnsureTextures(width, height);
+	if (!_areaTex || _areaTex->IsEmpty() || !_searchTex || _searchTex->IsEmpty()
+		|| !_edgesTex || _edgesTex->IsEmpty() || !_blendTex || _blendTex->IsEmpty())
+		return;
 
 	const uint32_t groupX = (width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X;
 	const uint32_t groupY = (height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y;

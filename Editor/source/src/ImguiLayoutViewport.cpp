@@ -2010,9 +2010,8 @@ void ImguiLayout::DrawSceneObjectList(EditorApp* editorApp)
 		else
 		{
 			ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow;
-			if (hasChildren)
-				flags |= ImGuiTreeNodeFlags_DefaultOpen;
-			else
+			// 场景树默认收起：不设 DefaultOpen，展开状态由用户按需点开
+			if (!hasChildren)
 				flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
 			if (isSelected)
 				flags |= ImGuiTreeNodeFlags_Selected;

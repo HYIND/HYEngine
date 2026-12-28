@@ -9,7 +9,8 @@
 //   3) 邻域混合：读 blendTex + LDR 颜色 -> 抗锯齿后的画面
 // 放在 GlobalPostProcessPass 之后（SceneRenderGraph 之外的后处理段），2D / UI 叠加之前。
 // 输入 / 输出都是已完成色调映射 + Gamma 编码的 RGBA8 LDR 图（非 sRGB 视图）。
-// 三个 pass 录进同一个命令缓冲，末尾只提交一次；edgesTex / blendTex 为单份成员，按尺寸重建。
+// 三个 pass 录进同一个命令缓冲，末尾只提交一次；
+// 四个纹理（含 LUT）均懒加载：首次 Draw 时创建，之后仅当未初始化或尺寸不一致时重建。
 class HY_ENGINE_API SmaaPass
 {
 public:
@@ -28,13 +29,13 @@ public:
 	bool IsValid() const;
 
 private:
-	void EnsureIntermediateTextures(uint32_t width, uint32_t height);
+	void EnsureTextures(uint32_t width, uint32_t height);
 
 	ComputePipeline _edgeDetectionShader;
 	ComputePipeline _blendingWeightShader;
 	ComputePipeline _neighborhoodBlendingShader;
 
-	// 官方 AreaTex.h / SearchTex.h 内嵌字节上传的静态 LUT，构造时创建一次
+	// 官方 AreaTex.h / SearchTex.h 内嵌字节上传的静态 LUT，首次 Draw 时创建并上传
 	std::shared_ptr<Texture2D> _areaTex;	// 160x560 RG8
 	std::shared_ptr<Texture2D> _searchTex;	// 64x16 R8
 
