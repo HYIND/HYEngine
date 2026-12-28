@@ -1,0 +1,411 @@
+#version 450 core
+
+// SMAA 1x - Pass 2：混合权重计算
+// 移植自官方 SMAA.hlsl（SMAABlendingWeightCalculationPS 及其全部辅助函数，
+// MIT License，Jorge Jimenez 等）。保留官方的伪 gather4 偏移、AreaTex 与 SearchTex 查表。
+// 输入：edgesTex（RG） + AreaTex（RG8，160x560） + SearchTex（R8，64x16）
+// 输出：blendTex，RG = 水平锯齿两侧权重，BA = 垂直锯齿两侧权重。
+// 采样器约定：edgesTex / areaTex / searchTex 全部 Linear + Clamp，模板不参与 sRGB 解码。
+
+#ifndef work_size_x
+#define work_size_x 16
+#endif
+#ifndef work_size_y
+#define work_size_y 16
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
+
+layout(binding = 0, rgba8) uniform image2D outBlend;
+layout(binding = 1) uniform sampler2D edgesTex;
+layout(binding = 2) uniform sampler2D areaTex;
+layout(binding = 3) uniform sampler2D searchTex;
+
+// ---- 可配置参数（官方默认：SMAA_PRESET_HIGH）----
+const float SMAA_THRESHOLD = 0.1;
+const float SMAA_MAX_SEARCH_STEPS = 16.0;
+const float SMAA_MAX_SEARCH_STEPS_DIAG = 8.0;
+const float SMAA_CORNER_ROUNDING = 25.0;
+
+// ---- 非配置常量（对应 SMAA.hlsl 的 Non-Configurable Defines）----
+const float SMAA_AREATEX_MAX_DISTANCE = 16.0;
+const float SMAA_AREATEX_MAX_DISTANCE_DIAG = 20.0;
+const vec2 SMAA_AREATEX_PIXEL_SIZE = 1.0 / vec2(160.0, 560.0);
+const float SMAA_AREATEX_SUBTEX_SIZE = 1.0 / 7.0;
+const vec2 SMAA_SEARCHTEX_SIZE = vec2(66.0, 33.0);
+const vec2 SMAA_SEARCHTEX_PACKED_SIZE = vec2(64.0, 16.0);
+const float SMAA_CORNER_ROUNDING_NORM = SMAA_CORNER_ROUNDING / 100.0;
+
+// SMAA_RT_METRICS：xy = 1/分辨率，zw = 分辨率（与输出图同尺寸即输入图尺寸）
+vec4 RtMetrics()
+{
+    vec2 size = vec2(imageSize(outBlend));
+    return vec4(1.0 / size, size);
+}
+
+void SMAAMovc(vec2 cond, inout vec2 variable, vec2 value)
+{
+    if (cond.x != 0.0) variable.x = value.x;
+    if (cond.y != 0.0) variable.y = value.y;
+}
+
+// ---- 对角搜索 ----
+
+// 从带 0.25 偏移的双线性采样结果里解码两个二值边标记（对应官方 SMAADecodeDiagBilinearAccess）
+vec2 SMAADecodeDiagBilinearAccess(vec2 e)
+{
+    e.x = e.x * abs(5.0 * e.x - 5.0 * 0.75);
+    return round(e);
+}
+
+vec4 SMAADecodeDiagBilinearAccess(vec4 e)
+{
+    // HLSL e.rb -> GLSL e.xz
+    e.xz = e.xz * abs(5.0 * e.xz - 5.0 * 0.75);
+    return round(e);
+}
+
+// 每步 1 像素，沿对角方向找端点；返回 (步数, 最后采样点的连通度)
+vec2 SMAASearchDiag1(vec2 texcoord, vec2 dir, out vec2 e)
+{
+    vec4 coord = vec4(texcoord, -1.0, 1.0);
+    vec3 t = vec3(RtMetrics().xy, 1.0);
+    while (coord.z < SMAA_MAX_SEARCH_STEPS_DIAG - 1.0 && coord.w > 0.9)
+    {
+        coord.xyz = fma(t, vec3(dir, 1.0), coord.xyz);
+        e = textureLod(edgesTex, coord.xy, 0.0).rg;
+        coord.w = dot(e, vec2(0.5));
+    }
+    return coord.zw;
+}
+
+vec2 SMAASearchDiag2(vec2 texcoord, vec2 dir, out vec2 e)
+{
+    vec4 coord = vec4(texcoord, -1.0, 1.0);
+    coord.x += 0.25 * RtMetrics().x; // @SearchDiag2Optimization
+    vec3 t = vec3(RtMetrics().xy, 1.0);
+    while (coord.z < SMAA_MAX_SEARCH_STEPS_DIAG - 1.0 && coord.w > 0.9)
+    {
+        coord.xyz = fma(t, vec3(dir, 1.0), coord.xyz);
+
+        // @SearchDiag2Optimization：双线性一次取两条边再解码
+        e = textureLod(edgesTex, coord.xy, 0.0).rg;
+        e = SMAADecodeDiagBilinearAccess(e);
+
+        coord.w = dot(e, vec2(0.5));
+    }
+    return coord.zw;
+}
+
+vec2 SMAAAreaDiag(vec2 dist, vec2 e, float offset)
+{
+    vec2 texcoord = fma(vec2(SMAA_AREATEX_MAX_DISTANCE_DIAG), e, dist);
+
+    // 缩放 + 偏置到纹素空间
+    texcoord = fma(SMAA_AREATEX_PIXEL_SIZE, texcoord, 0.5 * SMAA_AREATEX_PIXEL_SIZE);
+
+    // 对角面积在 AreaTex 的后半张
+    texcoord.x += 0.5;
+
+    // 按子采样偏移落到对应子图
+    texcoord.y += SMAA_AREATEX_SUBTEX_SIZE * offset;
+
+    return textureLod(areaTex, texcoord, 0.0).rg;
+}
+
+vec2 SMAACalculateDiagWeights(vec2 texcoord, vec2 e, vec4 subsampleIndices)
+{
+    vec2 weights = vec2(0.0);
+
+    // 搜索两个对角方向的端点
+    vec4 d;
+    vec2 end;
+    if (e.r > 0.0)
+    {
+        d.xz = SMAASearchDiag1(texcoord, vec2(-1.0, 1.0), end);
+        d.x += float(end.y > 0.9);
+    }
+    else
+    {
+        d.xz = vec2(0.0);
+    }
+    d.yw = SMAASearchDiag1(texcoord, vec2(1.0, -1.0), end);
+
+    if (d.x + d.y > 2.0)
+    {
+        // 取端点处的交叉边
+        vec4 coords = fma(vec4(-d.x + 0.25, d.x, d.y, -d.y - 0.25), RtMetrics().xyxy, texcoord.xyxy);
+        vec4 c;
+        c.xy = textureLodOffset(edgesTex, coords.xy, 0.0, ivec2(-1, 0)).rg;
+        c.zw = textureLodOffset(edgesTex, coords.zw, 0.0, ivec2(1, 0)).rg;
+        // HLSL: c.yxwz = SMAADecodeDiagBilinearAccess(c.xyzw)
+        vec4 dec = SMAADecodeDiagBilinearAccess(c);
+        c = vec4(dec.y, dec.x, dec.w, dec.z);
+
+        // 把每侧的两条交叉边合并成一个值
+        vec2 cc = fma(vec2(2.0), c.xz, c.yw);
+
+        // 没找到端点就把交叉边抹掉
+        SMAAMovc(step(0.9, d.zw), cc, vec2(0.0));
+
+        weights += SMAAAreaDiag(d.xy, cc, subsampleIndices.z);
+    }
+
+    // 另一个对角方向
+    d.xz = SMAASearchDiag2(texcoord, vec2(-1.0, -1.0), end);
+    if (textureLodOffset(edgesTex, texcoord, 0.0, ivec2(1, 0)).r > 0.0)
+    {
+        d.yw = SMAASearchDiag2(texcoord, vec2(1.0, 1.0), end);
+        d.y += float(end.y > 0.9);
+    }
+    else
+    {
+        d.yw = vec2(0.0);
+    }
+
+    if (d.x + d.y > 2.0)
+    {
+        vec4 coords = fma(vec4(-d.x, -d.x, d.y, d.y), RtMetrics().xyxy, texcoord.xyxy);
+        vec4 c;
+        c.x = textureLodOffset(edgesTex, coords.xy, 0.0, ivec2(-1, 0)).g;
+        c.y = textureLodOffset(edgesTex, coords.xy, 0.0, ivec2(0, -1)).r;
+        c.zw = textureLodOffset(edgesTex, coords.zw, 0.0, ivec2(1, 0)).gr;
+        vec2 cc = fma(vec2(2.0), c.xz, c.yw);
+
+        SMAAMovc(step(0.9, d.zw), cc, vec2(0.0));
+
+        // HLSL 的 .gr 取 (g, r)，GLSL 写作 .yx
+        weights += SMAAAreaDiag(d.xy, cc, subsampleIndices.w).yx;
+    }
+
+    return weights;
+}
+
+// ---- 水平 / 垂直搜索 ----
+
+// SearchTex 查表：根据伪 gather4 得到的插值边，回退 0 / 1 / 2 个像素
+float SMAASearchLength(vec2 e, float offset)
+{
+    vec2 scale = SMAA_SEARCHTEX_SIZE * vec2(0.5, -1.0);
+    vec2 bias = SMAA_SEARCHTEX_SIZE * vec2(offset, 1.0);
+
+    // 对齐到纹素中心
+    scale += vec2(-1.0, 1.0);
+    bias += vec2(0.5, -0.5);
+
+    // 像素坐标 -> 归一化坐标（表是裁剪过的 64x16）
+    scale *= 1.0 / SMAA_SEARCHTEX_PACKED_SIZE;
+    bias *= 1.0 / SMAA_SEARCHTEX_PACKED_SIZE;
+
+    return textureLod(searchTex, fma(scale, e, bias), 0.0).r;
+}
+
+// @PSEUDO_GATHER4：起点带 (-0.25, -0.125) 偏移，双线性一次取 4 条边；
+// 每步跨 2 像素，同时确认水平边延续 + 无竖直交叉边。
+float SMAASearchXLeft(vec2 texcoord, float end)
+{
+    vec2 e = vec2(0.0, 1.0);
+    while (texcoord.x > end &&
+           e.g > 0.8281 && // 水平边还在延续？
+           e.r == 0.0)     // 且没有竖直交叉边打断？
+    {
+        e = textureLod(edgesTex, texcoord, 0.0).rg;
+        texcoord = fma(-vec2(2.0, 0.0), RtMetrics().xy, texcoord);
+    }
+    float offset = fma(-(255.0 / 127.0), SMAASearchLength(e, 0.0), 3.25);
+    return fma(RtMetrics().x, offset, texcoord.x);
+}
+
+float SMAASearchXRight(vec2 texcoord, float end)
+{
+    vec2 e = vec2(0.0, 1.0);
+    while (texcoord.x < end &&
+           e.g > 0.8281 &&
+           e.r == 0.0)
+    {
+        e = textureLod(edgesTex, texcoord, 0.0).rg;
+        texcoord = fma(vec2(2.0, 0.0), RtMetrics().xy, texcoord);
+    }
+    float offset = fma(-(255.0 / 127.0), SMAASearchLength(e, 0.5), 3.25);
+    return fma(-RtMetrics().x, offset, texcoord.x);
+}
+
+float SMAASearchYUp(vec2 texcoord, float end)
+{
+    vec2 e = vec2(1.0, 0.0);
+    while (texcoord.y > end &&
+           e.r > 0.8281 &&
+           e.g == 0.0)
+    {
+        e = textureLod(edgesTex, texcoord, 0.0).rg;
+        texcoord = fma(-vec2(0.0, 2.0), RtMetrics().xy, texcoord);
+    }
+    float offset = fma(-(255.0 / 127.0), SMAASearchLength(e.gr, 0.0), 3.25);
+    return fma(RtMetrics().y, offset, texcoord.y);
+}
+
+float SMAASearchYDown(vec2 texcoord, float end)
+{
+    vec2 e = vec2(1.0, 0.0);
+    while (texcoord.y < end &&
+           e.r > 0.8281 &&
+           e.g == 0.0)
+    {
+        e = textureLod(edgesTex, texcoord, 0.0).rg;
+        texcoord = fma(vec2(0.0, 2.0), RtMetrics().xy, texcoord);
+    }
+    float offset = fma(-(255.0 / 127.0), SMAASearchLength(e.gr, 0.5), 3.25);
+    return fma(-RtMetrics().y, offset, texcoord.y);
+}
+
+// 用 (距离, 两端交叉边形状) 查 AreaTex，得到边两侧两个覆盖率
+vec2 SMAAArea(vec2 dist, float e1, float e2, float offset)
+{
+    // round 防止双线性插值的精度误差
+    vec2 texcoord = fma(vec2(SMAA_AREATEX_MAX_DISTANCE), round(4.0 * vec2(e1, e2)), dist);
+
+    texcoord = fma(SMAA_AREATEX_PIXEL_SIZE, texcoord, 0.5 * SMAA_AREATEX_PIXEL_SIZE);
+
+    texcoord.y = fma(SMAA_AREATEX_SUBTEX_SIZE, offset, texcoord.y);
+
+    return textureLod(areaTex, texcoord, 0.0).rg;
+}
+
+// ---- 角点保护 ----
+
+vec2 SMAADetectHorizontalCornerPattern(vec2 weights, vec4 texcoord, vec2 d)
+{
+    vec2 leftRight = step(d.xy, d.yx);
+    vec2 rounding = (1.0 - SMAA_CORNER_ROUNDING_NORM) * leftRight;
+
+    rounding /= (leftRight.x + leftRight.y); // 长边中段减少混合
+
+    vec2 factor = vec2(1.0);
+    factor.x -= rounding.x * textureLodOffset(edgesTex, texcoord.xy, 0.0, ivec2(0, 1)).r;
+    factor.x -= rounding.y * textureLodOffset(edgesTex, texcoord.zw, 0.0, ivec2(1, 1)).r;
+    factor.y -= rounding.x * textureLodOffset(edgesTex, texcoord.xy, 0.0, ivec2(0, -2)).r;
+    factor.y -= rounding.y * textureLodOffset(edgesTex, texcoord.zw, 0.0, ivec2(1, -2)).r;
+
+    return weights * clamp(factor, 0.0, 1.0);
+}
+
+vec2 SMAADetectVerticalCornerPattern(vec2 weights, vec4 texcoord, vec2 d)
+{
+    vec2 leftRight = step(d.xy, d.yx);
+    vec2 rounding = (1.0 - SMAA_CORNER_ROUNDING_NORM) * leftRight;
+
+    rounding /= (leftRight.x + leftRight.y);
+
+    vec2 factor = vec2(1.0);
+    factor.x -= rounding.x * textureLodOffset(edgesTex, texcoord.xy, 0.0, ivec2(1, 0)).g;
+    factor.x -= rounding.y * textureLodOffset(edgesTex, texcoord.zw, 0.0, ivec2(1, 1)).g;
+    factor.y -= rounding.x * textureLodOffset(edgesTex, texcoord.xy, 0.0, ivec2(-2, 0)).g;
+    factor.y -= rounding.y * textureLodOffset(edgesTex, texcoord.zw, 0.0, ivec2(-2, 1)).g;
+
+    return weights * clamp(factor, 0.0, 1.0);
+}
+
+void main()
+{
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outBlend);
+    if (coord.x >= size.x || coord.y >= size.y)
+        return;
+
+    vec4 rt = RtMetrics();
+    vec2 texcoord = (vec2(coord) + 0.5) * rt.xy;
+    vec2 pixcoord = texcoord * rt.zw;
+
+    // 与官方 SMAABlendingWeightCalculationVS 相同的偏移：
+    // offsets[0]：左/右搜索的伪 gather4 起点；offsets[1]：上/下搜索起点；
+    // offsets[2]：四条搜索的端点（由 SMAA_MAX_SEARCH_STEPS 给出）
+    vec4 offsets[3];
+    offsets[0] = fma(rt.xyxy, vec4(-0.25, -0.125, 1.25, -0.125), texcoord.xyxy);
+    offsets[1] = fma(rt.xyxy, vec4(-0.125, -0.25, -0.125, 1.25), texcoord.xyxy);
+    offsets[2] = fma(rt.xxyy, vec4(-2.0, 2.0, -2.0, 2.0) * SMAA_MAX_SEARCH_STEPS, vec4(offsets[0].xz, offsets[1].yw));
+
+    // SMAA 1x：subsampleIndices 全 0
+    const vec4 subsampleIndices = vec4(0.0);
+
+    vec4 weights = vec4(0.0);
+
+    vec2 e = textureLod(edgesTex, texcoord, 0.0).rg;
+
+    if (e.g > 0.0) // 北向有边 -> 水平锯齿
+    {
+        // 对角检测：斜边同时有北向和西向边，优先按对角处理
+        weights.xy = SMAACalculateDiagWeights(texcoord, e, subsampleIndices);
+
+        // 命中对角模式（weights.r + weights.g == 0）则跳过水平 / 垂直搜索
+        if (weights.x == -weights.y)
+        {
+            vec2 d;
+            vec3 coords;
+
+            // 向左端点搜索
+            coords.x = SMAASearchXLeft(offsets[0].xy, offsets[2].x);
+            coords.y = offsets[1].y; // texcoord.y - 0.25 * metrics.y (@CROSSING_OFFSET)
+            d.x = coords.x;
+
+            // 左端点交叉边（双线性 0.75 / 0.25 编码为 0 / 0.25 / 0.75 / 1）
+            float e1 = textureLod(edgesTex, coords.xy, 0.0).r;
+
+            // 向右端点搜索
+            coords.z = SMAASearchXRight(offsets[0].zw, offsets[2].y);
+            d.y = coords.z;
+
+            // 转成整数像素距离
+            d = abs(round(fma(rt.zz, d, -pixcoord.xx)));
+
+            // AreaTex 距离按平方压缩存储，查表前开方
+            vec2 sqrt_d = sqrt(d);
+
+            // 右端点交叉边
+            float e2 = textureLodOffset(edgesTex, coords.zy, 0.0, ivec2(1, 0)).r;
+
+            // 查 AreaTex 得到覆盖面积权重
+            weights.xy = SMAAArea(sqrt_d, e1, e2, subsampleIndices.y);
+
+            // 角点保护
+            coords.y = texcoord.y;
+            weights.xy = SMAADetectHorizontalCornerPattern(weights.xy, coords.xyzy, d);
+        }
+        else
+        {
+            e.r = 0.0; // 跳过垂直分支
+        }
+    }
+
+    if (e.r > 0.0) // 西向有边 -> 垂直锯齿
+    {
+        vec2 d;
+        vec3 coords;
+
+        // 向上端点搜索
+        coords.y = SMAASearchYUp(offsets[1].xy, offsets[2].z);
+        coords.x = offsets[0].x; // texcoord.x - 0.25 * metrics.x
+        d.x = coords.y;
+
+        // 上端点交叉边
+        float e1 = textureLod(edgesTex, coords.xy, 0.0).g;
+
+        // 向下端点搜索
+        coords.z = SMAASearchYDown(offsets[1].zw, offsets[2].w);
+        d.y = coords.z;
+
+        d = abs(round(fma(rt.ww, d, -pixcoord.yy)));
+
+        vec2 sqrt_d = sqrt(d);
+
+        // 下端点交叉边
+        float e2 = textureLodOffset(edgesTex, coords.xz, 0.0, ivec2(0, 1)).g;
+
+        weights.zw = SMAAArea(sqrt_d, e1, e2, subsampleIndices.x);
+
+        // 角点保护
+        coords.x = texcoord.x;
+        weights.zw = SMAADetectVerticalCornerPattern(weights.zw, coords.xyxz, d);
+    }
+
+    imageStore(outBlend, coord, weights);
+}

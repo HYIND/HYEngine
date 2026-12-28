@@ -215,6 +215,7 @@
     <ClInclude Include="source\include\VulkanRenderEngine\RenderPass\EffectPass.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\RenderPass\FirstPersonPass.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\RenderPass\FxaaPass.h" />
+    <ClInclude Include="source\include\VulkanRenderEngine\RenderPass\SmaaPass.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\RenderPass\GeometryPass.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\RenderPass\GlobalPostProcessPass.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\RenderPass\HZBPass.h" />
@@ -346,6 +347,7 @@
     <ClCompile Include="source\src\VulkanRenderEngine\RenderPass\CombinPass.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\RenderPass\EffectPass.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\RenderPass\FxaaPass.cpp" />
+    <ClCompile Include="source\src\VulkanRenderEngine\RenderPass\SmaaPass.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\RenderPass\GeometryPass.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\RenderPass\GlobalPostProcessPass.cpp" />
     <ClCompile Include="source\src\VulkanRenderEngine\RenderPass\HZBPass.cpp" />

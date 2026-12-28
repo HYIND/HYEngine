@@ -18,6 +18,7 @@ struct Scene3DRenderOption
 		None = 0,
 		FXAALow = 1,
 		FXAAHigh = 2,
+		SMAA = 3,		// SMAA 1x（Luma 边缘检测 + AreaTex/SearchTex，三个 compute pass）
 	};
 
 	struct RayTraceGeneralParams {

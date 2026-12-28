@@ -154,6 +154,7 @@ void VKRenderer3D::Init_Internal()
 		PassTask<CombinPass> combinTask;
 		PassTask<GlobalPostProcessPass> postProcessTask;
 		PassTask<FxaaPass> fxaaTask;
+		PassTask<SmaaPass> smaaTask;
 		PassTask<AutoExposurePass> autoExposureTask;
 		PassTask<PreCalculatePass> preCalculateTask;
 
@@ -167,6 +168,13 @@ void VKRenderer3D::Init_Internal()
 			postProcessTask = pool.Submit([] { return std::make_unique<GlobalPostProcessPass>("shader/postprocess/globalpostprocess.comp"); });
 		if (!_fxaaPass)
 			fxaaTask = pool.Submit([] { return std::make_unique<FxaaPass>("shader/postprocess/fxaa_low.comp", "shader/postprocess/fxaa_high.comp"); });
+		if (!_smaaPass)
+			smaaTask = pool.Submit([] {
+			return std::make_unique<SmaaPass>(
+				"shader/smaa/smaa_edge_detection.comp",
+				"shader/smaa/smaa_blending_weight.comp",
+				"shader/smaa/smaa_neighborhood_blending.comp");
+				});
 		if (!_autoExposurePass)
 			autoExposureTask = pool.Submit([] {
 			return std::make_unique<AutoExposurePass>(
@@ -182,6 +190,7 @@ void VKRenderer3D::Init_Internal()
 		if (combinTask) _combinPass = combinTask->get();
 		if (postProcessTask) _globalPostProcessPass = postProcessTask->get();
 		if (fxaaTask) _fxaaPass = fxaaTask->get();
+		if (smaaTask) _smaaPass = smaaTask->get();
 		if (autoExposureTask) _autoExposurePass = autoExposureTask->get();
 		if (preCalculateTask) _preCalculatePass = preCalculateTask->get();
 	}
@@ -1557,7 +1566,9 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 				const auto aaMode = option.antiAliasingMode;
 				const FxaaPass::Quality fxaaQuality = aaMode == Scene3DRenderOption::AntiAliasingMode::FXAAHigh ? FxaaPass::Quality::High : FxaaPass::Quality::Low;
 				const bool fxaaEnabled = (aaMode == Scene3DRenderOption::AntiAliasingMode::FXAALow || aaMode == Scene3DRenderOption::AntiAliasingMode::FXAAHigh) && _fxaaPass && _fxaaPass->IsValid(fxaaQuality);
-				const bool ldrNeedsCreate = fxaaEnabled
+				const bool smaaEnabled = aaMode == Scene3DRenderOption::AntiAliasingMode::SMAA && _smaaPass && _smaaPass->IsValid();
+				const bool aaEnabled = fxaaEnabled || smaaEnabled;
+				const bool ldrNeedsCreate = aaEnabled
 					&& (!renderTarget->ldrColorBuffer
 						|| renderTarget->ldrColorBuffer->GetWidth() != scr_width
 						|| renderTarget->ldrColorBuffer->GetHeight() != scr_height);
@@ -1578,7 +1589,7 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 				{
 					RenderProfileScope scope(profile, RenderProfileStep::PostProcess);
 					_globalPostProcessPass->Draw(
-						fxaaEnabled ? renderTarget->ldrColorBuffer : job.finalColor,
+						aaEnabled ? renderTarget->ldrColorBuffer : job.finalColor,
 						renderTarget->combinColorBuffer, renderTarget->bloomMipBuffers[0], renderTarget->localExposureMap,
 						option.flags.bloomOn, option.flags.gammaOn, false,
 						option.bloomParams.intensity,
@@ -1586,6 +1597,8 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 					);
 					if (fxaaEnabled)
 						_fxaaPass->Draw(job.finalColor, renderTarget->ldrColorBuffer, fxaaQuality);
+					else if (smaaEnabled)
+						_smaaPass->Draw(job.finalColor, renderTarget->ldrColorBuffer);
 				}
 
 				// 编辑器选中描边

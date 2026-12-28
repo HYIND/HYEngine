@@ -82,7 +82,7 @@ namespace UI
 			{ Setting3DRTGION, "enabled = RTGI 开关（引擎不做互斥，直接赋值）" },
 			{ Setting3DVolumeLightOn, "enabled = 指数高度雾中的体积光开关（exponentialHeightFogParams.volumeFogOn）" },
 			{ Setting3DGammaOn, "enabled = Gamma 校正开关" },
-			{ Setting3DAntiAliasingMode, "value = 抗锯齿模式（0 = None 关闭，1 = FXAA Low，2 = FXAA High）" },
+			{ Setting3DAntiAliasingMode, "value = 抗锯齿模式（0 = None 关闭，1 = FXAA Low，2 = FXAA High，3 = SMAA）" },
 			{ Setting3DDDGIProbeDrawOn, "enabled = DDGI 探针可视化开关（调试）" },
 			{ Setting3DDrawTransparent, "enabled = 半透明物体绘制开关" },
 			{ Setting3DSkyboxOn, "enabled = 天空盒开关" },

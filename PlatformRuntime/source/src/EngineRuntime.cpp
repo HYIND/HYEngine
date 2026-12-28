@@ -2012,7 +2012,7 @@ void EngineRuntime::ApplyEngineCommand(const UI::Message& message, UI::Message& 
 			if (!message.Find("value"))
 				return;
 			const int mode = static_cast<int>(message.GetInteger("value"));
-			if (mode < 0 || mode > static_cast<int>(Scene3DRenderOption::AntiAliasingMode::FXAAHigh))
+			if (mode < 0 || mode > static_cast<int>(Scene3DRenderOption::AntiAliasingMode::SMAA))
 				return;
 			option.antiAliasingMode = static_cast<Scene3DRenderOption::AntiAliasingMode>(mode);
 		}

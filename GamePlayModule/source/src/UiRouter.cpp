@@ -545,7 +545,7 @@ void UiRouter::Handle(const UI::UiEvent& event, World& world)
 	if (command == "settings.volume_light") { setRenderToggle(&UserSettings::SetVolumeLightOn); return; }
 	if (command == "settings.fxaa")
 	{
-		// 抗锯齿模式：0 = None，1 = FXAA Low，2 = FXAA High。与渲染开关一样立即下发并刷新界面。
+		// 抗锯齿模式：0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA。与渲染开关一样立即下发并刷新界面。
 		settings.SetFXAAMode(static_cast<int>(std::lround(event.value)));
 		ApplyAndSaveSettings();
 		if (m_services)

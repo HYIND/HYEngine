@@ -1,0 +1,72 @@
+#version 450 core
+
+// SMAA 1x - Pass 3：邻域混合
+// 移植自官方 SMAA.hlsl（SMAANeighborhoodBlendingPS / SMAANeighborhoodBlendingVS，
+// MIT License，Jorge Jimenez 等）。
+// 输入：最终 LDR 颜色（RGBA8，Gamma 编码）+ blendTex（RGBA8，Linear / Clamp）
+// 输出：抗锯齿后的最终画面。
+// 权重直接作为亚像素 UV 位移，借双线性滤波把当前像素与邻居按面积比例混合。
+
+#ifndef work_size_x
+#define work_size_x 16
+#endif
+#ifndef work_size_y
+#define work_size_y 16
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
+
+layout(binding = 0, rgba8) uniform image2D outColor;
+layout(binding = 1) uniform sampler2D blendTex;
+layout(binding = 2) uniform sampler2D colorTex;
+
+void main()
+{
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outColor);
+    if (coord.x >= size.x || coord.y >= size.y)
+        return;
+
+    vec4 rt = vec4(1.0 / vec2(size), vec2(size));
+    vec2 texcoord = (vec2(coord) + 0.5) * rt.xy;
+
+    // 与官方 SMAANeighborhoodBlendingVS 相同的偏移：右邻 / 下邻
+    vec4 offset = fma(rt.xyxy, vec4(1.0, 0.0, 0.0, 1.0), texcoord.xyxy);
+
+    // 取当前像素的四方向混合权重（R=右、G=上、B=左、A=下）
+    vec4 a;
+    a.x = textureLod(blendTex, offset.xy, 0.0).a; // Right：右邻记录给当前像素的 A
+    a.y = textureLod(blendTex, offset.zw, 0.0).g; // Top：上邻记录给当前像素的 G
+    vec4 own = textureLod(blendTex, texcoord, 0.0);
+    a.w = own.x; // Bottom：自身 R（HLSL: a.wz = sample.xz）
+    a.z = own.z; // Left：自身 B
+
+    // 四个方向都没有权重：原样输出
+    if (dot(a, vec4(1.0)) < 1e-5)
+    {
+        imageStore(outColor, coord, texelFetch(colorTex, coord, 0));
+        return;
+    }
+
+    // 取主导轴：max(水平两侧) > max(垂直两侧)
+    bool h = max(a.x, a.z) > max(a.y, a.w);
+
+    // 未归一化权重当亚像素位移；归一化后的权重用于合并两次采样
+    vec4 blendingOffset = vec4(0.0, a.y, 0.0, a.w);
+    vec2 blendingWeight = a.yw;
+    if (h)
+    {
+        blendingOffset = vec4(a.x, 0.0, a.z, 0.0);
+        blendingWeight = a.xz;
+    }
+    blendingWeight /= dot(blendingWeight, vec2(1.0));
+
+    // 偏移方向：xy 正方向给 a.x / a.y，zw 负方向给 a.z / a.w
+    vec4 blendingCoord = fma(blendingOffset, vec4(rt.xy, -rt.xy), texcoord.xyxy);
+
+    // 借双线性滤波，一次采样同时完成「定位邻居 + 按面积插值」
+    vec4 color = blendingWeight.x * textureLod(colorTex, blendingCoord.xy, 0.0);
+    color += blendingWeight.y * textureLod(colorTex, blendingCoord.zw, 0.0);
+
+    imageStore(outColor, coord, color);
+}

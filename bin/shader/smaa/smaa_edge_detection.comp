@@ -1,0 +1,77 @@
+#version 450 core
+
+// SMAA 1x - Pass 1：Luma 边缘检测
+// 移植自官方 SMAA.hlsl（SMAALumaEdgeDetectionPS，MIT License，Jorge Jimenez 等）。
+// 输入：已完成色调映射 + Gamma 编码的 LDR 颜色（非 sRGB 视图，RGBA8）。
+// 输出：edgesTex，R = 西向（左边）有边，G = 北向（上边）有边，取值 0 / 1。
+// 点采样 + Clamp：用 texelFetch + 坐标夹取等价实现官方 PointSampler/Clamp。
+
+#ifndef work_size_x
+#define work_size_x 16
+#endif
+#ifndef work_size_y
+#define work_size_y 16
+#endif
+
+layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in;
+
+layout(binding = 0, rgba8) uniform image2D outEdges;
+layout(binding = 1) uniform sampler2D colorTex;
+
+const float SMAA_THRESHOLD = 0.1;
+const float SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR = 2.0;
+
+ivec2 ClampCoord(ivec2 p, ivec2 size)
+{
+    return clamp(p, ivec2(0), size - ivec2(1));
+}
+
+float Luma(ivec2 p, ivec2 size)
+{
+    const vec3 weights = vec3(0.2126, 0.7152, 0.0722);
+    vec3 c = texelFetch(colorTex, ClampCoord(p, size), 0).rgb;
+    return dot(c, weights);
+}
+
+void main()
+{
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outEdges);
+    if (coord.x >= size.x || coord.y >= size.y)
+        return;
+
+    float L = Luma(coord, size);
+    float Lleft = Luma(coord + ivec2(-1, 0), size);
+    float Ltop = Luma(coord + ivec2(0, -1), size);
+
+    // 一阶差（左 / 上），先按阈值筛出候选边
+    vec2 delta;
+    delta.x = abs(L - Lleft);
+    delta.y = abs(L - Ltop);
+    vec2 edges = step(vec2(SMAA_THRESHOLD), delta);
+
+    // 官方这里 discard（像素留为清屏值 0）；compute 没有 discard，直接写 0 早退
+    if (dot(edges, vec2(1.0)) == 0.0)
+    {
+        imageStore(outEdges, coord, vec4(0.0));
+        return;
+    }
+
+    // 一阶差（右 / 下）
+    float Lright = Luma(coord + ivec2(1, 0), size);
+    float Lbottom = Luma(coord + ivec2(0, 1), size);
+    vec2 deltaRightBottom = abs(L - vec2(Lright, Lbottom));
+    vec2 maxDelta = max(delta, deltaRightBottom);
+
+    // 距离 2 格的差（左左 / 上上），用来抬高局部对比度自适应阈值
+    float Lleftleft = Luma(coord + ivec2(-2, 0), size);
+    float Ltoptop = Luma(coord + ivec2(0, -2), size);
+    vec2 deltaFar = abs(vec2(Lleft, Ltop) - vec2(Lleftleft, Ltoptop));
+    maxDelta = max(maxDelta, deltaFar);
+    float finalDelta = max(maxDelta.x, maxDelta.y);
+
+    // 局部对比度自适应：一阶差必须 >= 0.5 * 局部最大差
+    edges *= step(finalDelta, SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR * delta);
+
+    imageStore(outEdges, coord, vec4(edges, 0.0, 0.0));
+}

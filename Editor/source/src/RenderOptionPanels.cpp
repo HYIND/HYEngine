@@ -167,7 +167,7 @@ namespace
 		{
 			ImGui::PushID("PostProcessAntiAliasing");
 			int antiAliasingMode = static_cast<int>(option.antiAliasingMode);
-			const char* modeNames[] = { "None（关闭）", "FXAA Low", "FXAA High" };
+			const char* modeNames[] = { "None（关闭）", "FXAA Low", "FXAA High", "SMAA" };
 			if (ImGui::Combo("模式", &antiAliasingMode, modeNames, IM_ARRAYSIZE(modeNames)))
 			{
 				option.antiAliasingMode = static_cast<Scene3DRenderOption::AntiAliasingMode>(antiAliasingMode);
