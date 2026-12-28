@@ -24,6 +24,9 @@ public:
 	bool Initialize(Render::Renderer& renderer, std::string* error = nullptr);
 	void Shutdown();
 
+	// 显示分辨率变化时按新尺寸重建共享纹理；调用前必须持有 PausePresentScope
+	bool ResizeSharedTexture(uint32_t width, uint32_t height);
+
 	// 等引擎产出一帧 → blit 到共享纹理 → AcquireSync → CopyResource 到后台缓冲 → Present
 	void PresentFrame() const;
 

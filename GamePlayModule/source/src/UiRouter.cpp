@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <windows.h>
 
 #include <nlohmann/json.hpp>
 
@@ -32,9 +33,78 @@ namespace
 		"settings.tab_video", "settings.tab_audio", "settings.tab_game", "settings.back",
 		"settings.fps", "settings.master_volume", "settings.music_volume", "settings.sound_volume",
 		"settings.mouse_sensitivity", "settings.fov", "settings.ads_mode",
+		"settings.display_mode", "settings.resolution",
 		"settings.bloom", "settings.ssr", "settings.ssgi", "settings.ddgi", "settings.rtr", "settings.rtgi",
 		"settings.volume_light", "settings.fxaa",
 	};
+
+	std::wstring GetCurrentDisplayDevice()
+	{
+		MONITORINFOEXW info{};
+		info.cbSize = sizeof(info);
+		const HMONITOR monitor = ::MonitorFromWindow(::GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
+		return ::GetMonitorInfoW(monitor, &info) ? std::wstring(info.szDevice) : std::wstring();
+	}
+
+	std::pair<int, int> GetDesktopResolution()
+	{
+		DEVMODEW dm{};
+		dm.dmSize = sizeof(dm);
+		const std::wstring device = GetCurrentDisplayDevice();
+		if (::EnumDisplaySettingsW(device.empty() ? nullptr : device.c_str(), ENUM_CURRENT_SETTINGS, &dm))
+			return { static_cast<int>(dm.dmPelsWidth), static_cast<int>(dm.dmPelsHeight) };
+		return { 1600, 900 };
+	}
+
+	// 以当前显示器原生分辨率为基准，筛选系统支持的同宽高比档位（不小于原生一半），
+	// 去掉近似重复项并按宽/高降序；换屏或 4K/超宽屏都能自动适配。
+	std::vector<std::pair<int, int>> EnumerateDisplayResolutions()
+	{
+		const auto desktop = GetDesktopResolution();
+		const float nativeAspect = static_cast<float>(desktop.first) / static_cast<float>(desktop.second);
+		const int minWidth = std::min(desktop.first, std::max(1280, desktop.first / 2));
+		const int minHeight = std::min(desktop.second, std::max(720, desktop.second / 2));
+
+		const std::wstring device = GetCurrentDisplayDevice();
+		const wchar_t* deviceName = device.empty() ? nullptr : device.c_str();
+		std::vector<std::pair<int, int>> modes;
+		DEVMODEW dm{};
+		dm.dmSize = sizeof(dm);
+		for (DWORD i = 0; ::EnumDisplaySettingsW(deviceName, i, &dm); ++i)
+		{
+			const int w = static_cast<int>(dm.dmPelsWidth);
+			const int h = static_cast<int>(dm.dmPelsHeight);
+			if (w < minWidth || h < minHeight || w > desktop.first || h > desktop.second)
+				continue;
+			const float aspect = static_cast<float>(w) / static_cast<float>(h);
+			if (std::abs(aspect - nativeAspect) / nativeAspect > 0.02f)
+				continue;
+			modes.emplace_back(w, h);
+		}
+		std::sort(modes.begin(), modes.end(), [](const auto& a, const auto& b) {
+			return a.first != b.first ? a.first > b.first : a.second > b.second;
+		});
+		// 宽高各相差不到 5% 的近似模式（如 1366×768 与 1360×768）只保留较大的一档
+		std::vector<std::pair<int, int>> filtered;
+		for (const auto& mode : modes)
+		{
+			const bool nearDuplicate = std::any_of(filtered.begin(), filtered.end(), [&mode](const auto& kept) {
+				return std::abs(kept.first - mode.first) < kept.first * 0.05f
+					&& std::abs(kept.second - mode.second) < kept.second * 0.05f;
+			});
+			if (!nearDuplicate)
+				filtered.push_back(mode);
+		}
+		// 原生分辨率始终排首位（枚举表缺失时也保证有一项可选）
+		if (filtered.empty() || filtered.front() != desktop)
+		{
+			auto it = std::find(filtered.begin(), filtered.end(), desktop);
+			if (it != filtered.end())
+				filtered.erase(it);
+			filtered.insert(filtered.begin(), desktop);
+		}
+		return filtered;
+	}
 }
 
 UiRouter& GetUiRouter()
@@ -224,6 +294,44 @@ void UiRouter::SyncSettingsValues(World& world) const
 	doc.Get("MouseSensitivity").SetValue(settings.MouseSensitivity());
 	doc.Get("CameraFov").SetValue(static_cast<float>(settings.CameraFov()));
 	doc.Get("AdsModeCombo").SetValue(static_cast<float>(settings.AdsMode()));
+	doc.Get("DisplayModeCombo").SetValue(static_cast<float>(settings.DisplayMode()));
+	// 无边框全屏跟随显示器原生分辨率，此时分辨率选择置灰
+	doc.Get("ResolutionCombo").SetEnabled(settings.DisplayMode() == 0);
+
+	// 分辨率选项运行时按当前显示器能力填充，选中值用列表下标
+	m_resolutionOptions = EnumerateDisplayResolutions();
+	std::vector<UI::UiOption> resolutionOptions;
+	resolutionOptions.reserve(m_resolutionOptions.size());
+	int resolutionIndex = -1;
+	for (size_t i = 0; i < m_resolutionOptions.size(); ++i)
+	{
+		const auto [w, h] = m_resolutionOptions[i];
+		UI::UiOption option;
+		option.text = std::to_string(w) + "×" + std::to_string(h) + (i == 0 ? "（原生）" : "");
+		option.value = static_cast<int>(i);
+		resolutionOptions.push_back(std::move(option));
+		if (w == settings.ResolutionWidth() && h == settings.ResolutionHeight())
+			resolutionIndex = static_cast<int>(i);
+	}
+	doc.Get("ResolutionCombo").SetOptions(std::move(resolutionOptions));
+
+	if (resolutionIndex < 0 && !m_resolutionOptions.empty())
+	{
+		// 旧配置或换屏后分辨率不在当前显示器支持列表里：回退到桌面原生并同步回设置
+		const auto desktop = GetDesktopResolution();
+		GetUserSettings().SetResolution(desktop.first, desktop.second);
+		for (size_t i = 0; i < m_resolutionOptions.size(); ++i)
+		{
+			if (m_resolutionOptions[i] == desktop)
+			{
+				resolutionIndex = static_cast<int>(i);
+				break;
+			}
+		}
+		if (resolutionIndex < 0)
+			resolutionIndex = 0;
+	}
+	doc.Get("ResolutionCombo").SetValue(static_cast<float>(resolutionIndex));
 
 	// 开关显示只看「玩家请求态」（场景基线 + 玩家覆盖），不回读引擎生效态：
 	// 引擎里的值已经被优先级收敛过，拿它回显会把被压掉的场景开关显示成关闭。
@@ -524,6 +632,30 @@ void UiRouter::Handle(const UI::UiEvent& event, World& world)
 		// 机瞄切换方式：0 = 按住右键，1 = 右键点击切换。WeaponSystem 每帧读取，无需推送到实体。
 		settings.SetAdsMode(static_cast<int>(std::lround(event.value)));
 		ApplyAndSaveSettings();
+		return;
+	}
+	if (command == "settings.display_mode")
+	{
+		// 0 = 窗口化，1 = 全屏（无边框）；窗口由 Game 宿主创建，经消息总线转交执行。
+		settings.SetDisplayMode(static_cast<int>(std::lround(event.value)));
+		ApplyAndSaveSettings();
+		if (m_services)
+			settings.ApplyDisplaySettings(*m_services);
+		SyncSettingsValues(world);
+		return;
+	}
+	if (command == "settings.resolution")
+	{
+		// 选项在打开设置页时按显示器动态枚举，这里按下标解析出实际宽高
+		const int index = static_cast<int>(std::lround(event.value));
+		if (index >= 0 && index < static_cast<int>(m_resolutionOptions.size()))
+		{
+			settings.SetResolution(m_resolutionOptions[index].first, m_resolutionOptions[index].second);
+			ApplyAndSaveSettings();
+			if (m_services)
+				settings.ApplyDisplaySettings(*m_services);
+		}
+		SyncSettingsValues(world);
 		return;
 	}
 

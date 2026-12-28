@@ -1,6 +1,8 @@
 #pragma once
 
 #include <string>
+#include <utility>
+#include <vector>
 
 class World;
 namespace UI { struct UiEvent; struct Message; }
@@ -83,6 +85,8 @@ private:
 	int m_activeTab = 0;   // 0 视频 / 1 音频 / 2 游戏
 	// 回到玩法后抑制左键开火，直到看到一次左键松开；切场景在 OnWorldStarted 里清零。
 	bool m_suppressFireUntilRelease = false;
+	// 当前显示器支持的分辨率列表（打开设置页时动态枚举），下标即 ResolutionCombo 的选项值
+	mutable std::vector<std::pair<int, int>> m_resolutionOptions;
 };
 
 // 模块内单例：GamePlayModule 初始化时注册命令；DemoBootstrapSystem 在场景首帧通知世界已启动。

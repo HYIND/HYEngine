@@ -1,10 +1,29 @@
 #include "RenderProcess.h"
 #include "GeneralManager/RenderManager.h"
+#include <atomic>
 #include <chrono>
+#include <mutex>
 #include <thread>
 #include "GameEngine.h"
 
 std::thread::id render_thread_id;
+
+namespace
+{
+	std::atomic<bool> s_pausePresent{ false };
+	std::mutex s_presentGate;
+}
+
+PausePresentScope::PausePresentScope()
+{
+	s_pausePresent.store(true, std::memory_order_release);
+	_lock = std::unique_lock<std::mutex>(s_presentGate);
+}
+
+PausePresentScope::~PausePresentScope()
+{
+	s_pausePresent.store(false, std::memory_order_release);
+}
 
 class InitRenderManager
 {
@@ -99,8 +118,16 @@ void RenderLoop(bool* shouldStopRenderThread)
 	{
 		auto start = Tool::GetTimestampMircoseconds();
 
-		if (renderer && bridge)
-			bridge->PresentFrame();
+		if (s_pausePresent.load(std::memory_order_acquire))
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			continue;
+		}
+		{
+			std::lock_guard<std::mutex> lock(s_presentGate);
+			if (!s_pausePresent.load(std::memory_order_acquire) && renderer && bridge)
+				bridge->PresentFrame();
+		}
 
 		fpsprinter.PushFrame(Tool::GetTimestampMircoseconds() - start);
 		if (fpsprinter.IsTimeAccumulatorTo(500000))

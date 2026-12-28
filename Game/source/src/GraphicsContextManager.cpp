@@ -192,3 +192,19 @@ bool GraphicsContextManager::InitSharedGraphicsContext()
 	init = true;
 	return true;
 }
+
+bool GraphicsContextManager::ResizeSwapChain(uint32_t width, uint32_t height)
+{
+	if (!g_pSwapChain || width == 0 || height == 0)
+		return false;
+
+	DXGI_SWAP_CHAIN_DESC1 desc{};
+	if (FAILED(g_pSwapChain->GetDesc1(&desc)))
+		return false;
+
+	if (desc.Width == width && desc.Height == height)
+		return true;
+
+	return SUCCEEDED(g_pSwapChain->ResizeBuffers(
+		desc.BufferCount, width, height, desc.Format, desc.Flags));
+}

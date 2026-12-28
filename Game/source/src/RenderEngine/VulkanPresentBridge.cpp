@@ -46,6 +46,22 @@ bool VulkanPresentBridge::Initialize(Render::Renderer& renderer, std::string* er
 	return true;
 }
 
+bool VulkanPresentBridge::ResizeSharedTexture(uint32_t width, uint32_t height)
+{
+	if (!g_pD3DDevice || width == 0 || height == 0)
+		return false;
+	if (_sharedTexture && _sharedTexture->width == width && _sharedTexture->height == height)
+		return true;
+
+	if (_sharedTexture)
+	{
+		ReleaseSharedTexture(_sharedTexture.get());
+		_sharedTexture.reset();
+	}
+	_sharedTexture = CreateSharedTexture(g_pD3DDevice, width, height, DXGI_FORMAT_B8G8R8A8_UNORM);
+	return _sharedTexture != nullptr;
+}
+
 void VulkanPresentBridge::Shutdown()
 {
 	_ready = false;

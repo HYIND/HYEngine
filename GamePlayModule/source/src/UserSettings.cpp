@@ -66,6 +66,9 @@ void UserSettings::Load(const TCHAR* path)
 	m_mouseSensitivity = std::clamp(ReadInt(path, _T("Game"), _T("MouseSensitivity"), 8), 1, 50) / 100.0f;
 	m_cameraFov = std::clamp(ReadInt(path, _T("Game"), _T("CameraFov"), 80), 60, 110);
 	m_adsMode = std::clamp(ReadInt(path, _T("Game"), _T("AdsMode"), 0), 0, 1);
+	m_displayMode = std::clamp(ReadInt(path, _T("Video"), _T("DisplayMode"), 0), 0, 1);
+	m_resWidth = std::clamp(ReadInt(path, _T("Video"), _T("ResWidth"), 1600), 640, 3840);
+	m_resHeight = std::clamp(ReadInt(path, _T("Video"), _T("ResHeight"), 900), 360, 2160);
 	m_bloomOn = ReadOption(path, _T("BloomOn"));
 	m_ssrOn = ReadOption(path, _T("SSROn"));
 	m_ssgiOn = ReadOption(path, _T("SSGIOn"));
@@ -89,6 +92,9 @@ bool UserSettings::Save(const TCHAR* path) const
 	ok = WriteInt(path, _T("Game"), _T("MouseSensitivity"), static_cast<int>(std::lround(m_mouseSensitivity * 100.0f))) && ok;
 	ok = WriteInt(path, _T("Game"), _T("CameraFov"), m_cameraFov) && ok;
 	ok = WriteInt(path, _T("Game"), _T("AdsMode"), m_adsMode) && ok;
+	ok = WriteInt(path, _T("Video"), _T("DisplayMode"), m_displayMode) && ok;
+	ok = WriteInt(path, _T("Video"), _T("ResWidth"), m_resWidth) && ok;
+	ok = WriteInt(path, _T("Video"), _T("ResHeight"), m_resHeight) && ok;
 	ok = WriteOption(path, _T("BloomOn"), m_bloomOn) && ok;
 	ok = WriteOption(path, _T("SSROn"), m_ssrOn) && ok;
 	ok = WriteOption(path, _T("SSGIOn"), m_ssgiOn) && ok;
@@ -147,6 +153,29 @@ void UserSettings::SetCameraFov(int fov)
 void UserSettings::SetAdsMode(int mode)
 {
 	m_adsMode = std::clamp(mode, 0, 1);
+}
+
+void UserSettings::SetDisplayMode(int mode)
+{
+	m_displayMode = std::clamp(mode, 0, 1);
+}
+
+void UserSettings::SetResolution(int width, int height)
+{
+	m_resWidth = std::clamp(width, 640, 3840);
+	m_resHeight = std::clamp(height, 360, 2160);
+}
+
+
+void UserSettings::ApplyDisplaySettings(const NComponentCodec::ModuleHostServices& services) const
+{
+	// 经过引擎消息总线转交 Game 宿主；Editor 宿主未订阅该 topic 时不会有任何副作用。
+	UI::Message message;
+	message.topic = "host.display_settings";
+	message.Set("mode", m_displayMode);
+	message.Set("width", m_resWidth);
+	message.Set("height", m_resHeight);
+	services.Post(message);
 }
 
 void UserSettings::SetBloomOn(int enabled) { m_bloomOn = ClampOption(enabled); }

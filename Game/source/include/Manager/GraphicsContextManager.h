@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 
 #include <d3d11.h>
 #include <d3d11_1.h>
@@ -39,6 +40,10 @@ public:
 
 	// 图形上下文：D3D11 设备（带 BGRA 支持）+ 交换链 + D2D/DWrite/WIC。
 	bool InitSharedGraphicsContext();
+
+	// 切换显示分辨率时重建交换链后台缓冲，保留原有 BufferCount / Format / ALLOW_TEARING 标志。
+	// 调用前必须确保 PresentFrame 已暂停且后台缓冲引用已全部释放。
+	bool ResizeSwapChain(uint32_t width, uint32_t height);
 
 private:
 	GraphicsContextManager();

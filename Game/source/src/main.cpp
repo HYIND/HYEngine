@@ -10,8 +10,13 @@
 #include "GeneralManager/RenderManager.h"
 #include "GeneralManager/FocusManager.h"
 #include "GeneralManager/WindowHandleManager.h"
+#include "UI/MessageBus.h"
 
 #include "BusyLoaderDialog.h"
+
+#include <algorithm>
+#include <cmath>
+#include <mutex>
 
 #define MAX_LOADSTRING 100
 
@@ -110,6 +115,201 @@ INT_PTR CALLBACK    Pause(HWND, UINT, WPARAM, LPARAM);
 INT_PTR CALLBACK    Return(HWND, UINT, WPARAM, LPARAM);
 BOOL CALLBACK GetID_Proc(HWND, UINT, WPARAM, LPARAM);
 
+namespace { void SyncInputViewport(HWND hWnd); }
+namespace MouseCapture { void RefreshClip(HWND hWnd); }
+
+// 显示模式与分辨率：仅 Game 宿主负责执行，引擎侧 Renderer 已有完整的 ResizeRenderTarget。
+// 模式 0 = 窗口化（按预设档位），1 = 全屏（WS_POPUP 无边框，跟随显示器原生分辨率，不置顶）。
+namespace DisplaySettings
+{
+	enum Mode : int
+	{
+		Windowed = 0,
+		BorderlessFullscreen = 1,
+	};
+
+	constexpr const wchar_t* kIniPath = L"./HYOption.ini";
+	constexpr const char* kMessageTopic = "host.display_settings";
+
+	struct Config
+	{
+		int mode = Windowed;
+		int width = 1600;
+		int height = 900;
+	};
+
+	Config s_current;
+	std::mutex s_requestMutex;
+	Config s_pending;
+	bool s_hasPending = false;
+
+	Config LoadFromFile()
+	{
+		Config cfg;
+		cfg.mode = ::GetPrivateProfileIntW(L"Video", L"DisplayMode", Windowed, kIniPath) == BorderlessFullscreen
+			? BorderlessFullscreen : Windowed;
+		cfg.width = std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"Video", L"ResWidth", 1600, kIniPath)), 640, 3840);
+		cfg.height = std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"Video", L"ResHeight", 900, kIniPath)), 360, 2160);
+		// 换屏后旧配置可能大于当前桌面或与新屏宽高比不符：整体回退到桌面原生，避免画面拉伸或开到屏幕外
+		MONITORINFOEXW monitorInfo{};
+		monitorInfo.cbSize = sizeof(monitorInfo);
+		if (::GetMonitorInfoW(::MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &monitorInfo))
+		{
+			DEVMODEW dm{};
+			dm.dmSize = sizeof(dm);
+			if (::EnumDisplaySettingsW(monitorInfo.szDevice, ENUM_CURRENT_SETTINGS, &dm))
+			{
+				const int nativeW = static_cast<int>(dm.dmPelsWidth);
+				const int nativeH = static_cast<int>(dm.dmPelsHeight);
+				const float savedAspect = static_cast<float>(cfg.width) / static_cast<float>(cfg.height);
+				const float nativeAspect = static_cast<float>(nativeW) / static_cast<float>(nativeH);
+				if (cfg.width > nativeW || cfg.height > nativeH
+					|| std::abs(savedAspect - nativeAspect) / nativeAspect > 0.02f)
+				{
+					cfg.width = nativeW;
+					cfg.height = nativeH;
+				}
+			}
+		}
+		return cfg;
+	}
+
+	void SetCurrent(const Config& cfg) { s_current = cfg; }
+
+	DWORD StyleForMode(int mode)
+	{
+		if (mode == BorderlessFullscreen)
+			return WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN;
+		return WS_VISIBLE | (WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX)) | WS_CLIPCHILDREN;
+	}
+
+	DWORD ExStyleForMode(int)
+	{
+		// WS_EX_APPWINDOW：无边框全屏下保留任务栏按钮与 Alt-Tab；刻意不设 WS_EX_TOPMOST。
+		return WS_EX_APPWINDOW;
+	}
+
+	MONITORINFO GetMonitor(HWND hWnd)
+	{
+		MONITORINFO info{};
+		info.cbSize = sizeof(info);
+		HMONITOR monitor = hWnd
+			? ::MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST)
+			: ::MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+		::GetMonitorInfoW(monitor, &info);
+		return info;
+	}
+
+	void ComputeWindowRect(HWND hWnd, int mode, int reqWidth, int reqHeight,
+		int& outX, int& outY, int& outOuterW, int& outOuterH,
+		int& outClientW, int& outClientH)
+	{
+		const MONITORINFO monitor = GetMonitor(hWnd);
+		const DWORD style = StyleForMode(mode);
+		const DWORD exStyle = ExStyleForMode(mode);
+
+		if (mode == BorderlessFullscreen)
+		{
+			outClientW = monitor.rcMonitor.right - monitor.rcMonitor.left;
+			outClientH = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+			outX = monitor.rcMonitor.left;
+			outY = monitor.rcMonitor.top;
+			outOuterW = outClientW;   // WS_POPUP 无边框，外框 = 客户区
+			outOuterH = outClientH;
+		}
+		else
+		{
+			outClientW = reqWidth;
+			outClientH = reqHeight;
+			RECT rect{ 0, 0, outClientW, outClientH };
+			::AdjustWindowRectEx(&rect, style, FALSE, exStyle);
+			outOuterW = rect.right - rect.left;
+			outOuterH = rect.bottom - rect.top;
+			const int workW = monitor.rcWork.right - monitor.rcWork.left;
+			const int workH = monitor.rcWork.bottom - monitor.rcWork.top;
+			// 档位大于工作区时保证标题栏不被顶出屏幕，尺寸本身不变（三处渲染尺寸仍严格一致）
+			outX = std::max(monitor.rcMonitor.left, monitor.rcWork.left + (workW - outOuterW) / 2);
+			outY = std::max(monitor.rcMonitor.top, monitor.rcWork.top + (workH - outOuterH) / 2);
+		}
+	}
+
+	void Request(int mode, int width, int height)
+	{
+		std::lock_guard<std::mutex> lock(s_requestMutex);
+		s_pending.mode = (mode == BorderlessFullscreen) ? BorderlessFullscreen : Windowed;
+		s_pending.width = std::clamp(width, 640, 3840);
+		s_pending.height = std::clamp(height, 360, 2160);
+		s_hasPending = true;
+	}
+
+	bool Take(Config& out)
+	{
+		std::lock_guard<std::mutex> lock(s_requestMutex);
+		if (!s_hasPending)
+			return false;
+		out = s_pending;
+		s_hasPending = false;
+		return true;
+	}
+
+	void RegisterMessageHandler()
+	{
+		GameEngine::Instance().Runtime().GetMessageBus().Register(
+			"GameHost", kMessageTopic,
+			[](const UI::Message& message, UI::Message&, World&)
+			{
+				Request(static_cast<int>(message.GetInteger("mode", Windowed)),
+					static_cast<int>(message.GetInteger("width", 1600)),
+					static_cast<int>(message.GetInteger("height", 900)));
+			});
+	}
+
+	// UI 线程调用：窗口样式/尺寸 → 交换链 → 共享纹理 → Vulkan 渲染目标，四处严格同尺寸。
+	bool Apply(HWND hWnd, int mode, int width, int height)
+	{
+		if (!hWnd || !GameEngine::Instance().IsInitialized())
+			return false;
+		auto* renderer = GameEngine::Instance().Runtime().GetRenderer();
+		auto bridge = RenderManager::Instance()->getVulkanBridge();
+		if (!renderer || !bridge || !renderer->HasRenderer())
+			return false;
+
+		int x = 0, y = 0, outerW = 0, outerH = 0, clientW = 0, clientH = 0;
+		ComputeWindowRect(hWnd, mode, width, height, x, y, outerW, outerH, clientW, clientH);
+
+		RECT currentRect{};
+		::GetClientRect(hWnd, &currentRect);
+		if (s_current.mode == mode
+			&& (currentRect.right - currentRect.left) == clientW
+			&& (currentRect.bottom - currentRect.top) == clientH)
+			return true;
+
+		// 停住出图桥，确保 ResizeBuffers / 共享纹理重建期间没有线程在读取它们
+		PausePresentScope pause;
+
+		::SetWindowLongPtrW(hWnd, GWL_STYLE, static_cast<LONG_PTR>(StyleForMode(mode)));
+		::SetWindowLongPtrW(hWnd, GWL_EXSTYLE, static_cast<LONG_PTR>(ExStyleForMode(mode)));
+		::SetWindowPos(hWnd, HWND_NOTOPMOST, x, y, outerW, outerH, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+
+		::GetClientRect(hWnd, &currentRect);
+		WINDOWHANDLEMANAGER->SetRect(currentRect);
+		SyncInputViewport(hWnd);
+		MouseCapture::RefreshClip(hWnd);
+
+		if (!GraphicsContextManager::Instance()->ResizeSwapChain(clientW, clientH))
+			return false;
+		if (!bridge->ResizeSharedTexture(static_cast<uint32_t>(clientW), static_cast<uint32_t>(clientH)))
+			return false;
+		renderer->ResizeRenderTarget(static_cast<uint32_t>(clientW), static_cast<uint32_t>(clientH));
+		if (renderer->GetRenderTargetWidth() != static_cast<uint32_t>(clientW)
+			|| renderer->GetRenderTargetHeight() != static_cast<uint32_t>(clientH))
+			return false;
+
+		s_current = { mode, clientW, clientH };
+		return true;
+	}
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 	_In_opt_ HINSTANCE hPrevInstance,
 	_In_ LPWSTR    lpCmdLine,
@@ -203,10 +403,17 @@ ATOM MyRegisterClass(HINSTANCE hInstance)
 BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 {
 	WINDOWHANDLEMANAGER->SetHinstance(hInstance);
-	HWND hWnd = CreateWindowW(szWindowClass, szTitle, WS_VISIBLE | WS_OVERLAPPEDWINDOW ^ WS_THICKFRAME ^ WS_MAXIMIZEBOX | WS_CLIPCHILDREN | WS_EX_COMPOSITED | WS_EX_LAYERED,
-		CW_USEDEFAULT, 0, 1600, 900, nullptr, nullptr, hInstance, nullptr);
-	if (!hWnd)
+	const DisplaySettings::Config cfg = DisplaySettings::LoadFromFile();
+	DisplaySettings::SetCurrent(cfg);
 
+	int x = 0, y = 0, outerW = 0, outerH = 0, clientW = 0, clientH = 0;
+	DisplaySettings::ComputeWindowRect(nullptr, cfg.mode, cfg.width, cfg.height,
+		x, y, outerW, outerH, clientW, clientH);
+
+	HWND hWnd = CreateWindowExW(DisplaySettings::ExStyleForMode(cfg.mode),
+		szWindowClass, szTitle, DisplaySettings::StyleForMode(cfg.mode),
+		x, y, outerW, outerH, nullptr, nullptr, hInstance, nullptr);
+	if (!hWnd)
 	{
 		return FALSE;
 	}
@@ -438,6 +645,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			break;
 		}
 
+		DisplaySettings::RegisterMessageHandler();
+
 		std::string openProjectError;
 		if (!GameEngine::Instance().Runtime().OpenProject("temp/project2/TestFPSDemo.project", &openProjectError))
 		{
@@ -515,6 +724,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				DestroyWindow(hWnd);
 				return 0;
 			}
+
+			// 设置面板提交的显示模式/分辨率请求在 UI 线程执行窗口与呈现资源重建
+			DisplaySettings::Config pendingDisplay;
+			if (DisplaySettings::Take(pendingDisplay))
+				DisplaySettings::Apply(hWnd, pendingDisplay.mode, pendingDisplay.width, pendingDisplay.height);
 
 			if (engineRuntime.HasPendingSceneChange())
 			{

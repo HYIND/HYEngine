@@ -48,6 +48,9 @@ public:
 	float MouseSensitivity() const { return m_mouseSensitivity; }
 	int CameraFov() const { return m_cameraFov; }
 	int AdsMode() const { return m_adsMode; }   // 0 = 按住右键机瞄，1 = 右键点击切换
+	int DisplayMode() const { return m_displayMode; }   // 0 = 窗口化，1 = 全屏（无边框）
+	int ResolutionWidth() const { return m_resWidth; }
+	int ResolutionHeight() const { return m_resHeight; }
 
 	// 渲染开关三态：-1 = 未设置（沿用场景 RenderOption），0 = 关，1 = 开。
 	int BloomOn() const { return m_bloomOn; }
@@ -66,6 +69,10 @@ public:
 	void SetMouseSensitivity(float sensitivity);
 	void SetCameraFov(int fov);
 	void SetAdsMode(int mode);
+	void SetDisplayMode(int mode);
+	void SetResolution(int width, int height);
+	// 把显示模式/分辨率请求发给 Game 宿主（窗口与交换链由宿主执行）；Editor 宿主未订阅时忽略。
+	void ApplyDisplaySettings(const NComponentCodec::ModuleHostServices& services) const;
 	void SetBloomOn(int enabled);
 	void SetSSROn(int enabled);
 	void SetSSGIOn(int enabled);
@@ -85,6 +92,9 @@ private:
 	float m_mouseSensitivity = 0.08f;  // 0.01 ~ 0.5，对应 Controller::mouseSensitivity（度/鼠标计数）
 	int m_cameraFov = 80;              // 60 ~ 110 度，对应主相机 CameraComponent::fov
 	int m_adsMode = 0;                 // 0 = 按住右键，1 = 点击切换（新字段追加在末尾，不改已有字段偏移）
+	int m_displayMode = 0;             // 0 = 窗口化，1 = 全屏（无边框）
+	int m_resWidth = 1600;             // 窗口化预设客户区宽度
+	int m_resHeight = 900;             // 窗口化预设客户区高度
 	int m_bloomOn = -1;
 	int m_ssrOn = -1;
 	int m_ssgiOn = -1;
