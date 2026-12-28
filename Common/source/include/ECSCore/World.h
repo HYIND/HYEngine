@@ -248,8 +248,8 @@ private:
 
 	std::unique_ptr<EventSystem> m_eventsystem;
 
-	float m_logicDeltaTime = 1000.f / 60.0f; // 60Hz逻辑更新（真实时间节拍）
-	float m_logicUnscaledAccumulator = 0.0f;
+	float m_logicDeltaTime = 1000.f / 60.0f;
+	float m_logicUnscaledAccumulator = 0.0f; // 预留，逻辑层已改可变步长，不再使用
 
 	float m_fixedDeltaTime = 1000.f / 60.0f; // 60Hz物理更新（真实时间节拍）
 	float m_fixedUnscaledAccumulator = 0.0f;

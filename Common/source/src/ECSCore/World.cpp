@@ -184,6 +184,11 @@ void World::update(float unscaledDeltaTime)
 	if (!m_isRunning)
 		return;
 
+	// 钳制单帧最大真实时间，避免长卡顿 / 切窗口后一次跳太久导致瞬移；
+	// 250ms 约等于 4 FPS，正常掉帧下运镜与玩法计时仍按真实时间推进。
+	constexpr float kMaxFrameDeltaMs = 250.0f;
+	unscaledDeltaTime = std::clamp(unscaledDeltaTime, 0.0f, kMaxFrameDeltaMs);
+
 	// 逻辑性能统计：窗口开着才挂 profile；结尾（含异常）统一收尾
 	std::shared_ptr<LogicFrameProfile> profile;
 	if (m_logicProfiler && m_logicProfiler->IsEnabled())
@@ -223,15 +228,9 @@ void World::update(float unscaledDeltaTime)
 	else
 		ProcessCommands();
 
-	m_logicUnscaledAccumulator += unscaledDeltaTime;
-	bool shouupdateLogic = m_logicUnscaledAccumulator >= m_logicDeltaTime;
-	if (shouupdateLogic)
-	{
-		m_logicUnscaledAccumulator -= m_logicDeltaTime;
-		const float logicStep = m_logicDeltaTime * timeScale;
-		m_systemManager->preUpdate(logicStep);
-		m_systemManager->update(logicStep);
-	}
+	// 逻辑层用钳制后的真实缩放时间推进：帧率无关，且严格遵守 timeScale
+	m_systemManager->preUpdate(scaledDeltaTime);
+	m_systemManager->update(scaledDeltaTime);
 
 	int fixedSteps = 0;
 	bool fixedCatchUp = false;
@@ -264,14 +263,11 @@ void World::update(float unscaledDeltaTime)
 		fixedSteps = iterations + (fixedCatchUp ? 1 : 0);
 	}
 
-	if (shouupdateLogic)
-	{
-		m_systemManager->postUpdate(m_logicDeltaTime * timeScale);
-	}
+	m_systemManager->postUpdate(scaledDeltaTime);
 
 	if (profile)
 	{
-		profile->logicUpdated = shouupdateLogic;
+		profile->logicUpdated = true;
 		profile->fixedSteps = fixedSteps;
 		profile->fixedCatchUp = fixedCatchUp;
 		profile->entityCount = getAllEntityCount();
