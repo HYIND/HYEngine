@@ -1328,17 +1328,23 @@ void VKRenderer3D::InitSceneRenderGraph()
 		.FrameLocal(ResourceData{ gDepthStencil, graphicsWriteLayout });
 
 	{
-		auto volumeResolution = glm::u32vec2(width, height);
+		// 散射链路（VolumeLut 散射步进 → TAA → Gauss）跑半分辨率，像素数与步进开销降到 1/4；
+		// 透射率按每个全分辨率像素自己的深度独立计算，保证物体/天空边缘准确。
+		auto scatterResolution = glm::u32vec2(std::max(1u, width / 2), std::max(1u, height / 2));
+		auto fullResolution = glm::u32vec2(width, height);
 		// 线性过滤：TAAFilter 的历史纹理会按 historyUV（带小数偏移）双线性采样；
-		// 其余消费方（TAA 当前帧、Gauss、VolumeCombine）都采在纹素中心，线性与最近无差别。
+		// VolumeCombine 用 scatterDepth 做深度感知双边上采样，避免物体像素采到「追踪天空」的散射。
 		// 与主画面 _taaHistoryColor 的 eLinear 保持一致，避免体积历史重投影吸附到整纹素。
-		auto scatterColorRes = resbuilder.CreateTexture(volumeResolution, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge, "");
-		auto tramsmittanceRes = resbuilder.CreateTexture(volumeResolution, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "");
+		auto scatterColorRes = resbuilder.CreateTexture(scatterResolution, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge, "");
+		// 半分辨率散射纹素实际使用的终点深度（原始非线性深度）：Combine 双边上采样据此剔除「追踪天空」的散射
+		auto scatterDepthRes = resbuilder.CreateTexture(scatterResolution, vk::Format::eR32Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "");
+		auto tramsmittanceRes = resbuilder.CreateTexture(fullResolution, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "");
 
-		// Lut 和 Combine 之间传递的三张图
+		// Lut 和 Combine 之间传递的四张图
 		auto volumeScatterColor = resbuilder.CreateTexture(scatterColorRes, "volumeLutNode_ScatterColor");
 		auto volumeTramsmittance = resbuilder.CreateTexture(tramsmittanceRes, "volumeLutNode_Tramsmittance");
 		auto volumeGaussScatterColor = resbuilder.CreateTexture(scatterColorRes, "volumeLutNode_GaussScatterColor");
+		auto volumeScatterDepth = resbuilder.CreateTexture(scatterDepthRes, "volumeLutNode_ScatterDepth");
 
 		volumeLutNode->SetRenderPass(P.volumeLut)
 			.Input(
@@ -1349,7 +1355,8 @@ void VKRenderer3D::InitSceneRenderGraph()
 			.Output(
 				ResourceData{ volumeScatterColor, computeWriteLayout },
 				ResourceData{ volumeTramsmittance, computeWriteLayout },
-				ResourceData{ volumeGaussScatterColor, computeReadLayout }
+				ResourceData{ volumeGaussScatterColor, computeReadLayout },
+				ResourceData{ volumeScatterDepth, computeWriteLayout }
 			)
 			.Temp(ResourceData{ resbuilder.CreateTexture(scatterColorRes, "volumeLutNode_TAAScatterColorTexture"), computeReadLayout })
 			.Persistent(
@@ -1367,7 +1374,8 @@ void VKRenderer3D::InitSceneRenderGraph()
 			.Input(
 				ResourceData{ volumeScatterColor, computeReadLayout },
 				ResourceData{ volumeTramsmittance, computeReadLayout },
-				ResourceData{ volumeGaussScatterColor, computeReadLayout }
+				ResourceData{ volumeGaussScatterColor, computeReadLayout },
+				ResourceData{ volumeScatterDepth, computeReadLayout }
 			)
 			.External(ExternalResourceData{ Ext_RenderTargetColorBuffer, computeWriteLayout })
 			.Temp(ResourceData{ resbuilder.CreateTexture(sceneColorBuffer, "volumeCombineNode_TempSceneColor"), computeWriteLayout })

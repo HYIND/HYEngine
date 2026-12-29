@@ -158,7 +158,7 @@ struct Scene3DRenderOption
 
 	// TAA 混合参数（与 TAAFilter::Params 对应）：
 	//   taaParams 给主画面 TAA（后处理 → 抗锯齿，模式选 TAA 时出现）；
-	//   volumeTaaParams 给体积雾/体积光散射的时域累积（指数高度雾面板里的「体积雾 TAA 参数」栏目）。
+	//   volumeTaaParams 给大气体积 / 体积雾 / 体积云共用的散射时域累积（体积散射面板）。
 	struct TAAParams {
 		float historyWeight = 0.92f;			// 历史权重（着色器钳到 0~0.99）：越大越稳，拖影越长
 		float motionWeightScale = 0.25f;		// 运动衰减系数 exp(-k * 运动像素数)：越大快速运动拖影越短
@@ -168,6 +168,16 @@ struct Scene3DRenderOption
 	};
 	TAAParams taaParams;
 	TAAParams volumeTaaParams;
+
+	// 体积散射高斯滤波参数（与 AtrousGaussFilter::Params 对应，体积散射面板可调）：
+	// 半径 / sigma 越大越平滑，但半分辨率下越容易把天空散射跨物体边缘糊进来；
+	// 若物体/天空交界处出现天空雾色渗漏，先调小 kernelRadius 或 sigma 验证。
+	struct AtrousGaussParams {
+		float sigma = 1.0f;
+		uint32_t kernelRadius = 1;
+		uint32_t kernelStep = 1;
+	};
+	AtrousGaussParams volumeGaussParams;
 
 	struct PostProcessParams {
 		float EV100 = 0.0f;

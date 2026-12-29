@@ -326,11 +326,17 @@ VolumeLutPass::VolumeLutPass(const std::string& lutShaderPath, std::shared_ptr<V
 		.AddUnifromBuffer(9)		// 云参数
 		.AddUnifromTexture(10)		// sampler3D 形状噪声
 		.AddUnifromTexture(11)		// sampler2D 蓝噪声
+		.AddStorageImage(12)		// r32f 半分辨率散射终点深度，供 Combine 双边上采样
 		.AddUnifromTexture(13)		// samplerCube 天空辐照度（iblParams.skyDiffuse，云环境项来源）
 		.AddUnifromTexture(14);		// sampler2D 大气多重散射 LUT
 
 	if (config.Validate())
 		_lutShader.Create(config);
+
+	// 透射率独立一路：全分辨率按每像素自己的深度只算消光，不走散射步进与滤波
+	config.AddDefineMacro("TRANSMITTANCE_ONLY", 1);
+	if (config.Validate())
+		_transmittanceShader.Create(config);
 }
 
 bool VolumeLutPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
@@ -401,6 +407,7 @@ void VolumeLutPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGrap
 	data.scatterColor = ctx.GetOutput(0);
 	data.tramsmittance = ctx.GetOutput(1);
 	data.gaussScatterColor = ctx.GetOutput(2);
+	data.scatterDepth = ctx.GetOutput(3);
 
 	data.taaScatterColor = ctx.GetTemp(0);
 	data.taaHistoryScatterColor = ctx.GetPersitent(0);
@@ -458,6 +465,7 @@ void VolumeLutPass::DrawLut(
 
 	binding.SetStorageImage(data.scatterColor, vk::ImageAspectFlagBits::eColor, 3);
 	binding.SetStorageImage(data.tramsmittance, vk::ImageAspectFlagBits::eColor, 4);
+	binding.SetStorageImage(data.scatterDepth, vk::ImageAspectFlagBits::eColor, 12);
 	binding.SetUniformTexture(data.gDepthStencil, vk::ImageAspectFlagBits::eDepth, 5);
 	if (data.flags.atmoEnable)
 	{
@@ -478,8 +486,15 @@ void VolumeLutPass::DrawLut(
 	if (state.iblParams.skyDiffuse && !state.iblParams.skyDiffuse->IsEmpty())
 		binding.SetUniformTextureCube(state.iblParams.skyDiffuse, vk::ImageAspectFlagBits::eColor, 13);
 
+	// 散射路：半分辨率步进，只写 outputScatterColor
 	_lutShader.Bind(cmd, binding);
 	cmd->dispatch((width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
+
+	// 透射路：全分辨率按每像素自己的深度只算消光，只写 outputTramsmittance
+	uint32_t tramsWidth = data.tramsmittance->GetWidth();
+	uint32_t tramsHeight = data.tramsmittance->GetHeight();
+	_transmittanceShader.Bind(cmd, binding);
+	cmd->dispatch((tramsWidth + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (tramsHeight + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
 
 	cmd->SubmitToQueue();
 }
@@ -500,7 +515,7 @@ bool VolumeLutPass::DrawTAAFilter(const std::shared_ptr<VKWrapper::VKCommandBuff
 		return result;
 	}
 
-	// 参数来自 RenderOption::volumeTaaParams（指数高度雾参数面板 →「体积雾 TAA 参数」栏目），
+	// 参数来自 RenderOption::volumeTaaParams（体积散射面板 →「散射 TAA 参数」栏目），
 	// 与主画面 TAA 的 taaParams 分开存，避免调主画面拖影把体积的收敛一起压掉。
 	const auto& taa = state.option.volumeTaaParams;
 	TAAFilter::Params params{
@@ -535,10 +550,12 @@ bool VolumeLutPass::DrawGaussFilter(const std::shared_ptr<VKWrapper::VKCommandBu
 	auto& source = data.taaScatterColor;
 	auto& target = data.gaussScatterColor;
 
+	// 参数来自 RenderOption::volumeGaussParams（体积散射面板 →「散射高斯参数」栏目）
+	const auto& gauss = state.option.volumeGaussParams;
 	AtrousGaussFilter::Params params{
-		.sigma = 1.0,
-		.kernelRadius = 2,
-		.kernelStep = 1
+		.sigma = gauss.sigma,
+		.kernelRadius = gauss.kernelRadius,
+		.kernelStep = gauss.kernelStep
 	};
 
 	_gaussFilter.Execute(
@@ -591,6 +608,7 @@ VolumeCombinePass::VolumeCombinePass(const std::string& combinShaderPath, std::s
 		.AddUnifromTexture(7)
 		.AddUnifromTexture(8)
 		.AddUnifromTexture(9)		// 大气透射率 LUT（天空太阳圆盘透射率）
+		.AddUnifromTexture(10)		// 半分辨率散射终点深度（双边上采样）
 		.AddCameraUnifromDataBinding();	// 全分辨率反算视线方向（太阳圆盘边缘抗锯齿）
 
 	if (config.Validate())
@@ -628,9 +646,10 @@ void VolumeCombinePass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Render
 	auto scatterColor = ctx.GetInput(0);
 	auto tramsmittance = ctx.GetInput(1);
 	auto gaussScatterColor = ctx.GetInput(2);
+	auto scatterDepth = ctx.GetInput(3);
 	auto depth = ctx.GetFrameLocal(0);
 	auto tempSceneColor = ctx.GetTemp(0);
-	if (!target || !scatterColor || !tramsmittance || !gaussScatterColor || !depth || !tempSceneColor)
+	if (!target || !scatterColor || !tramsmittance || !gaussScatterColor || !scatterDepth || !depth || !tempSceneColor)
 		return;
 
 	auto cmd = cmdCtx.GetCmd();
@@ -659,6 +678,7 @@ void VolumeCombinePass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, Render
 	else
 		binding.SetUniformTexture(scatterColor, vk::ImageAspectFlagBits::eColor, 7);
 	binding.SetUniformTexture(tramsmittance, vk::ImageAspectFlagBits::eColor, 8);
+	binding.SetUniformTexture(scatterDepth, vk::ImageAspectFlagBits::eColor, 10);
 
 	_combinShader.Bind(cmd, binding);
 	cmd->dispatch((width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X, (height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);

@@ -39,6 +39,8 @@ layout (binding = 6) uniform sampler2D skyViewLut;
 layout (binding = 7) uniform sampler2D scatterLut;
 layout (binding = 8) uniform sampler2D tramsmittanceLut;
 layout (binding = 9) uniform sampler2D atmoTransmittanceLut;
+// 半分辨率散射纹素实际积分到的原始深度，用于双边上采样
+layout (binding = 10) uniform sampler2D scatterDepthMap;
 
 // 大气透射率 LUT 采样（与 SkyViewLut.comp 相同，LUT 布局为高度 × 天顶角）
 // 返回值的 alpha 通道带符号：正负号表示 ray 是否从大气外部/内部开始，供透射率相除判断
@@ -81,6 +83,81 @@ vec3 TransmittanceWithLut(vec3 p1, vec3 p2)
     return vec3(0.0);
 }
 
+float DepthToEye(float rawDepth)
+{
+    return (camera.farPlane * camera.nearPlane) /
+        max(camera.farPlane - rawDepth * (camera.farPlane - camera.nearPlane), 1e-6);
+}
+
+// 深度感知双边上采样（INSIDE / RDR2 路线）：
+// 半分辨率散射纹素只对应一个积分终点深度，物体/天空交界处会取错深度（存成「一路积到天空」的散射）。
+// 这里先按几何/天空硬隔离，再按线性眼深相近度加权，保证属于物体的像素只吃「积到物体深度」的散射；
+// Gauss 的空间晕开照旧保留，不在空间滤波上切断光线扩散。
+vec3 BilateralUpsampleScatter(ivec2 coord, ivec2 fullSize, float curRawDepth)
+{
+    ivec2 lowSize = textureSize(scatterDepthMap, 0);
+    ivec2 base = ivec2(vec2(coord) * vec2(lowSize) / vec2(fullSize));
+    bool curIsSky = curRawDepth >= 0.99994;
+    float curEye = DepthToEye(curRawDepth);
+
+    vec3 sum = vec3(0.0);
+    float weightSum = 0.0;
+    vec3 closestColor = vec3(0.0);
+    float closestDiff = 1e30;
+
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            ivec2 lc = clamp(base + ivec2(x, y), ivec2(0), lowSize - 1);
+            vec2 uv = (vec2(lc) + vec2(0.5)) / vec2(lowSize);
+            float lowRaw = textureLod(scatterDepthMap, uv, 0.0).r;
+            vec3 c = textureLod(scatterLut, uv, 0.0).rgb;
+
+            if ((lowRaw >= 0.99994) != curIsSky)
+                continue;
+
+            float eyeDiff = curIsSky ? float(x * x + y * y) : abs(DepthToEye(lowRaw) - curEye);
+            if (eyeDiff < closestDiff)
+            {
+                closestDiff = eyeDiff;
+                closestColor = c;
+            }
+
+            float depthW = curIsSky ? 1.0 : exp(-eyeDiff / max(curEye * 0.05, 0.5));
+            float w = depthW * exp(-float(x * x + y * y) / 2.0);
+            sum += c * w;
+            weightSum += w;
+        }
+    }
+
+    if (weightSum > 1e-5)
+        return sum / weightSum;
+
+    // 3x3 内无同侧样本（极细前景）：扩大到 5x5 取同侧且深度/空间最接近的纹素
+    for (int y = -2; y <= 2; ++y)
+    {
+        for (int x = -2; x <= 2; ++x)
+        {
+            ivec2 lc = clamp(base + ivec2(x, y), ivec2(0), lowSize - 1);
+            vec2 uv = (vec2(lc) + vec2(0.5)) / vec2(lowSize);
+            float lowRaw = textureLod(scatterDepthMap, uv, 0.0).r;
+            if ((lowRaw >= 0.99994) != curIsSky)
+                continue;
+            float eyeDiff = curIsSky ? float(x * x + y * y) : abs(DepthToEye(lowRaw) - curEye);
+            if (eyeDiff < closestDiff)
+            {
+                closestDiff = eyeDiff;
+                closestColor = textureLod(scatterLut, uv, 0.0).rgb;
+            }
+        }
+    }
+
+    return closestDiff < 1e29
+        ? closestColor
+        : textureLod(scatterLut, (vec2(base) + vec2(0.5)) / vec2(lowSize), 0.0).rgb;
+}
+
 vec3 GetViewDir(vec2 uv)
 {
     vec2 ndc = uv * 2.0 - 1.0;
@@ -119,7 +196,7 @@ void main()
     float samplerDepth = texture(depthMap, TexCoords).r;
 
     vec3 result = vec3(0.f);
-    vec3 scatterColor = texture(scatterLut, TexCoords).rgb; 
+    vec3 scatterColor = BilateralUpsampleScatter(coord, imageSize, samplerDepth);
     vec4 tramsmittanceAndFactor = texture(tramsmittanceLut, TexCoords).rgba;
 
     if (samplerDepth < 0.99994)

@@ -58,6 +58,8 @@ layout (binding = 9) uniform CloudParams
 
 layout (binding = 10) uniform sampler3D cloudShapeNoise;
 layout (binding = 11) uniform sampler2D blueNoise;
+// 半分辨率散射纹素实际用来决定积分终点的原始深度；Combine 据此做深度感知上采样
+layout (binding = 12, r32f) uniform image2D outputScatterDepth;
 
 // 原始天空（大气 / 天空盒，不含云）的辐照度 cube：SkyIBLDiffusePreCalculatePass 产出，永远有效（无背景时为黑）
 layout (binding = 13) uniform samplerCube skyIrradianceCube;
@@ -153,6 +155,58 @@ void CalculateCloudVolume(vec3 startPos, vec3 targetPos, inout vec3 atomTramsmit
     scatterColor += sc;
 }
 
+// 透射率独立计算（TRANSMITTANCE_ONLY）：只累积视线消光，不做任何光照/阴影查询。
+// 关闭抖动（mid / jitter 固定 0.5）：透射不经过 TAA，逐帧抖动会直接表现为闪烁。
+vec3 AtmoTransmittanceToFrag(vec3 startPosInPlanet, vec3 targetPosInPlanet)
+{
+    float dstToTarget = distance(startPosInPlanet, targetPosInPlanet);
+    uint sampleCount = max(1u, min(uint(ceil(dstToTarget / AtmoScatterMinStpeSize)), AtmoScatterPathSampleCount));
+    float stepSize = dstToTarget / float(sampleCount);
+    vec3 camSumExtinction = vec3(0.0);
+    for (uint i = 0; i < sampleCount; ++i)
+    {
+        vec3 testPoint = mix(startPosInPlanet, targetPosInPlanet, (float(i) + 0.5) / float(sampleCount));
+        camSumExtinction += GetAtmoExtinction(testPoint) * stepSize;
+    }
+    return exp(-camSumExtinction);
+}
+
+vec3 FogTransmittanceToFrag(vec3 startPos, vec3 targetPos)
+{
+    return vec3(exp(-GetFogExtinction(startPos, targetPos)));
+}
+
+vec3 CloudTransmittanceToFrag(vec3 startPos, vec3 targetPos)
+{
+    vec3 delta = targetPos - startPos;
+    float maxDistance = length(delta);
+    if (maxDistance <= 0.0)
+        return vec3(1.0);
+
+    vec3 viewDir = delta / maxDistance;
+    float tNear, tFar;
+    if (!GetCloudRaySegment(startPos, viewDir, tNear, tFar))
+        return vec3(1.0);
+
+    tFar = min(tFar, maxDistance);
+    tFar = min(tFar, cloudParams.maxTraceDistance);
+    if (tFar <= tNear)
+        return vec3(1.0);
+
+    uint steps = max(cloudParams.viewStepCount, 1u);
+    float stepLength = (tFar - tNear) / float(steps);
+    float baseTransmittance = 1.0;
+    for (uint i = 0; i < steps; ++i)
+    {
+        vec3 p = startPos + viewDir * (tNear + (float(i) + 0.5) * stepLength);
+        float density = SampleCloudDensity(p);
+        if (density <= 0.0)
+            continue;
+        baseTransmittance *= exp(-density * cloudParams.density * stepLength);
+    }
+    return vec3(baseTransmittance);
+}
+
 vec3 GetViewDir(vec2 uv)
 {    
     vec2 ndc = uv * 2.0 - 1.0;
@@ -167,7 +221,11 @@ const float MAX_DISTANCE = 1e5;
 void main()
 {
     ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+#ifdef TRANSMITTANCE_ONLY
+    ivec2 imageSize = imageSize(outputTramsmittance);
+#else
     ivec2 imageSize = imageSize(outputScatterColor);
+#endif
 
     if (coord.x >= imageSize.x || coord.y >= imageSize.y)
         return;
@@ -188,16 +246,34 @@ void main()
         vec3 worldPos = texture(gPosition, TexCoords).xyz;
         
         if (AtmoVolumeEnable)
+        {
+#ifdef TRANSMITTANCE_ONLY
+            tramsmittance *= AtmoTransmittanceToFrag(camera.position + vec3(0, PlanetRadius, 0.f), worldPos + vec3(0, PlanetRadius, 0.f));
+#else
             CalculateAtmoVolume(camera.position, worldPos, tramsmittance, scatterColor);
+#endif
+        }
         if (ExponentialHeightFogEnable && VolumeFogEnable)
+        {
+#ifdef TRANSMITTANCE_ONLY
+            tramsmittance *= FogTransmittanceToFrag(camera.position, worldPos);
+#else
             CalculateLightVolume(camera.position, worldPos, tramsmittance, scatterColor);
+#endif
+        }
         if (ExponentialHeightFogEnable && !VolumeFogEnable)
         {
             fogFactor = 1.0 - exp(-GetFogExtinction(camera.position, worldPos));
             fogFactor = min(fogFactor, FogMaxOpacity);
         }
         if (CloudEnable)
+        {
+#ifdef TRANSMITTANCE_ONLY
+            tramsmittance *= CloudTransmittanceToFrag(camera.position, worldPos);
+#else
             CalculateCloudVolume(camera.position, worldPos, tramsmittance, scatterColor);
+#endif
+        }
     }
     else 
     {
@@ -208,7 +284,11 @@ void main()
         if (CloudEnable)
         {
             vec3 cloudFarPos = camera.position + vireDir * max(camera.farPlane, cloudParams.maxTraceDistance);
+#ifdef TRANSMITTANCE_ONLY
+            tramsmittance *= CloudTransmittanceToFrag(camera.position, cloudFarPos);
+#else
             CalculateCloudVolume(camera.position, cloudFarPos, tramsmittance, scatterColor);
+#endif
         }
 
         if (ExponentialHeightFogEnable)
@@ -222,7 +302,11 @@ void main()
             
             if (VolumeFogEnable)
             {
+#ifdef TRANSMITTANCE_ONLY
+                tramsmittance *= FogTransmittanceToFrag(camera.position, farPos);
+#else
                 CalculateLightVolume(camera.position, farPos, tramsmittance, scatterColor);
+#endif
             }
             else
             {
@@ -236,6 +320,10 @@ void main()
         }
     }
 
-    imageStore(outputScatterColor, coord, vec4(scatterColor, 1.0));
+#ifdef TRANSMITTANCE_ONLY
     imageStore(outputTramsmittance, coord, vec4(tramsmittance, fogFactor));
+#else
+    imageStore(outputScatterColor, coord, vec4(scatterColor, 1.0));
+    imageStore(outputScatterDepth, coord, vec4(samplerDepth, 0.0, 0.0, 1.0));
+#endif
 }

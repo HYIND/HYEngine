@@ -127,6 +127,7 @@ private:
 		std::shared_ptr<Texture2D> scatterColor;
 		std::shared_ptr<Texture2D> tramsmittance;
 		std::shared_ptr<Texture2D> gaussScatterColor;
+		std::shared_ptr<Texture2D> scatterDepth;		// 半分辨率散射纹素实际积分终点深度
 
 		// 本 Pass 内部
 		std::shared_ptr<Texture2D> taaScatterColor;
@@ -143,6 +144,7 @@ private:
 
 private:
 	ComputePipeline _lutShader;
+	ComputePipeline _transmittanceShader;	// 同 shader 的 TRANSMITTANCE_ONLY 变体：全分辨率只算消光
 
 	// 云噪声只加载一次，整个生命周期复用
 	std::shared_ptr<Texture3D> _cloudShapeNoise;

@@ -20,7 +20,7 @@ namespace
 	using Flags = Scene3DRenderOption::PostProcessFlags;
 	using FlagMember = bool Flags::*;
 
-	// TAA 混合参数滑块：主画面 TAA（后处理 → 抗锯齿）与体积雾 TAA（指数高度雾面板）共用同一组控件
+	// TAA 混合参数滑块：主画面 TAA（后处理 → 抗锯齿）与体积散射 TAA（体积散射面板）共用同一组控件
 	bool DrawTaaParams(Scene3DRenderOption::TAAParams& p, const Scene3DRenderOption::TAAParams& defaults)
 	{
 		bool changed = false;
@@ -53,6 +53,39 @@ namespace
 		return changed;
 	}
 
+	// 体积散射高斯滤波参数滑块（体积散射面板 →「散射高斯参数」栏目）
+	bool DrawVolumeGaussParams(Scene3DRenderOption::AtrousGaussParams& p, const Scene3DRenderOption::AtrousGaussParams& defaults)
+	{
+		bool changed = false;
+
+		changed |= ImGui::SliderFloat("空间 sigma", &p.sigma, 0.0f, 4.0f, "%.3f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Atrous 高斯空间权重 exp(-(x²+y²)/(2σ²))。越小越锐利，噪点越多；调小可减轻物体/天空边缘的天空雾色渗漏。默认 1.0");
+		changed |= PropertiesHelper::ResetButton("volumeGaussSigma", p.sigma, defaults.sigma);
+
+		int radius = static_cast<int>(p.kernelRadius);
+		if (ImGui::SliderInt("核半径", &radius, 0, 4))
+		{
+			p.kernelRadius = static_cast<uint32_t>(radius);
+			changed = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("滤波核半径（单位：半分辨率纹素）。0 = 只取中心纹素，等效关闭高斯；缩小半径能直接收窄边缘糊边，但降噪变弱。默认 2");
+		changed |= PropertiesHelper::ResetButton("volumeGaussKernelRadius", p.kernelRadius, defaults.kernelRadius);
+
+		int step = static_cast<int>(p.kernelStep);
+		if (ImGui::SliderInt("步长", &step, 1, 4))
+		{
+			p.kernelStep = static_cast<uint32_t>(step);
+			changed = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Atrous 采样步长（每步跨几个纹素）。越大空间扩散越宽，细节损失越多。默认 1");
+		changed |= PropertiesHelper::ResetButton("volumeGaussKernelStep", p.kernelStep, defaults.kernelStep);
+
+		return changed;
+	}
+
 	struct PanelDesc
 	{
 		const char* id;					// 窗口 ID（稳定，标题改了也不影响 imgui.ini 里记住的位置）
@@ -67,8 +100,26 @@ namespace
 		Scene3DRenderOption::DenoiseDebugTarget denoiseTarget = Scene3DRenderOption::DenoiseDebugTarget::None;	// 有降噪调试的面板
 	};
 
+	// 定义在下方，这里先声明供面板入口按钮使用
+	void Open(size_t index);
+	int FindPanelById(std::string_view id);
+
+	// 大气体积 / 指数高度雾 / 体积云共用的「体积散射」面板入口
+	void DrawVolumeScatterEntry(const char* idSuffix)
+	{
+		const int panel = FindPanelById("VolumeScatter");
+		if (panel < 0)
+			return;
+
+		const std::string label = std::string("体积散射参数##vs_entry_") + idSuffix;
+		if (ImGui::SmallButton(label.c_str()))
+			Open(size_t(panel));
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("打开「体积散射」面板：TAA / 高斯参数，大气体积 / 体积雾 / 体积云共用");
+	}
+
 	// 参数绘制：PropertiesHelper::DrawDataResettable（通用反射绘制 + 逐字段「重置」，DDGI 是手写特化）
-	constexpr size_t kPanelCount = 11;
+	constexpr size_t kPanelCount = 12;
 	const std::array<PanelDesc, kPanelCount> kPanels = { {
 		{ "Transparent", "半透明", 0, "drawTransparent", &Flags::drawTransparent, nullptr,
 			[](Scene3DRenderOption& o) { return PropertiesHelper::DrawDataResettable(o.transparentParams); },
@@ -78,25 +129,35 @@ namespace
 			[](Scene3DRenderOption& o) { o.ssaoParams = {}; return true; }, 180.0f },
 
 		{ "Atmosphere", "大气", 1, "atmosphereOn", &Flags::atmosphereOn, nullptr,
-			[](Scene3DRenderOption& o) { return PropertiesHelper::DrawDataResettable(o.atmosphereParams); },
-			[](Scene3DRenderOption& o) { o.atmosphereParams = {}; return true; }, 380.0f },
+			[](Scene3DRenderOption& o) { DrawVolumeScatterEntry("Atmosphere"); return PropertiesHelper::DrawDataResettable(o.atmosphereParams); },
+			[](Scene3DRenderOption& o) { o.atmosphereParams = {}; return true; }, 400.0f },
 		{ "ExponentialHeightFog", "指数高度雾", 1, "exponentialHeightFogOn", &Flags::exponentialHeightFogOn, nullptr,
+			[](Scene3DRenderOption& o) { DrawVolumeScatterEntry("Fog"); return PropertiesHelper::DrawDataResettable(o.exponentialHeightFogParams); },
+			[](Scene3DRenderOption& o) { o.exponentialHeightFogParams = {}; return true; }, 400.0f },
+		{ "VolumetricCloud", "体积云", 1, "volumetricCloudOn", &Flags::volumetricCloudOn, nullptr,
+			[](Scene3DRenderOption& o) { DrawVolumeScatterEntry("Cloud"); return PropertiesHelper::DrawDataResettable(o.volumetricCloudParams); },
+			[](Scene3DRenderOption& o) { o.volumetricCloudParams = {}; return true; }, 580.0f },
+		{ "VolumeScatter", "体积散射", 1, nullptr, nullptr,
+			"大气体积 / 指数高度雾（体积雾）/ 体积云共用：半分辨率散射的 TAA 时域累积与高斯空间平滑",
 			[](Scene3DRenderOption& o)
 			{
-				bool changed = PropertiesHelper::DrawDataResettable(o.exponentialHeightFogParams);
-				if (ImGui::CollapsingHeader("体积雾 TAA 参数"))
+				bool changed = false;
+				const Scene3DRenderOption defaults{};
+				if (ImGui::CollapsingHeader("散射 TAA 参数", ImGuiTreeNodeFlags_DefaultOpen))
 				{
-					ImGui::PushID("FogTaaParams");
-					const Scene3DRenderOption defaults{};
+					ImGui::PushID("VolumeScatterTaaParams");
 					changed |= DrawTaaParams(o.volumeTaaParams, defaults.volumeTaaParams);
+					ImGui::PopID();
+				}
+				if (ImGui::CollapsingHeader("散射高斯参数", ImGuiTreeNodeFlags_DefaultOpen))
+				{
+					ImGui::PushID("VolumeScatterGaussParams");
+					changed |= DrawVolumeGaussParams(o.volumeGaussParams, defaults.volumeGaussParams);
 					ImGui::PopID();
 				}
 				return changed;
 			},
-			[](Scene3DRenderOption& o) { o.exponentialHeightFogParams = {}; o.volumeTaaParams = {}; return true; }, 380.0f },
-		{ "VolumetricCloud", "体积云", 1, "volumetricCloudOn", &Flags::volumetricCloudOn, nullptr,
-			[](Scene3DRenderOption& o) { return PropertiesHelper::DrawDataResettable(o.volumetricCloudParams); },
-			[](Scene3DRenderOption& o) { o.volumetricCloudParams = {}; return true; }, 560.0f },
+			[](Scene3DRenderOption& o) { o.volumeTaaParams = {}; o.volumeGaussParams = {}; return true; }, 380.0f },
 
 		{ "SSR", "屏幕空间反射（SSR）", 2, "ssrOn", &Flags::ssrOn, nullptr,
 			[](Scene3DRenderOption& o) { return PropertiesHelper::DrawDataResettable(o.ssrTraceParams); },
@@ -340,6 +401,16 @@ namespace
 		for (size_t i = 0; i < kPanels.size(); ++i)
 		{
 			if (kPanels[i].flagName && flagName == kPanels[i].flagName)
+				return int(i);
+		}
+		return -1;
+	}
+
+	int FindPanelById(std::string_view id)
+	{
+		for (size_t i = 0; i < kPanels.size(); ++i)
+		{
+			if (id == kPanels[i].id)
 				return int(i);
 		}
 		return -1;

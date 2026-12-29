@@ -78,10 +78,18 @@ vec3 YCoCgToRGB(vec3 c)
     return vec3(t + c.y, c.x + c.z, t - c.y);
 }
 
+// 体积散射跑半分辨率，G-Buffer / 深度 / 运动矢量仍是全分辨率。
+// 把输出空间的坐标映射到全分辨率纹素中心；同分辨率时 scale = 1，结果退化为原 coord。
+ivec2 ToFullResCoord(ivec2 coord, ivec2 outSize, ivec2 fullSize)
+{
+    ivec2 scale = max(fullSize / outSize, ivec2(1));
+    return clamp(coord * scale + scale / 2, ivec2(0), fullSize - 1);
+}
+
 float FetchEyeDepth(ivec2 c, ivec2 size, float nearPlane, float farPlane, out bool valid)
 {
     c = clamp(c, ivec2(0), size - 1);
-    float raw = texelFetch(depthMap, c, 0).r;
+    float raw = texelFetch(depthMap, ToFullResCoord(c, size, textureSize(depthMap, 0)), 0).r;
     if (IsSky(raw))
     {
         valid = false;
@@ -97,11 +105,13 @@ float FetchEyeDepth(ivec2 c, ivec2 size, float nearPlane, float farPlane, out bo
 float LocalEyeDepthSlope(ivec2 coord, ivec2 size, float centerEye)
 {
     float total = 0.0;
+    // 邻域步长按分辨率比换算，半分辨率时仍取全分辨率相邻 1 像素，视深斜率语义不变
+    ivec2 step = max(textureSize(depthMap, 0) / size, ivec2(1));
 
     {
         bool vl, vr;
-        float el = FetchEyeDepth(coord + ivec2(-1, 0), size, camera.nearPlane, camera.farPlane, vl);
-        float er = FetchEyeDepth(coord + ivec2(1, 0), size, camera.nearPlane, camera.farPlane, vr);
+        float el = FetchEyeDepth(coord + ivec2(-1, 0) * step, size, camera.nearPlane, camera.farPlane, vl);
+        float er = FetchEyeDepth(coord + ivec2(1, 0) * step, size, camera.nearPlane, camera.farPlane, vr);
         float g = 0.0;
         if (vl && vr)
         {
@@ -119,8 +129,8 @@ float LocalEyeDepthSlope(ivec2 coord, ivec2 size, float centerEye)
 
     {
         bool vu, vd;
-        float eu = FetchEyeDepth(coord + ivec2(0, -1), size, camera.nearPlane, camera.farPlane, vu);
-        float ed = FetchEyeDepth(coord + ivec2(0, 1), size, camera.nearPlane, camera.farPlane, vd);
+        float eu = FetchEyeDepth(coord + ivec2(0, -1) * step, size, camera.nearPlane, camera.farPlane, vu);
+        float ed = FetchEyeDepth(coord + ivec2(0, 1) * step, size, camera.nearPlane, camera.farPlane, vd);
         float g = 0.0;
         if (vu && vd)
         {
@@ -143,6 +153,8 @@ void main()
 {
     ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
     ivec2 imageSize = imageSize(outputImage);
+    ivec2 fullSize = textureSize(depthMap, 0);
+    ivec2 gbufferCoord = ToFullResCoord(coord, imageSize, fullSize);
 
     if (any(greaterThanEqual(coord, imageSize)))
         return;
@@ -150,7 +162,7 @@ void main()
     vec2 currentUV = (vec2(coord) + vec2(0.5f)) / vec2(imageSize);
     vec4 currentColor = texelFetch(rawTexture, coord, 0);
 
-    float currentDepth = texelFetch(depthMap, coord, 0).r;
+    float currentDepth = texelFetch(depthMap, gbufferCoord, 0).r;
     bool currentIsSky = IsSky(currentDepth);
 
     // gMotionVector 由未抖动矩阵算出，天空解析速度同样按未抖动 UV 计算。
@@ -160,7 +172,7 @@ void main()
     // S(p - j_cur)，每个像素都带着当前帧 jitter 偏移，整幅画面逐帧随机平移（全屏抖动）。
     vec2 motionVector = currentIsSky
         ? ComputeSkyMotion(currentUV)
-        : texelFetch(motionMap, coord, 0).xy;
+        : texelFetch(motionMap, gbufferCoord, 0).xy;
     motionVector = clamp(motionVector, vec2(-1.0), vec2(1.0));
     vec2 historyUV = currentUV - motionVector;
 
@@ -171,7 +183,8 @@ void main()
         return;
     }
 
-    float ownMotionPx = length(motionVector * vec2(imageSize));
+    // 运动阈值统一按全分辨率像素尺度计算，半分辨率散射时 motionDecay / locallyStatic 强度不变
+    float ownMotionPx = length(motionVector * vec2(fullSize));
     float motionPx = ownMotionPx;
 
     // 局部是否静止：当前像素和 3x3 邻域的运动矢量都接近 0。
@@ -183,9 +196,9 @@ void main()
     {
         for (int x = -1; x <= 1; ++x)
         {
-            ivec2 c = clamp(coord + ivec2(x, y), ivec2(0), imageSize - 1);
+            ivec2 c = clamp(gbufferCoord + ivec2(x, y), ivec2(0), fullSize - 1);
             vec2 nm = texelFetch(motionMap, c, 0).xy;
-            maxLocalMotionPx = max(maxLocalMotionPx, length(nm * vec2(imageSize)));
+            maxLocalMotionPx = max(maxLocalMotionPx, length(nm * vec2(fullSize)));
         }
     }
     bool locallyStatic = maxLocalMotionPx < 0.25;
@@ -200,7 +213,7 @@ void main()
 
     if (!currentIsSky)
     {
-        vec3 worldPos = texelFetch(positionMap, coord, 0).xyz;
+        vec3 worldPos = texelFetch(positionMap, gbufferCoord, 0).xyz;
         expectedPrevEye = -(prevcamera.view * vec4(worldPos, 1.0)).z;
         expectedValid = expectedPrevEye > 0.0;
         currentEye = DepthToEye(currentDepth, camera.nearPlane, camera.farPlane);
@@ -292,7 +305,7 @@ void main()
             bool include = locallyStatic;
             if (!include)
             {
-                float nDepth = texelFetch(depthMap, sampleCoord, 0).r;
+                float nDepth = texelFetch(depthMap, ToFullResCoord(sampleCoord, imageSize, fullSize), 0).r;
                 bool nSky = IsSky(nDepth);
                 if (currentIsSky)
                 {

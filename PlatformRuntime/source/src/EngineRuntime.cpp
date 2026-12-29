@@ -365,6 +365,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceGen
 		autoExposureLowPercent, autoExposureHighPercent, autoExposureCenterWeight,
 		localExposureStrength, localExposureMaxStops, localExposureSpatialSigma, localExposureRangeSigma)
 
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::AtrousGaussParams,
+		sigma, kernelRadius, kernelStep)
+
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::TransparentParams, mode)
 
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessFlags,
@@ -375,7 +378,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceGen
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption,
 		rayTraceGeneralParams, rayTraceReflectParams, rayTraceGIParams, ssrTraceParams,
 		ssgiTraceParams, exponentialHeightFogParams, atmosphereParams, volumetricCloudParams,
-		ssaoParams, bloomParams, taaParams, volumeTaaParams, postProcessParams, transparentParams, ddgiParams, flags, antiAliasingMode)
+		ssaoParams, bloomParams, taaParams, volumeTaaParams, volumeGaussParams, postProcessParams, transparentParams, ddgiParams, flags, antiAliasingMode)
 
 	EngineRuntime::EngineRuntime() = default;
 
