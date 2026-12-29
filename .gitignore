@@ -388,3 +388,7 @@ config/*
 ![Bb]in/temp/project2/**/*.meta
 
 !.gitattributes
+
+.workbuddy/*
+docs/*
+output/*

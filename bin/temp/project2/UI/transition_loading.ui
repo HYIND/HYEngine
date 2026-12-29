@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "transition_loading",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "transition": { "minDisplayTimeMs": 3000 },
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "Root",
+    "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+    "image": "UI\\Sprite_1_transition_Image.jpg.meta",
+    "fit": "cover",
+    "background": { "tint": [0.88, 0.94, 1.0, 1.0] },
+    "children": [
+      {
+        "type": "panel",
+        "name": "BackdropDim",
+        "rect": { "x": 0, "y": 0, "w": 1000, "h": 1000 },
+        "background": { "tint": [0.008, 0.018, 0.035, 0.48] }
+      },
+      {
+        "type": "panel",
+        "name": "TopRule",
+        "rect": { "x": 70, "y": 78, "w": 860, "h": 2 },
+        "background": { "tint": [0.12, 0.76, 0.9, 0.72] }
+      },
+      {
+        "type": "text",
+        "name": "Brand",
+        "rect": { "x": 72, "y": 42, "w": 420, "h": 28 },
+        "text": "HY  /  FIELD OPERATIONS",
+        "textStyle": {
+          "fontSize": 17,
+          "color": [0.38, 0.78, 0.86, 0.95],
+          "align": "left",
+          "bold": true
+        }
+      },
+      {
+        "type": "text",
+        "name": "TopRightLabel",
+        "rect": { "x": 650, "y": 42, "w": 278, "h": 28 },
+        "text": "NIGHT DISTRICT  /  02:17",
+        "textStyle": {
+          "fontSize": 15,
+          "color": [0.56, 0.65, 0.73, 0.9],
+          "align": "right"
+        }
+      },
+
+      {
+        "type": "panel",
+        "name": "CenterAccent",
+        "rect": { "x": 72, "y": 253, "w": 5, "h": 116 },
+        "background": { "tint": [0.15, 0.82, 0.94, 0.95] }
+      },
+      {
+        "type": "text",
+        "name": "MainTitle",
+        "rect": { "x": 102, "y": 250, "w": 800, "h": 88 },
+        "text": "NIGHT SHIFT",
+        "textStyle": {
+          "fontSize": 68,
+          "color": [0.93, 0.97, 1.0, 1.0],
+          "align": "left",
+          "bold": true
+        }
+      },
+      {
+        "type": "text",
+        "name": "Subtitle",
+        "rect": { "x": 105, "y": 344, "w": 780, "h": 34 },
+        "text": "URBAN OPERATIONS  /  TRANSFERRING TO ACTIVE SECTOR",
+        "textStyle": {
+          "fontSize": 18,
+          "color": [0.46, 0.64, 0.72, 0.95],
+          "align": "left"
+        }
+      },
+
+      {
+        "type": "panel",
+        "name": "LoadPanel",
+        "rect": { "x": 72, "y": 710, "w": 856, "h": 128 },
+        "background": { "tint": [0.015, 0.035, 0.055, 0.96], "cornerRadius": 8 },
+        "children": [
+          {
+            "type": "text",
+            "name": "StatusCaption",
+            "rect": { "x": 98, "y": 730, "w": 220, "h": 24 },
+            "text": "TRANSFER STATUS",
+            "textStyle": { "fontSize": 15, "color": [0.38, 0.68, 0.76, 0.95], "align": "left", "bold": true }
+          },
+          {
+            "type": "text",
+            "name": "StatusValue",
+            "rect": { "x": 98, "y": 758, "w": 600, "h": 32 },
+            "text": "Preparing transition",
+            "bind": { "data": "transition.message" },
+            "textStyle": { "fontSize": 22, "color": [0.9, 0.95, 0.98, 1.0], "align": "left" }
+          },
+          {
+            "type": "progress",
+            "name": "LoadProgress",
+            "rect": { "x": 98, "y": 800, "w": 700, "h": 8 },
+            "min": 0,
+            "max": 100,
+            "value": 0,
+            "bind": { "data": "transition.progress" },
+            "background": { "tint": [0.085, 0.13, 0.16, 1.0], "cornerRadius": 4 },
+            "textStyle": { "color": [0.15, 0.82, 0.94, 1.0] }
+          },
+          {
+            "type": "text",
+            "name": "ProgressValue",
+            "rect": { "x": 812, "y": 788, "w": 90, "h": 30 },
+            "text": "0%",
+            "bind": { "data": "transition.progress", "format": "%.0f%%" },
+            "textStyle": { "fontSize": 20, "color": [0.54, 0.87, 0.93, 1.0], "align": "right", "bold": true }
+          },
+          {
+            "type": "text",
+            "name": "StateValue",
+            "rect": { "x": 720, "y": 730, "w": 182, "h": 24 },
+            "text": "preparing",
+            "bind": { "data": "transition.state" },
+            "textStyle": { "fontSize": 15, "color": [0.58, 0.68, 0.74, 0.9], "align": "right" }
+          }
+        ]
+      },
+
+      {
+        "type": "text",
+        "name": "FooterLeft",
+        "rect": { "x": 72, "y": 906, "w": 500, "h": 26 },
+        "text": "SECURE CHANNEL  /  ENCRYPTED",
+        "textStyle": { "fontSize": 14, "color": [0.32, 0.47, 0.55, 0.9], "align": "left" }
+      },
+      {
+        "type": "text",
+        "name": "FooterRight",
+        "rect": { "x": 650, "y": 906, "w": 278, "h": 26 },
+        "text": "HY ENGINE  //  FIELD BUILD",
+        "textStyle": { "fontSize": 14, "color": [0.32, 0.47, 0.55, 0.9], "align": "right" }
+      }
+    ]
+  }
+}

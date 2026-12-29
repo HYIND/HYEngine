@@ -1,0 +1,757 @@
+{
+ "version": 1,
+ "docType": "UIDocument",
+ "name": "hud",
+ "space": 1000,
+ "aspectMode": "stretch",
+ "layer": 0,
+ "styles": {},
+ "root": {
+  "type": "panel",
+  "name": "Root",
+  "rect": {
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 1000
+  },
+  "background": {
+   "tint": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "cornerRadius": 0
+  },
+  "children": [
+   {
+    "type": "panel",
+    "name": "GameplayLayer",
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1000,
+     "h": 1000
+    },
+    "children": [
+     {
+      "type": "panel",
+      "name": "DamageOverlay",
+      "rect": {
+       "x": 0,
+       "y": 0,
+       "w": 1000,
+       "h": 1000
+      },
+      "background": {
+       "tint": [
+        0.85,
+        0.06,
+        0.05,
+        0.32
+       ],
+       "cornerRadius": 0
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairTopOutline",
+      "rect": {
+       "x": 498.3,
+       "y": 480.5,
+       "w": 3.4,
+       "h": 14
+      },
+      "background": {
+       "tint": [
+        0.0,
+        0.0,
+        0.0,
+        0.55
+       ],
+       "cornerRadius": 3.0
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairBottomOutline",
+      "rect": {
+       "x": 498.3,
+       "y": 505.5,
+       "w": 3.4,
+       "h": 14
+      },
+      "background": {
+       "tint": [
+        0.0,
+        0.0,
+        0.0,
+        0.55
+       ],
+       "cornerRadius": 3.0
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairLeftOutline",
+      "rect": {
+       "x": 489.0,
+       "y": 497.0,
+       "w": 7.9,
+       "h": 6
+      },
+      "background": {
+       "tint": [
+        0.0,
+        0.0,
+        0.0,
+        0.55
+       ],
+       "cornerRadius": 3.0
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairRightOutline",
+      "rect": {
+       "x": 503.1,
+       "y": 497.0,
+       "w": 7.9,
+       "h": 6
+      },
+      "background": {
+       "tint": [
+        0.0,
+        0.0,
+        0.0,
+        0.55
+       ],
+       "cornerRadius": 3.0
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairDotOutline",
+      "rect": {
+       "x": 496.5,
+       "y": 496.5,
+       "w": 7,
+       "h": 7
+      },
+      "background": {
+       "tint": [
+        0.0,
+        0.0,
+        0.0,
+        0.55
+       ],
+       "cornerRadius": 0,
+       "shape": "circle"
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairTop",
+      "rect": {
+       "x": 499.2,
+       "y": 482.0,
+       "w": 1.7,
+       "h": 11
+      },
+      "background": {
+       "tint": [
+        0.97,
+        0.98,
+        1.0,
+        0.95
+       ],
+       "cornerRadius": 1.5
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairBottom",
+      "rect": {
+       "x": 499.2,
+       "y": 507.0,
+       "w": 1.7,
+       "h": 11
+      },
+      "background": {
+       "tint": [
+        0.97,
+        0.98,
+        1.0,
+        0.95
+       ],
+       "cornerRadius": 1.5
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairLeft",
+      "rect": {
+       "x": 489.9,
+       "y": 498.5,
+       "w": 6.2,
+       "h": 3
+      },
+      "background": {
+       "tint": [
+        0.97,
+        0.98,
+        1.0,
+        0.95
+       ],
+       "cornerRadius": 1.5
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairRight",
+      "rect": {
+       "x": 503.9,
+       "y": 498.5,
+       "w": 6.2,
+       "h": 3
+      },
+      "background": {
+       "tint": [
+        0.97,
+        0.98,
+        1.0,
+        0.95
+       ],
+       "cornerRadius": 1.5
+      }
+     },
+     {
+      "type": "panel",
+      "name": "CrosshairDot",
+      "rect": {
+       "x": 498,
+       "y": 498,
+       "w": 4,
+       "h": 4
+      },
+      "background": {
+       "tint": [
+        0.97,
+        0.98,
+        1.0,
+        0.95
+       ],
+       "cornerRadius": 0,
+       "shape": "circle"
+      }
+     },
+     {
+      "type": "text",
+      "name": "HitMarker",
+      "rect": {
+       "x": 442,
+       "y": 442,
+       "w": 116,
+       "h": 116
+      },
+      "text": "",
+      "textStyle": {
+       "fontSize": 40,
+       "color": [
+        1.0,
+        0.42,
+        0.32,
+        1.0
+       ],
+       "align": "center",
+       "bold": true
+      }
+     },
+     {
+      "type": "panel",
+      "name": "HealthPanelBorder",
+      "rect": {
+       "x": 15.5,
+       "y": 862,
+       "w": 205,
+       "h": 100
+      },
+      "background": {
+       "tint": [
+        0.36,
+        0.58,
+        0.7,
+        0.55
+       ],
+       "cornerRadius": 12
+      }
+     },
+     {
+      "type": "panel",
+      "name": "HealthPanelBg",
+      "rect": {
+       "x": 17,
+       "y": 864,
+       "w": 202,
+       "h": 96
+      },
+      "background": {
+       "tint": [
+        0.03,
+        0.05,
+        0.09,
+        0.78
+       ],
+       "cornerRadius": 10
+      }
+     },
+     {
+      "type": "panel",
+      "name": "HealthPanelAccent",
+      "rect": {
+       "x": 25,
+       "y": 878,
+       "w": 1.7,
+       "h": 68
+      },
+      "background": {
+       "tint": [
+        0.24,
+        0.78,
+        0.95,
+        0.9
+       ],
+       "cornerRadius": 0.8
+      }
+     },
+     {
+      "type": "text",
+      "name": "HealthText",
+      "rect": {
+       "x": 33,
+       "y": 878,
+       "w": 174,
+       "h": 32
+      },
+      "text": "生命 100 / 100",
+      "textStyle": {
+       "fontSize": 26,
+       "color": [
+        0.94,
+        0.96,
+        1.0,
+        1.0
+       ],
+       "align": "left",
+       "bold": true
+      }
+     },
+     {
+      "type": "panel",
+      "name": "HealthBarFrame",
+      "rect": {
+       "x": 25,
+       "y": 922,
+       "w": 186,
+       "h": 22
+      },
+      "background": {
+       "tint": [
+        0.28,
+        0.42,
+        0.55,
+        0.65
+       ],
+       "cornerRadius": 11
+      }
+     },
+     {
+      "type": "progress",
+      "name": "HealthBar",
+      "rect": {
+       "x": 27,
+       "y": 925,
+       "w": 182,
+       "h": 16
+      },
+      "min": 0,
+      "max": 100,
+      "value": 100,
+      "showPercent": false,
+      "background": {
+       "tint": [
+        0.04,
+        0.06,
+        0.1,
+        0.95
+       ],
+       "cornerRadius": 8
+      },
+      "color": [
+       0.92,
+       0.28,
+       0.24,
+       1.0
+      ]
+     },
+     {
+      "type": "panel",
+      "name": "AmmoPanelBorder",
+      "rect": {
+       "x": 843.5,
+       "y": 834,
+       "w": 141,
+       "h": 128
+      },
+      "background": {
+       "tint": [
+        0.36,
+        0.58,
+        0.7,
+        0.55
+       ],
+       "cornerRadius": 12
+      }
+     },
+     {
+      "type": "panel",
+      "name": "AmmoPanelBg",
+      "rect": {
+       "x": 845,
+       "y": 836,
+       "w": 138,
+       "h": 124
+      },
+      "background": {
+       "tint": [
+        0.03,
+        0.05,
+        0.09,
+        0.78
+       ],
+       "cornerRadius": 10
+      }
+     },
+     {
+      "type": "panel",
+      "name": "AmmoPanelAccent",
+      "rect": {
+       "x": 853,
+       "y": 850,
+       "w": 1.7,
+       "h": 96
+      },
+      "background": {
+       "tint": [
+        0.24,
+        0.78,
+        0.95,
+        0.9
+       ],
+       "cornerRadius": 0.8
+      }
+     },
+     {
+      "type": "text",
+      "name": "AmmoText",
+      "rect": {
+       "x": 862,
+       "y": 850,
+       "w": 113,
+       "h": 68
+      },
+      "text": "30 / 120",
+      "textStyle": {
+       "fontSize": 54,
+       "color": [
+        0.96,
+        0.97,
+        1.0,
+        1.0
+       ],
+       "align": "right",
+       "bold": true
+      }
+     },
+     {
+      "type": "text",
+      "name": "AmmoLabel",
+      "rect": {
+       "x": 862,
+       "y": 920,
+       "w": 113,
+       "h": 28
+      },
+      "text": "弹药",
+      "textStyle": {
+       "fontSize": 22,
+       "color": [
+        0.62,
+        0.68,
+        0.8,
+        1.0
+       ],
+       "align": "right"
+      }
+     },
+     {
+      "type": "text",
+      "name": "ReloadHint",
+      "rect": {
+       "x": 340,
+       "y": 610,
+       "w": 320,
+       "h": 40
+      },
+      "text": "",
+      "textStyle": {
+       "fontSize": 26,
+       "color": [
+        1.0,
+        0.82,
+        0.35,
+        1.0
+       ],
+       "align": "center"
+      }
+     },
+     {
+      "type": "panel",
+      "name": "FlowHintBorder",
+      "rect": {
+       "x": 172,
+       "y": 34,
+       "w": 656,
+       "h": 84
+      },
+      "background": {
+       "tint": [
+        0.2,
+        0.78,
+        0.92,
+        0.85
+       ],
+       "cornerRadius": 12
+      }
+     },
+     {
+      "type": "panel",
+      "name": "FlowHintBg",
+      "rect": {
+       "x": 175,
+       "y": 37,
+       "w": 650,
+       "h": 78
+      },
+      "background": {
+       "tint": [
+        0.02,
+        0.06,
+        0.11,
+        0.82
+       ],
+       "cornerRadius": 10
+      }
+     },
+     {
+      "type": "text",
+      "name": "FlowHint",
+      "rect": {
+       "x": 180,
+       "y": 42,
+       "w": 640,
+       "h": 68
+      },
+      "text": "",
+      "textStyle": {
+       "fontSize": 40,
+       "color": [
+        1.0,
+        0.9,
+        0.52,
+        1.0
+       ],
+       "align": "center",
+       "bold": true
+      }
+     },
+     {
+      "type": "panel",
+      "name": "ObjectiveMarkerRing",
+      "rect": {
+       "x": 480,
+       "y": 480,
+       "w": 40,
+       "h": 40
+      },
+      "background": {
+       "tint": [
+        1.0,
+        0.94,
+        0.45,
+        0.9
+       ],
+       "cornerRadius": 20,
+       "shape": "ring",
+       "thickness": 3.0
+      }
+     },
+     {
+      "type": "panel",
+      "name": "ObjectiveMarker",
+      "rect": {
+       "x": 484,
+       "y": 484,
+       "w": 32,
+       "h": 32
+      },
+      "background": {
+       "tint": [
+        1.0,
+        0.97,
+        0.55,
+        1.0
+       ],
+       "cornerRadius": 16,
+       "shape": "circle"
+      }
+     },
+     {
+      "type": "text",
+      "name": "ObjectiveDistance",
+      "rect": {
+       "x": 434,
+       "y": 522,
+       "w": 132,
+       "h": 30
+      },
+      "text": "",
+      "textStyle": {
+       "fontSize": 24,
+       "color": [
+        1.0,
+        0.95,
+        0.45,
+        1.0
+       ],
+       "align": "center",
+       "bold": true
+      }
+     },
+     {
+      "type": "panel",
+      "name": "BossBarRoot",
+      "rect": {
+       "x": 250,
+       "y": 132,
+       "w": 500,
+       "h": 84
+      },
+      "background": {
+       "tint": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       "cornerRadius": 0
+      },
+      "children": [
+       {
+        "type": "text",
+        "name": "BossName",
+        "rect": {
+         "x": 250,
+         "y": 134,
+         "w": 500,
+         "h": 34
+        },
+        "text": "重装守卫 · 阶段 1",
+        "textStyle": {
+         "fontSize": 26,
+         "color": [
+          0.98,
+          0.9,
+          0.86,
+          1.0
+         ],
+         "align": "center",
+         "bold": true
+        }
+       },
+       {
+        "type": "progress",
+        "name": "BossBar",
+        "rect": {
+         "x": 250,
+         "y": 176,
+         "w": 500,
+         "h": 18
+        },
+        "min": 0,
+        "max": 100,
+        "value": 100,
+        "showPercent": false,
+        "background": {
+         "tint": [
+          0.08,
+          0.1,
+          0.14,
+          0.7
+         ],
+         "cornerRadius": 9
+        },
+        "color": [
+         0.86,
+         0.22,
+         0.2,
+         0.96
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "panel",
+    "name": "OpeningLayer",
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1000,
+     "h": 1000
+    },
+    "background": {
+     "tint": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "cornerRadius": 0
+    },
+    "children": [
+     {
+      "type": "panel",
+      "name": "OpeningBlackout",
+      "rect": {
+       "x": 0,
+       "y": 0,
+       "w": 1000,
+       "h": 1000
+      },
+      "background": {
+       "tint": [
+        0,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

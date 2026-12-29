@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "main_menu",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "Root",
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 1000,
+      "h": 1000
+    },
+    "children": [
+      {
+        "type": "panel",
+        "name": "MenuPanel",
+        "rect": {
+          "x": 100,
+          "y": 490,
+          "w": 300,
+          "h": 400
+        },
+        "background": {
+          "tint": [
+            0.04,
+            0.05,
+            0.08,
+            0.72
+          ],
+          "cornerRadius": 18
+        },
+        "children": [
+          {
+            "type": "text",
+            "name": "Title",
+            "rect": {
+              "x": 100,
+              "y": 510,
+              "w": 300,
+              "h": 70
+            },
+            "text": "TEST FPS",
+            "textStyle": {
+              "fontSize": 64,
+              "color": [
+                0.96,
+                0.97,
+                1.0,
+                1.0
+              ],
+              "align": "center",
+              "bold": true
+            }
+          },
+          {
+            "type": "text",
+            "name": "Subtitle",
+            "rect": {
+              "x": 100,
+              "y": 580,
+              "w": 300,
+              "h": 30
+            },
+            "text": "NIGHT STREET DEMO",
+            "textStyle": {
+              "fontSize": 20,
+              "color": [
+                0.6,
+                0.68,
+                0.8,
+                1.0
+              ],
+              "align": "center"
+            }
+          },
+          {
+            "type": "button",
+            "name": "StartButton",
+            "rect": {
+              "x": 145,
+              "y": 650,
+              "w": 210,
+              "h": 50
+            },
+            "text": "开始游戏",
+            "onClick": {
+              "command": "menu.start_game"
+            },
+            "background": {
+              "tint": [
+                0.16,
+                0.36,
+                0.62,
+                0.95
+              ],
+              "cornerRadius": 10
+            },
+            "textStyle": {
+              "fontSize": 30,
+              "color": [
+                0.97,
+                0.98,
+                1.0,
+                1.0
+              ],
+              "align": "center"
+            },
+            "states": {
+              "hover": {
+                "background": {
+                  "tint": [
+                    0.22,
+                    0.47,
+                    0.795,
+                    0.98
+                  ]
+                }
+              },
+              "pressed": {
+                "background": {
+                  "tint": [
+                    0.096,
+                    0.216,
+                    0.372,
+                    0.98
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "type": "button",
+            "name": "SettingsButton",
+            "rect": {
+              "x": 145,
+              "y": 720,
+              "w": 210,
+              "h": 50
+            },
+            "text": "设置",
+            "onClick": {
+              "command": "menu.open_settings"
+            },
+            "background": {
+              "tint": [
+                0.22,
+                0.25,
+                0.32,
+                0.95
+              ],
+              "cornerRadius": 10
+            },
+            "textStyle": {
+              "fontSize": 30,
+              "color": [
+                0.97,
+                0.98,
+                1.0,
+                1.0
+              ],
+              "align": "center"
+            },
+            "states": {
+              "hover": {
+                "background": {
+                  "tint": [
+                    0.29500000000000004,
+                    0.3325,
+                    0.42000000000000004,
+                    0.98
+                  ]
+                }
+              },
+              "pressed": {
+                "background": {
+                  "tint": [
+                    0.132,
+                    0.15,
+                    0.192,
+                    0.98
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "type": "button",
+            "name": "QuitButton",
+            "rect": {
+              "x": 145,
+              "y": 790,
+              "w": 210,
+              "h": 50
+            },
+            "text": "退出游戏",
+            "onClick": {
+              "command": "menu.quit"
+            },
+            "background": {
+              "tint": [
+                0.28,
+                0.2,
+                0.22,
+                0.95
+              ],
+              "cornerRadius": 10
+            },
+            "textStyle": {
+              "fontSize": 30,
+              "color": [
+                0.97,
+                0.98,
+                1.0,
+                1.0
+              ],
+              "align": "center"
+            },
+            "states": {
+              "hover": {
+                "background": {
+                  "tint": [
+                    0.37000000000000005,
+                    0.27,
+                    0.29500000000000004,
+                    0.98
+                  ]
+                }
+              },
+              "pressed": {
+                "background": {
+                  "tint": [
+                    0.168,
+                    0.12,
+                    0.132,
+                    0.98
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "name": "Hint",
+        "rect": {
+          "x": 70,
+          "y": 925,
+          "w": 700,
+          "h": 32
+        },
+        "text": "WASD 移动 · 鼠标视角 · 左键开火 · R 换弹 · ESC 暂停",
+        "textStyle": {
+          "fontSize": 20,
+          "color": [
+            0.78,
+            0.82,
+            0.9,
+            0.9
+          ],
+          "align": "left"
+        }
+      }
+    ]
+  }
+}

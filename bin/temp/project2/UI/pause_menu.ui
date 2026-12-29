@@ -1,0 +1,302 @@
+{
+  "version": 1,
+  "docType": "UIDocument",
+  "name": "pause_menu",
+  "space": 1000,
+  "aspectMode": "stretch",
+  "layer": 0,
+  "styles": {},
+  "root": {
+    "type": "panel",
+    "name": "Root",
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 1000,
+      "h": 1000
+    },
+    "children": [
+      {
+        "type": "panel",
+        "name": "DimPanel",
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "w": 1000,
+          "h": 1000
+        },
+        "background": {
+          "tint": [
+            0.01,
+            0.02,
+            0.04,
+            0.55
+          ]
+        }
+      },
+      {
+        "type": "panel",
+        "name": "PausePanel",
+        "rect": {
+          "x": 330,
+          "y": 230,
+          "w": 340,
+          "h": 540
+        },
+        "background": {
+          "tint": [
+            0.06,
+            0.07,
+            0.11,
+            0.92
+          ],
+          "cornerRadius": 18
+        },
+        "children": [
+          {
+            "type": "text",
+            "name": "PauseTitle",
+            "rect": {
+              "x": 350,
+              "y": 252,
+              "w": 300,
+              "h": 56
+            },
+            "text": "已暂停",
+            "textStyle": {
+              "fontSize": 42,
+              "color": [
+                0.96,
+                0.97,
+                1.0,
+                1.0
+              ],
+              "align": "center",
+              "bold": true
+            }
+          },
+          {
+            "type": "button",
+            "name": "ResumeButton",
+            "rect": {
+              "x": 370,
+              "y": 350,
+              "w": 260,
+              "h": 58
+            },
+            "text": "继续游戏",
+            "onClick": {
+              "command": "pause.resume"
+            },
+            "background": {
+              "tint": [
+                0.16,
+                0.36,
+                0.62,
+                0.95
+              ],
+              "cornerRadius": 10
+            },
+            "textStyle": {
+              "fontSize": 30,
+              "color": [
+                0.97,
+                0.98,
+                1.0,
+                1.0
+              ],
+              "align": "center"
+            },
+            "states": {
+              "hover": {
+                "background": {
+                  "tint": [
+                    0.22,
+                    0.47,
+                    0.795,
+                    0.98
+                  ]
+                }
+              },
+              "pressed": {
+                "background": {
+                  "tint": [
+                    0.096,
+                    0.216,
+                    0.372,
+                    0.98
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "type": "button",
+            "name": "SettingsButton",
+            "rect": {
+              "x": 370,
+              "y": 430,
+              "w": 260,
+              "h": 58
+            },
+            "text": "设置",
+            "onClick": {
+              "command": "pause.open_settings"
+            },
+            "background": {
+              "tint": [
+                0.22,
+                0.25,
+                0.32,
+                0.95
+              ],
+              "cornerRadius": 10
+            },
+            "textStyle": {
+              "fontSize": 30,
+              "color": [
+                0.97,
+                0.98,
+                1.0,
+                1.0
+              ],
+              "align": "center"
+            },
+            "states": {
+              "hover": {
+                "background": {
+                  "tint": [
+                    0.29500000000000004,
+                    0.3325,
+                    0.42000000000000004,
+                    0.98
+                  ]
+                }
+              },
+              "pressed": {
+                "background": {
+                  "tint": [
+                    0.132,
+                    0.15,
+                    0.192,
+                    0.98
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "type": "button",
+            "name": "BackToMenuButton",
+            "rect": {
+              "x": 370,
+              "y": 510,
+              "w": 260,
+              "h": 58
+            },
+            "text": "返回主菜单",
+            "onClick": {
+              "command": "pause.back_to_menu"
+            },
+            "background": {
+              "tint": [
+                0.22,
+                0.25,
+                0.32,
+                0.95
+              ],
+              "cornerRadius": 10
+            },
+            "textStyle": {
+              "fontSize": 30,
+              "color": [
+                0.97,
+                0.98,
+                1.0,
+                1.0
+              ],
+              "align": "center"
+            },
+            "states": {
+              "hover": {
+                "background": {
+                  "tint": [
+                    0.29500000000000004,
+                    0.3325,
+                    0.42000000000000004,
+                    0.98
+                  ]
+                }
+              },
+              "pressed": {
+                "background": {
+                  "tint": [
+                    0.132,
+                    0.15,
+                    0.192,
+                    0.98
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "type": "button",
+            "name": "QuitButton",
+            "rect": {
+              "x": 370,
+              "y": 590,
+              "w": 260,
+              "h": 58
+            },
+            "text": "退出游戏",
+            "onClick": {
+              "command": "pause.quit"
+            },
+            "background": {
+              "tint": [
+                0.28,
+                0.2,
+                0.22,
+                0.95
+              ],
+              "cornerRadius": 10
+            },
+            "textStyle": {
+              "fontSize": 30,
+              "color": [
+                0.97,
+                0.98,
+                1.0,
+                1.0
+              ],
+              "align": "center"
+            },
+            "states": {
+              "hover": {
+                "background": {
+                  "tint": [
+                    0.37000000000000005,
+                    0.27,
+                    0.29500000000000004,
+                    0.98
+                  ]
+                }
+              },
+              "pressed": {
+                "background": {
+                  "tint": [
+                    0.168,
+                    0.12,
+                    0.132,
+                    0.98
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

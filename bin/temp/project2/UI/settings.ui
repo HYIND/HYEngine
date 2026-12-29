@@ -1,0 +1,1534 @@
+{
+ "version": 1,
+ "docType": "UIDocument",
+ "name": "settings",
+ "space": 1000,
+ "aspectMode": "stretch",
+ "layer": 0,
+ "styles": {},
+ "root": {
+  "type": "panel",
+  "name": "Root",
+  "rect": {
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 1000
+  },
+  "children": [
+   {
+    "type": "panel",
+    "name": "Backdrop",
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1000,
+     "h": 1000
+    },
+    "background": {
+     "tint": [
+      0.01,
+      0.02,
+      0.04,
+      0.7
+     ]
+    }
+   },
+   {
+    "type": "panel",
+      "name": "SettingsPanel",
+      "rect": {
+       "x": 200,
+       "y": 120,
+       "w": 600,
+       "h": 760
+      },
+    "background": {
+     "tint": [
+      0.06,
+      0.07,
+      0.11,
+      0.94
+     ],
+     "cornerRadius": 18
+    },
+    "children": [
+     {
+      "type": "text",
+      "name": "SettingsTitle",
+      "rect": {
+       "x": 230,
+       "y": 138,
+       "w": 540,
+       "h": 54
+      },
+      "text": "设置",
+      "textStyle": {
+       "fontSize": 40,
+       "color": [
+        0.96,
+        0.97,
+        1.0,
+        1.0
+       ],
+       "align": "center",
+       "bold": true
+      }
+     },
+     {
+      "type": "button",
+      "name": "TabVideo",
+      "rect": {
+       "x": 240,
+       "y": 212,
+       "w": 140,
+       "h": 46
+      },
+      "text": "视频",
+      "onClick": {
+       "command": "settings.tab_video"
+      },
+      "background": {
+       "tint": [
+        0.22,
+        0.26,
+        0.34,
+        0.95
+       ],
+       "cornerRadius": 10
+      },
+      "textStyle": {
+       "fontSize": 30,
+       "color": [
+        0.97,
+        0.98,
+        1.0,
+        1.0
+       ],
+       "align": "center"
+      },
+      "states": {
+       "hover": {
+        "background": {
+         "tint": [
+          0.29500000000000004,
+          0.34500000000000003,
+          0.44500000000000006,
+          0.98
+         ]
+        }
+       },
+       "pressed": {
+        "background": {
+         "tint": [
+          0.132,
+          0.156,
+          0.20400000000000001,
+          0.98
+         ]
+        }
+       }
+      }
+     },
+     {
+      "type": "button",
+      "name": "TabAudio",
+      "rect": {
+       "x": 390,
+       "y": 212,
+       "w": 140,
+       "h": 46
+      },
+      "text": "音频",
+      "onClick": {
+       "command": "settings.tab_audio"
+      },
+      "background": {
+       "tint": [
+        0.22,
+        0.26,
+        0.34,
+        0.95
+       ],
+       "cornerRadius": 10
+      },
+      "textStyle": {
+       "fontSize": 30,
+       "color": [
+        0.97,
+        0.98,
+        1.0,
+        1.0
+       ],
+       "align": "center"
+      },
+      "states": {
+       "hover": {
+        "background": {
+         "tint": [
+          0.29500000000000004,
+          0.34500000000000003,
+          0.44500000000000006,
+          0.98
+         ]
+        }
+       },
+       "pressed": {
+        "background": {
+         "tint": [
+          0.132,
+          0.156,
+          0.20400000000000001,
+          0.98
+         ]
+        }
+       }
+      }
+     },
+     {
+      "type": "button",
+      "name": "TabGame",
+      "rect": {
+       "x": 540,
+       "y": 212,
+       "w": 140,
+       "h": 46
+      },
+      "text": "游戏",
+      "onClick": {
+       "command": "settings.tab_game"
+      },
+      "background": {
+       "tint": [
+        0.22,
+        0.26,
+        0.34,
+        0.95
+       ],
+       "cornerRadius": 10
+      },
+      "textStyle": {
+       "fontSize": 30,
+       "color": [
+        0.97,
+        0.98,
+        1.0,
+        1.0
+       ],
+       "align": "center"
+      },
+      "states": {
+       "hover": {
+        "background": {
+         "tint": [
+          0.29500000000000004,
+          0.34500000000000003,
+          0.44500000000000006,
+          0.98
+         ]
+        }
+       },
+       "pressed": {
+        "background": {
+         "tint": [
+          0.132,
+          0.156,
+          0.20400000000000001,
+          0.98
+         ]
+        }
+       }
+      }
+     },
+     {
+      "type": "panel",
+      "name": "VideoPanel",
+      "rect": {
+       "x": 240,
+       "y": 285,
+       "w": 520,
+       "h": 480
+      },
+      "background": {
+       "tint": [
+        0.1,
+        0.11,
+        0.16,
+        0.7
+       ],
+       "cornerRadius": 12
+      },
+      "children": [
+       {
+        "type": "text",
+        "name": "FpsLabel",
+        "rect": {
+         "x": 270,
+         "y": 384,
+         "w": 190,
+         "h": 36
+        },
+        "text": "目标帧率",
+        "textStyle": {
+         "fontSize": 26,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "combo",
+        "name": "FpsCombo",
+        "rect": {
+         "x": 470,
+         "y": 383,
+         "w": 260,
+         "h": 38
+        },
+        "value": 144,
+        "options": [
+         {
+          "text": "60",
+          "value": 60
+         },
+         {
+          "text": "120",
+          "value": 120
+         },
+         {
+          "text": "144",
+          "value": 144
+         },
+         {
+          "text": "240",
+          "value": 240
+         },
+         {
+          "text": "不限",
+          "value": 0
+         }
+        ],
+        "onChange": {
+         "command": "settings.fps"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 8
+        },
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.94,
+          0.96,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "FpsHint",
+        "rect": {
+         "x": 270,
+         "y": 423,
+         "w": 460,
+         "h": 24
+        },
+        "text": "",
+        "textStyle": {
+         "fontSize": 20,
+         "color": [
+          0.62,
+          0.68,
+          0.78,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "RenderOptionsTitle",
+        "rect": {
+         "x": 270,
+         "y": 450,
+         "w": 460,
+         "h": 26
+        },
+        "text": "渲染效果",
+        "textStyle": {
+         "fontSize": 23,
+         "color": [
+          0.88,
+          0.92,
+          1.0,
+          1.0
+         ],
+         "align": "left",
+         "bold": true
+        }
+       },
+       {
+        "type": "text",
+        "name": "BloomLabel",
+        "rect": {
+         "x": 270,
+         "y": 478,
+         "w": 300,
+         "h": 32
+        },
+        "text": "Bloom",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "toggle",
+        "name": "BloomToggle",
+        "rect": {
+         "x": 580,
+         "y": 481,
+         "w": 64,
+         "h": 26
+        },
+        "value": 0,
+        "onChange": {
+         "command": "settings.bloom"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 15
+        },
+        "textStyle": {
+         "color": [
+          0.25,
+          0.55,
+          0.95,
+          1.0
+         ]
+        }
+       },
+       {
+        "type": "text",
+        "name": "FXAALabel",
+        "rect": {
+         "x": 270,
+         "y": 510,
+         "w": 300,
+         "h": 32
+        },
+        "text": "抗锯齿",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "combo",
+        "name": "FXAACombo",
+        "rect": {
+         "x": 470,
+         "y": 509,
+         "w": 180,
+         "h": 34
+        },
+        "value": 0,
+        "options": [
+         {
+          "text": "关闭",
+          "value": 0
+         },
+         {
+          "text": "FXAA Low",
+          "value": 1
+         },
+         {
+          "text": "FXAA High",
+          "value": 2
+         },
+         {
+          "text": "SMAA",
+          "value": 3
+         },
+         {
+          "text": "TAA",
+          "value": 4
+         }
+        ],
+        "onChange": {
+         "command": "settings.fxaa"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 8
+        },
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.94,
+          0.96,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "SSRLabel",
+        "rect": {
+         "x": 270,
+         "y": 543,
+         "w": 300,
+         "h": 32
+        },
+        "text": "屏幕空间反射",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "toggle",
+        "name": "SSRToggle",
+        "rect": {
+         "x": 580,
+         "y": 546,
+         "w": 64,
+         "h": 26
+        },
+        "value": 0,
+        "onChange": {
+         "command": "settings.ssr"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 15
+        },
+        "textStyle": {
+         "color": [
+          0.25,
+          0.55,
+          0.95,
+          1.0
+         ]
+        }
+       },
+       {
+        "type": "text",
+        "name": "RTRLabel",
+        "rect": {
+         "x": 270,
+         "y": 575,
+         "w": 300,
+         "h": 32
+        },
+        "text": "光线追踪反射",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "toggle",
+        "name": "RTRToggle",
+        "rect": {
+         "x": 580,
+         "y": 578,
+         "w": 64,
+         "h": 26
+        },
+        "value": 0,
+        "onChange": {
+         "command": "settings.rtr"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 15
+        },
+        "textStyle": {
+         "color": [
+          0.25,
+          0.55,
+          0.95,
+          1.0
+         ]
+        }
+       },
+       {
+        "type": "text",
+        "name": "SSGILabel",
+        "rect": {
+         "x": 270,
+         "y": 607,
+         "w": 300,
+         "h": 32
+        },
+        "text": "屏幕空间全局光照",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "toggle",
+        "name": "SSGIToggle",
+        "rect": {
+         "x": 580,
+         "y": 610,
+         "w": 64,
+         "h": 26
+        },
+        "value": 0,
+        "onChange": {
+         "command": "settings.ssgi"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 15
+        },
+        "textStyle": {
+         "color": [
+          0.25,
+          0.55,
+          0.95,
+          1.0
+         ]
+        }
+       },
+       {
+        "type": "text",
+        "name": "DDGILabel",
+        "rect": {
+         "x": 270,
+         "y": 639,
+         "w": 300,
+         "h": 32
+        },
+        "text": "动态探针全局光照",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "toggle",
+        "name": "DDGIToggle",
+        "rect": {
+         "x": 580,
+         "y": 642,
+         "w": 64,
+         "h": 26
+        },
+        "value": 0,
+        "onChange": {
+         "command": "settings.ddgi"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 15
+        },
+        "textStyle": {
+         "color": [
+          0.25,
+          0.55,
+          0.95,
+          1.0
+         ]
+        }
+       },
+       {
+        "type": "text",
+        "name": "RTGILabel",
+        "rect": {
+         "x": 270,
+         "y": 671,
+         "w": 300,
+         "h": 32
+        },
+        "text": "光线追踪全局光照",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "toggle",
+        "name": "RTGIToggle",
+        "rect": {
+         "x": 580,
+         "y": 674,
+         "w": 64,
+         "h": 26
+        },
+        "value": 0,
+        "onChange": {
+         "command": "settings.rtgi"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 15
+        },
+        "textStyle": {
+         "color": [
+          0.25,
+          0.55,
+          0.95,
+          1.0
+         ]
+        }
+       },
+       {
+        "type": "text",
+        "name": "VolumeLightLabel",
+        "rect": {
+         "x": 270,
+         "y": 703,
+         "w": 300,
+         "h": 32
+        },
+        "text": "体积光",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "toggle",
+        "name": "VolumeLightToggle",
+        "rect": {
+         "x": 580,
+         "y": 706,
+         "w": 64,
+         "h": 26
+        },
+        "value": 0,
+        "onChange": {
+         "command": "settings.volume_light"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 15
+        },
+        "textStyle": {
+         "color": [
+          0.25,
+          0.55,
+          0.95,
+          1.0
+         ]
+        }
+       },
+       {
+        "type": "text",
+        "name": "RenderOptionsHint",
+        "rect": {
+         "x": 270,
+         "y": 735,
+         "w": 460,
+         "h": 20
+        },
+        "text": "",
+        "textStyle": {
+         "fontSize": 17,
+         "color": [
+          0.62,
+          0.68,
+          0.78,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "DisplayModeLabel",
+        "rect": {
+         "x": 270,
+         "y": 300,
+         "w": 190,
+         "h": 36
+        },
+        "text": "画面模式",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "combo",
+        "name": "DisplayModeCombo",
+        "rect": {
+         "x": 470,
+         "y": 299,
+         "w": 260,
+         "h": 38
+        },
+        "value": 0,
+        "options": [
+         {
+          "text": "窗口化",
+          "value": 0
+         },
+         {
+          "text": "全屏",
+          "value": 1
+         }
+        ],
+        "onChange": {
+         "command": "settings.display_mode"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 8
+        },
+        "textStyle": {
+         "fontSize": 22,
+         "color": [
+          0.94,
+          0.96,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "ResolutionLabel",
+        "rect": {
+         "x": 270,
+         "y": 342,
+         "w": 190,
+         "h": 36
+        },
+        "text": "分辨率",
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "combo",
+        "name": "ResolutionCombo",
+        "rect": {
+         "x": 470,
+         "y": 341,
+         "w": 260,
+         "h": 38
+        },
+        "value": 0,
+        "options": [],
+        "onChange": {
+         "command": "settings.resolution"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 8
+        },
+        "textStyle": {
+         "fontSize": 22,
+         "color": [
+          0.94,
+          0.96,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "name": "AudioPanel",
+      "rect": {
+       "x": 240,
+       "y": 285,
+       "w": 520,
+       "h": 470
+      },
+      "background": {
+       "tint": [
+        0.1,
+        0.11,
+        0.16,
+        0.7
+       ],
+       "cornerRadius": 12
+      },
+      "children": [
+       {
+        "type": "text",
+        "name": "MasterLabel",
+        "rect": {
+         "x": 270,
+         "y": 322,
+         "w": 160,
+         "h": 42
+        },
+        "text": "主音量",
+        "textStyle": {
+         "fontSize": 26,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "slider",
+        "name": "MasterVolume",
+        "rect": {
+         "x": 430,
+         "y": 326,
+         "w": 210,
+         "h": 32
+        },
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "value": 80,
+        "onChange": {
+         "command": "settings.master_volume"
+        },
+        "background": {
+         "tint": [
+          0.18,
+          0.21,
+          0.29,
+          0.95
+         ],
+         "cornerRadius": 6
+        },
+        "color": [
+         0.25,
+         0.55,
+         0.95,
+         1.0
+        ]
+       },
+       {
+        "type": "text",
+        "name": "MasterVolumeValue",
+        "rect": {
+         "x": 660,
+         "y": 322,
+         "w": 70,
+         "h": 42
+        },
+        "bind": {
+         "node": "MasterVolume",
+         "format": "%.0f%%"
+        },
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.82,
+          0.88,
+          0.98,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "MusicLabel",
+        "rect": {
+         "x": 270,
+         "y": 402,
+         "w": 160,
+         "h": 42
+        },
+        "text": "音乐音量",
+        "textStyle": {
+         "fontSize": 26,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "slider",
+        "name": "MusicVolume",
+        "rect": {
+         "x": 430,
+         "y": 406,
+         "w": 210,
+         "h": 32
+        },
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "value": 80,
+        "onChange": {
+         "command": "settings.music_volume"
+        },
+        "background": {
+         "tint": [
+          0.18,
+          0.21,
+          0.29,
+          0.95
+         ],
+         "cornerRadius": 6
+        },
+        "color": [
+         0.25,
+         0.55,
+         0.95,
+         1.0
+        ]
+       },
+       {
+        "type": "text",
+        "name": "MusicVolumeValue",
+        "rect": {
+         "x": 660,
+         "y": 402,
+         "w": 70,
+         "h": 42
+        },
+        "bind": {
+         "node": "MusicVolume",
+         "format": "%.0f%%"
+        },
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.82,
+          0.88,
+          0.98,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "SoundLabel",
+        "rect": {
+         "x": 270,
+         "y": 482,
+         "w": 160,
+         "h": 42
+        },
+        "text": "音效音量",
+        "textStyle": {
+         "fontSize": 26,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "slider",
+        "name": "SoundVolume",
+        "rect": {
+         "x": 430,
+         "y": 486,
+         "w": 210,
+         "h": 32
+        },
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "value": 80,
+        "onChange": {
+         "command": "settings.sound_volume"
+        },
+        "background": {
+         "tint": [
+          0.18,
+          0.21,
+          0.29,
+          0.95
+         ],
+         "cornerRadius": 6
+        },
+        "color": [
+         0.25,
+         0.55,
+         0.95,
+         1.0
+        ]
+       },
+       {
+        "type": "text",
+        "name": "SoundVolumeValue",
+        "rect": {
+         "x": 660,
+         "y": 482,
+         "w": 70,
+         "h": 42
+        },
+        "bind": {
+         "node": "SoundVolume",
+         "format": "%.0f%%"
+        },
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.82,
+          0.88,
+          0.98,
+          1.0
+         ],
+         "align": "left"
+        }
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "name": "GamePanel",
+      "rect": {
+       "x": 240,
+       "y": 285,
+       "w": 520,
+       "h": 470
+      },
+      "background": {
+       "tint": [
+        0.1,
+        0.11,
+        0.16,
+        0.7
+       ],
+       "cornerRadius": 12
+      },
+      "children": [
+       {
+        "type": "text",
+        "name": "MouseLabel",
+        "rect": {
+         "x": 270,
+         "y": 322,
+         "w": 190,
+         "h": 42
+        },
+        "text": "鼠标灵敏度",
+        "textStyle": {
+         "fontSize": 26,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "slider",
+        "name": "MouseSensitivity",
+        "rect": {
+         "x": 470,
+         "y": 326,
+         "w": 180,
+         "h": 32
+        },
+        "min": 0.01,
+        "max": 0.5,
+        "step": 0.01,
+        "value": 0.08,
+        "onChange": {
+         "command": "settings.mouse_sensitivity"
+        },
+        "background": {
+         "tint": [
+          0.18,
+          0.21,
+          0.29,
+          0.95
+         ],
+         "cornerRadius": 6
+        },
+        "color": [
+         0.25,
+         0.55,
+         0.95,
+         1.0
+        ]
+       },
+       {
+        "type": "text",
+        "name": "MouseSensitivityValue",
+        "rect": {
+         "x": 660,
+         "y": 322,
+         "w": 70,
+         "h": 42
+        },
+        "bind": {
+         "node": "MouseSensitivity",
+         "format": "%.2f"
+        },
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.82,
+          0.88,
+          0.98,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "FovLabel",
+        "rect": {
+         "x": 270,
+         "y": 402,
+         "w": 200,
+         "h": 42
+        },
+        "text": "相机视野 (FOV)",
+        "textStyle": {
+         "fontSize": 26,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "slider",
+        "name": "CameraFov",
+        "rect": {
+         "x": 470,
+         "y": 406,
+         "w": 180,
+         "h": 32
+        },
+        "min": 60,
+        "max": 110,
+        "step": 1,
+        "value": 80,
+        "onChange": {
+         "command": "settings.fov"
+        },
+        "background": {
+         "tint": [
+          0.18,
+          0.21,
+          0.29,
+          0.95
+         ],
+         "cornerRadius": 6
+        },
+        "color": [
+         0.25,
+         0.55,
+         0.95,
+         1.0
+        ]
+       },
+       {
+        "type": "text",
+        "name": "CameraFovValue",
+        "rect": {
+         "x": 660,
+         "y": 402,
+         "w": 70,
+         "h": 42
+        },
+        "bind": {
+         "node": "CameraFov",
+         "format": "%.0f"
+        },
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.82,
+          0.88,
+          0.98,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "AdsModeLabel",
+        "rect": {
+         "x": 270,
+         "y": 482,
+         "w": 190,
+         "h": 42
+        },
+        "text": "机瞄切换方式",
+        "textStyle": {
+         "fontSize": 26,
+         "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "combo",
+        "name": "AdsModeCombo",
+        "rect": {
+         "x": 470,
+         "y": 478,
+         "w": 180,
+         "h": 46
+        },
+        "value": 0,
+        "options": [
+         {
+          "text": "按住右键",
+          "value": 0
+         },
+         {
+          "text": "点击切换",
+          "value": 1
+         }
+        ],
+        "onChange": {
+         "command": "settings.ads_mode"
+        },
+        "background": {
+         "tint": [
+          0.16,
+          0.2,
+          0.28,
+          0.95
+         ],
+         "cornerRadius": 8
+        },
+        "textStyle": {
+         "fontSize": 24,
+         "color": [
+          0.94,
+          0.96,
+          1.0,
+          1.0
+         ],
+         "align": "left"
+        }
+       },
+       {
+        "type": "text",
+        "name": "AdsModeHint",
+        "rect": {
+         "x": 270,
+         "y": 548,
+         "w": 460,
+         "h": 32
+        },
+        "text": "按住：松开右键恢复；点击：右键开/关切换",
+        "textStyle": {
+         "fontSize": 20,
+         "color": [
+          0.62,
+          0.68,
+          0.78,
+          1.0
+         ],
+         "align": "left"
+        }
+       }
+      ]
+     },
+     {
+      "type": "button",
+      "name": "BackButton",
+      "rect": {
+       "x": 400,
+       "y": 790,
+       "w": 200,
+       "h": 54
+      },
+      "text": "返回",
+      "onClick": {
+       "command": "settings.back"
+      },
+      "background": {
+       "tint": [
+        0.22,
+        0.25,
+        0.32,
+        0.95
+       ],
+       "cornerRadius": 10
+      },
+      "textStyle": {
+       "fontSize": 30,
+       "color": [
+        0.97,
+        0.98,
+        1.0,
+        1.0
+       ],
+       "align": "center"
+      },
+      "states": {
+       "hover": {
+        "background": {
+         "tint": [
+          0.29500000000000004,
+          0.3325,
+          0.42000000000000004,
+          0.98
+         ]
+        }
+       },
+       "pressed": {
+        "background": {
+         "tint": [
+          0.132,
+          0.15,
+          0.192,
+          0.98
+         ]
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
