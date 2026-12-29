@@ -24,6 +24,10 @@ public:
 	void UpdateScripts(float deltaTime);
 	void FixedUpdateScripts(float deltaTime);
 
+	// 关闭 Lua 状态之前调用：对仍在世界里的脚本执行 OnDestroy 并释放 env，
+	// 否则 World 析构时先关掉 _lua、后销毁 ScriptRuntime 组件，sol 对象会访问已关闭的 lua_State。
+	void StopAllScripts();
+
 	void RegisterModule(const std::string& name, std::unique_ptr<IScriptModule> module);
 
 private:

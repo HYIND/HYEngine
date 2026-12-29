@@ -21,6 +21,10 @@ void ScriptSystem::onDetach()
 {
 	if (!_impl)
 		return;
+	// 必须先把各 ScriptRuntime 的 env 在 Lua 仍存活时释放掉：
+	// World 析构顺序是 SystemManager 先于 ComponentManager，_impl.reset() 会关闭 _lua，
+	// 之后 ScriptRuntime 组件里的 sol::environment / protected_function 析构会访问已关闭的 lua_State
+	_impl->StopAllScripts();
 	_impl.reset();
 }
 

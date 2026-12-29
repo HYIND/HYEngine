@@ -187,6 +187,28 @@ void ScriptSystemVM::Stop(ScriptRuntime& runtime)
 	env.reset();
 }
 
+void ScriptSystemVM::StopAllScripts()
+{
+	if (!_world)
+		return;
+
+	// OnDestroy 回调可能销毁实体/组件，先收集实体再逐个处理，避免遍历视图时结构变化
+	std::vector<Entity> entities;
+	for (auto [entity, runtime] : _world->getViewWith<ScriptRuntime>())
+	{
+		if (_world->IsValidWorldEntity(entity))
+			entities.push_back(entity);
+	}
+
+	for (Entity entity : entities)
+	{
+		if (!_world->IsValidWorldEntity(entity))
+			continue;
+		if (auto* runtime = entity.tryGetComponent<ScriptRuntime>())
+			Stop(*runtime);
+	}
+}
+
 bool ScriptSystemVM::Build(std::shared_ptr<ScriptEnv>& env, const std::string& source, Entity entity, const std::string& chunkName)
 {
 	env->environment = sol::environment(_lua, sol::create, _lua.globals());
