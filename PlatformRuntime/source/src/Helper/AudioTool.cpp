@@ -12,64 +12,131 @@
 
 HRESULT FindChunk(Buffer& buf, DWORD fourcc, DWORD& dwChunkSize, DWORD& dwChunkDataPosition)
 {
-	HRESULT hr = S_OK;
-	if (buf.Length() == 0)
-		return HRESULT_FROM_WIN32(GetLastError());
+	dwChunkSize = 0;
+	dwChunkDataPosition = 0;
 
+	const uint64_t fileSize = buf.Length();
+	if (fileSize < 12)
+		return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
+
+	uint64_t limit = fileSize; // 当前 RIFF 容器末尾（仅在该容器内遍历子块）
 	buf.Seek(0);
 
-	DWORD dwChunkType;
-	DWORD dwChunkDataSize;
-	DWORD dwRIFFDataSize = 0;
-	DWORD dwFileType;
-	DWORD dwOffset = 0;
+	DWORD dwChunkType = 0;
+	DWORD dwChunkDataSize = 0;
 
-	while (hr == S_OK)
+	while (true)
 	{
-		if (buf.Read(&dwChunkType, sizeof(DWORD)) != sizeof(DWORD))
-			hr = HRESULT_FROM_WIN32(GetLastError());
+		const uint64_t chunkHeaderPos = buf.Position();
+		if (chunkHeaderPos + 8 > limit)
+			return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
 
-		if (buf.Read(&dwChunkDataSize, sizeof(DWORD)) != sizeof(DWORD))
-			hr = HRESULT_FROM_WIN32(GetLastError());
+		if (buf.Read(&dwChunkType, sizeof(DWORD)) != sizeof(DWORD)
+			|| buf.Read(&dwChunkDataSize, sizeof(DWORD)) != sizeof(DWORD))
+			return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
 
-		switch (dwChunkType)
+		const uint64_t dataPos = chunkHeaderPos + 8;
+
+		if (dwChunkType == fourccRIFF)
 		{
-		case fourccRIFF:
-			dwRIFFDataSize = dwChunkDataSize;
-			dwChunkDataSize = 4;
-			if (buf.Read(&dwFileType, sizeof(DWORD)) != sizeof(DWORD))
-				hr = HRESULT_FROM_WIN32(GetLastError());
-			break;
+			// RIFF 是容器：其数据开头 4 字节是 Form Type（WAVE / XWMA ...），
+			// 其余数据就是内部的子块（fmt / data / LIST ...），不能整块跳过
+			if (dwChunkDataSize < sizeof(DWORD) || dataPos + sizeof(DWORD) > limit)
+				return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
 
-		default:
-			uint64_t goal_pos = buf.Position() + dwChunkDataSize;
-			if (goal_pos != buf.Seek(goal_pos))
-				return HRESULT_FROM_WIN32(GetLastError());
+			if (fourcc == fourccRIFF)
+			{
+				dwChunkSize = sizeof(DWORD);
+				dwChunkDataPosition = static_cast<DWORD>(dataPos);
+				return S_OK;
+			}
+
+			// 限制在 RIFF 声明的范围内遍历子块（声明大小异常偏大时以文件实际长度为准）
+			limit = std::min<uint64_t>(fileSize, dataPos + dwChunkDataSize);
+			const uint64_t next = dataPos + sizeof(DWORD);
+			if (next > limit || buf.Seek(next) != next)
+				return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
+			continue;
 		}
-
-		dwOffset += sizeof(DWORD) * 2;
 
 		if (dwChunkType == fourcc)
 		{
 			dwChunkSize = dwChunkDataSize;
-			dwChunkDataPosition = dwOffset;
+			dwChunkDataPosition = static_cast<DWORD>(dataPos);
 			return S_OK;
 		}
 
-		dwOffset += dwChunkDataSize;
+		// 跳过非目标块：RIFF 规范要求奇数长度块后面补 1 字节对齐填充，否则后续块会错位
+		const uint64_t next = dataPos + dwChunkDataSize + (dwChunkDataSize & 1u);
+		if (next > limit)
+			return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
+		if (buf.Seek(next) != next)
+			return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
 	}
-
-	return S_OK;
 }
 
 HRESULT ReadChunkData(Buffer& buf, void* buffer, DWORD buffersize, DWORD bufferoffset)
 {
-	HRESULT hr = S_OK;
+	if (!buffer && buffersize != 0)
+		return E_POINTER;
+	if (static_cast<uint64_t>(bufferoffset) + buffersize > buf.Length())
+		return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
 	if (bufferoffset != buf.Seek(bufferoffset))
-		return HRESULT_FROM_WIN32(GetLastError());
+		return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
 	if (buf.Read(buffer, buffersize) != buffersize)
-		hr = HRESULT_FROM_WIN32(GetLastError());
-	return hr;
+		return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
+	return S_OK;
+}
+
+namespace
+{
+	// 解析整份 WAV 内存数据：成功时输出格式与 PCM 数据缓冲（outBuffer.pAudioData 由调用方负责 delete[]）
+	bool ParseWavBuffer(Buffer& buf, WAVEFORMATEXTENSIBLE& outWfx, XAUDIO2_BUFFER& outBuffer)
+	{
+		outWfx = {};
+		outBuffer = {};
+
+		DWORD chunkSize = 0;
+		DWORD chunkPos = 0;
+
+		// RIFF 头 + Form Type 必须是 WAVE
+		if (FAILED(FindChunk(buf, fourccRIFF, chunkSize, chunkPos)) || chunkSize < sizeof(DWORD))
+			return false;
+		DWORD fileType = 0;
+		if (FAILED(ReadChunkData(buf, &fileType, sizeof(DWORD), chunkPos)) || fileType != fourccWAVE)
+			return false;
+
+		// fmt 块：兼容 16 / 18 / 40 字节（PCM、WAVEFORMATEX、WAVEFORMATEXTENSIBLE）
+		// 注意：标准 PCM 的 fmt 块只有 16 字节，sizeof(WAVEFORMATEX) 因含 cbSize 为 18，不能拿它做下限
+		constexpr DWORD kMinFmtChunkSize = 16;
+		if (FAILED(FindChunk(buf, fourccFMT, chunkSize, chunkPos)) || chunkSize < kMinFmtChunkSize)
+			return false;
+		WAVEFORMATEXTENSIBLE wfx = {};
+		const DWORD wfxSize = std::min<DWORD>(chunkSize, static_cast<DWORD>(sizeof(WAVEFORMATEXTENSIBLE)));
+		if (FAILED(ReadChunkData(buf, &wfx, wfxSize, chunkPos)))
+			return false;
+		if (wfx.Format.wFormatTag == 0 || wfx.Format.nChannels == 0 || wfx.Format.nSamplesPerSec == 0 || wfx.Format.nBlockAlign == 0)
+			return false;
+
+		// data 块：只取整帧数据，避免尾部不完整帧导致 XAudio2 拒绝
+		if (FAILED(FindChunk(buf, fourccDATA, chunkSize, chunkPos)) || chunkSize < wfx.Format.nBlockAlign)
+			return false;
+		if (static_cast<uint64_t>(chunkPos) + chunkSize > buf.Length())
+			return false;
+		BYTE* pDataBuffer = new BYTE[chunkSize];
+		if (FAILED(ReadChunkData(buf, pDataBuffer, chunkSize, chunkPos)))
+		{
+			delete[] pDataBuffer;
+			return false;
+		}
+		
+		const DWORD usableBytes = chunkSize - (chunkSize % wfx.Format.nBlockAlign);
+		outWfx = wfx;
+		outBuffer.AudioBytes = usableBytes;
+		outBuffer.pAudioData = pDataBuffer;
+		outBuffer.Flags = XAUDIO2_END_OF_STREAM;
+		return true;
+	}
 }
 
 void GetChannelName(DWORD channelMask, std::vector<std::string>& channelName)
@@ -298,27 +365,13 @@ bool AudioInfo::LoadAudioFromFile(const std::string& filepath)
 	if (FAILED(hr))
 		return false;
 
-	DWORD dwChunkSize;
-	DWORD dwChunkPosition;
-	//check the file type, should be fourccWAVE or 'XWMA'
-	FindChunk(filebuffer, fourccRIFF, dwChunkSize, dwChunkPosition);
-	DWORD filetype;
-	ReadChunkData(filebuffer, &filetype, sizeof(DWORD), dwChunkPosition);
-	if (filetype != fourccWAVE)
+	WAVEFORMATEXTENSIBLE wfx = {};
+	XAUDIO2_BUFFER buffer = {};
+	if (!ParseWavBuffer(filebuffer, wfx, buffer))
 		return false;
 
-	FindChunk(filebuffer, fourccFMT, dwChunkSize, dwChunkPosition);
-	ReadChunkData(filebuffer, &_wfx, dwChunkSize, dwChunkPosition);
-
-	//fill out the audio data buffer with the contents of the fourccDATA chunk
-	FindChunk(filebuffer, fourccDATA, dwChunkSize, dwChunkPosition);
-	BYTE* pDataBuffer = new BYTE[dwChunkSize];
-	ReadChunkData(filebuffer, pDataBuffer, dwChunkSize, dwChunkPosition);
-
-	_buffer.AudioBytes = dwChunkSize;  //size of the audio buffer in bytes
-	_buffer.pAudioData = pDataBuffer;  //buffer containing audio data
-	_buffer.Flags = XAUDIO2_END_OF_STREAM; // tell the source voice not to expect any data after this buffer
-
+	_wfx = wfx;
+	_buffer = buffer;
 	_valid = true;
 	return true;
 }
@@ -342,27 +395,13 @@ bool AudioInfo::LoadAudioFromResource(HINSTANCE hinstance, LPCWSTR resourceType,
 	Buffer filebuffer(resourceSize);
 	memcpy(filebuffer.Data(), pResourceData, resourceSize);
 
-	DWORD dwChunkSize;
-	DWORD dwChunkPosition;
-	//check the file type, should be fourccWAVE or 'XWMA'
-	FindChunk(filebuffer, fourccRIFF, dwChunkSize, dwChunkPosition);
-	DWORD filetype;
-	ReadChunkData(filebuffer, &filetype, sizeof(DWORD), dwChunkPosition);
-	if (filetype != fourccWAVE)
+	WAVEFORMATEXTENSIBLE wfx = {};
+	XAUDIO2_BUFFER buffer = {};
+	if (!ParseWavBuffer(filebuffer, wfx, buffer))
 		return false;
 
-	FindChunk(filebuffer, fourccFMT, dwChunkSize, dwChunkPosition);
-	ReadChunkData(filebuffer, &_wfx, dwChunkSize, dwChunkPosition);
-
-	//fill out the audio data buffer with the contents of the fourccDATA chunk
-	FindChunk(filebuffer, fourccDATA, dwChunkSize, dwChunkPosition);
-	BYTE* pDataBuffer = new BYTE[dwChunkSize];
-	ReadChunkData(filebuffer, pDataBuffer, dwChunkSize, dwChunkPosition);
-
-	_buffer.AudioBytes = dwChunkSize;  //size of the audio buffer in bytes
-	_buffer.pAudioData = pDataBuffer;  //buffer containing audio data
-	_buffer.Flags = XAUDIO2_END_OF_STREAM; // tell the source voice not to expect any data after this buffer
-
+	_wfx = wfx;
+	_buffer = buffer;
 	_valid = true;
 
 	//printf("========== WAV 文件格式诊断 ==========\n");
