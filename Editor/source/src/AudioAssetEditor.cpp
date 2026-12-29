@@ -89,6 +89,12 @@ namespace AudioAssetEditor
 			s_position = s_duration;
 			s_handle = AudioPlayHandle();
 			s_paused = false;
+			s_scrubbing = false;
+		}
+		else if (s_handle)
+		{
+			// 以设备状态为准，避免 UI 状态和实际 voice 状态脱节
+			s_paused = s_device->IsPaused(s_handle);
 		}
 		if (s_handle && !s_scrubbing)
 			s_position = std::clamp(s_device->GetPlaybackSeconds(s_handle), 0.0, s_duration);
@@ -134,24 +140,18 @@ namespace AudioAssetEditor
 		ImGui::Text("%s / %s", FormatTime(s_position).c_str(), FormatTime(s_duration).c_str());
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		const bool positionChanged = ImGui::SliderFloat("##AudioPosition", &position, 0.f, static_cast<float>(std::max(s_duration, 0.001)), "");
+		// 必须在 SliderFloat 之后立刻取这几个状态：IsItemDeactivatedAfterEdit 只对最后一个提交的控件有效
+		const bool sliderActive = ImGui::IsItemActive();
+		const bool seekRequested = s_handle && ImGui::IsItemDeactivatedAfterEdit();
 		if (positionChanged)
-		{
 			s_position = position;
-			s_scrubbing = ImGui::IsItemActive();
-		}
-		if (s_handle && s_scrubbing && ImGui::IsItemDeactivatedAfterEdit())
+		// 拖动期间不让顶部用播放进度覆盖滑块；松手帧 Active 变 false，但 seek 靠上面的 seekRequested 触发
+		s_scrubbing = sliderActive;
+		if (seekRequested)
 		{
-			const bool resumeAfterSeek = !s_paused;
+			// SeekAudio 会按旧 voice 的暂停状态创建新 voice（暂停中 = 新 voice 也是暂停的），以设备为准同步 UI
 			if (s_device->SeekAudio(s_handle, s_audio, s_position))
-			{
-				s_paused = false;
-				if (!resumeAfterSeek)
-				{
-					s_device->PauseAudio(s_handle);
-					s_paused = true;
-				}
-			}
-			s_scrubbing = false;
+				s_paused = s_device->IsPaused(s_handle);
 		}
 
 		ImGui::SetCursorPosX((ImGui::GetWindowWidth() - 172.f) * 0.5f);
@@ -161,15 +161,17 @@ namespace AudioAssetEditor
 			{
 				if (s_paused)
 				{
-					s_device->ResumeAudio(s_handle);
-					s_paused = false;
+					if (s_device->ResumeAudio(s_handle))
+						s_paused = false;
 				}
 				else
 				{
 					s_position = s_device->GetPlaybackSeconds(s_handle);
-					s_device->PauseAudio(s_handle);
-					s_paused = true;
+					if (s_device->PauseAudio(s_handle))
+						s_paused = true;
 				}
+				// 调用失败（或状态已变化）时回读设备状态，避免 UI 显示与实际播放不一致
+				s_paused = s_device->IsPaused(s_handle);
 			}
 			else
 			{
@@ -178,6 +180,7 @@ namespace AudioAssetEditor
 				const uint32_t sample = static_cast<uint32_t>(s_position * s_audio->GetSampleRate());
 				s_handle = s_device->PlayAudio(s_audio, 0, {}, false, 1.f, 1.f, nullptr, sample);
 				s_paused = false;
+				s_scrubbing = false;
 			}
 		}
 		ImGui::SameLine();

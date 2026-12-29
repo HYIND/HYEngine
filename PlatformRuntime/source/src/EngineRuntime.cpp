@@ -1068,6 +1068,11 @@ void EngineRuntime::StepEditorFrame(float deltaMilliseconds)
 
 	m_world->ProcessCommands();
 
+	// 编辑态没有场景线程跑 AudioSystem::postUpdate，但音频资产预览等 voice 仍需要每帧推进
+	// 音量/音高斜坡（SeekAudio 交叉淡化、旧 voice 的淡出回收、参数渐变都靠它）。
+	if (m_audioDevice)
+		m_audioDevice->Update3DAudio();
+
 	if (auto* physicsSystem = m_world->getSystem<PhysicsSystem>())
 		physicsSystem->fixedUpdate(0.f);
 
