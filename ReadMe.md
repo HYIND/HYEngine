@@ -69,3 +69,20 @@
 - `Game/` – 基于Win32窗口的exe，提供基本的引擎启动逻辑，并和引擎对接窗口事件，通过Module机制注册dll，配合Project机制，实现可变的灵活的玩法修改、场景配置
 - `ThirdParty/` – 第三方依赖头文件（[Libs](https://github.com/HYIND/Libs)、Assimp、Bullet、GLFW、GLM等）
 - `libs/` – 依赖lib
+
+## 依赖说明
+
+ `libs/`可通过Git submodule获取已编译的，也可自行引入。
+
+### 第三方依赖库
+
+| 库 | Release / Debug | 用途 |
+| --- | --- | --- |
+| Assimp | `assimp.lib` / `assimp_d.lib` | 模型文件导入与解析 |
+| Bullet Physics | `BulletCollision`、`BulletDynamics`、`BulletInverseDynamics`、`BulletInverseDynamicsUtils`、`BulletSoftBody`、`LinearMath`（Debug 版加 `_Debug` 后缀） | 3D 物理与碰撞 |
+| DirectXTex | `DirectXTex.lib` / `DirectXTex_d.lib` | dds支持|
+| shaderc | `shaderc_combined.lib` / `shaderc_combinedd.lib` | 着色器运行时编译 |
+| GLFW | `glfw3.lib`（`Editor/libs/`） | 编辑器窗口与输入 |
+| Net | `net.lib` / `net_d.lib` | 网络、这里主要用于Buffer支持（`ThirdParty/Net`）https://github.com/HYIND/Libs |
+| public | `public.lib` / `public_d.lib` | 公共基础工具（`ThirdParty/publicShare`）https://github.com/HYIND/Libs |
+| Vulkan | `volk.lib` / `volkd.lib`、`vulkan-1.lib` | Vulkan 加载器（库目录中提供，运行需 Vulkan 驱动 / SDK） |
