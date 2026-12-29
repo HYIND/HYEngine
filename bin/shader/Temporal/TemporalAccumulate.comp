@@ -425,6 +425,9 @@ void main()
     vec3 currentNormal = UnpackGeometryNormal(currentPosition.w);
 
     vec2 motionVector = clamp(texture(motionMap, currentUV).xy, -1, 1);
+    // 历史是上一帧的累积结果，落在稳定像素网格上；motion vector 已改为未抖动矩阵计算，
+    // 直接 currentUV - motionVector（静态时就是当前像素），不要再补 (j_prev - j_cur)。
+    // 补抖动差会让历史每次采到不同的亚像素位置，静态画面下 SSR / SSGI / 光追历史的几何检测也会逐帧误判
     vec2 historyUV = currentUV - motionVector;
 
     // 当前点的视深与一个全分辨率像素在该深度上的覆盖尺寸（GBuffer 是全分辨率、最近点采样，量化误差按全分辨率算）

@@ -81,10 +81,11 @@ void main()
 	vec3 N = normalize(normalMatrix * aNormal		);
 
 	vec4 clipPos = camera.projView * worldPos;
+	vec4 nonJitteredClipPos = camera.nonJitteredProjView * worldPos;
 
-	// 上一帧蒙皮顶点不可用时，上一帧裁剪坐标取本帧的，运动矢量为 0（与原来一致）
-	CurClipPos = clipPos;
-	PrevClipPos = clipPos;
+	// 上一帧蒙皮顶点不可用时，上一帧裁剪坐标取本帧未抖动的，运动矢量为 0（与原来一致）
+	CurClipPos = nonJitteredClipPos;
+	PrevClipPos = nonJitteredClipPos;
 
 	SkinnedMotionData motion = motiondata[instanceIndex];
 	if (motion.enabled != 0)
@@ -94,7 +95,7 @@ void main()
 		{
 			vec3 prevPos = prevVertices[motion.prevVertexOffset + localIndex].position.xyz;
 			vec4 prevWorldPos = prevModel * vec4(prevPos, 1.0f);
-			PrevClipPos = prevcamera.projView * prevWorldPos;
+			PrevClipPos = prevcamera.nonJitteredProjView * prevWorldPos;
 		}
 	}
 

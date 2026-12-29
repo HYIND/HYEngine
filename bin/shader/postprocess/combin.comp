@@ -79,7 +79,9 @@ void main()
 	#endif
 
 	result.a = clamp(result.a, 0, 1);
+#ifndef SkipColorOutput
 	imageStore(outPutColor, coord, result);
+#endif
 
 #ifndef SkipBrightOutput
 	vec4 brightresult;

@@ -15,5 +15,6 @@ layout(set = 0, binding = 2) buffer Transforms{
 void main()
 {
     vec4 worldPos = models[gl_BaseInstance] * vec4(aPos, 1.0); 
-    gl_Position = camera.projection * camera.view * worldPos;
+    // HZB 深度金字塔用未抖动投影，避免视锥边界与层级最小深度每帧微移
+    gl_Position = camera.nonJitteredProjection * camera.view * worldPos;
 }

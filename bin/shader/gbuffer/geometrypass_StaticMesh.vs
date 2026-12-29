@@ -56,8 +56,9 @@ void main()
 	vec4 clipPos = camera.projView * worldPos;
 
 	vec4 prevWorldPos = prevModel * vec4(aPos, 1.0f);
-	CurClipPos = clipPos;
-	PrevClipPos = prevcamera.projView * prevWorldPos;
+	// motion vector 用未抖动矩阵，避免静止镜头的 Halton 抖动污染历史权重；gl_Position 仍用抖动矩阵
+	CurClipPos = camera.nonJitteredProjView * worldPos;
+	PrevClipPos = prevcamera.nonJitteredProjView * prevWorldPos;
 
 
 	TBN = mat3(T, B, N);

@@ -13,6 +13,12 @@ layout(set = 1, binding = 0) uniform Camera {
     float nearPlane;
     float farPlane;
     float fov;
+    // TAA 双矩阵：上面带 Halton 抖动，下面未抖动；字节布局与 camera_compData 尾部一致
+    mat4 nonJitteredProjection;
+    mat4 invNonJitteredProjection;
+    mat4 nonJitteredProjView;
+    mat4 invNonJitteredProjView;
+    vec4 jitterUV; // xy = 本帧 UV 抖动量，zw 保留
 } camera;
 
 layout(set = 1, binding = 1) uniform PrevCamera { 
@@ -30,4 +36,9 @@ layout(set = 1, binding = 1) uniform PrevCamera {
     float nearPlane;
     float farPlane;
     float fov;
+    mat4 nonJitteredProjection;
+    mat4 invNonJitteredProjection;
+    mat4 nonJitteredProjView;
+    mat4 invNonJitteredProjView;
+    vec4 jitterUV; // xy = 上一帧 UV 抖动量，zw 保留
 } prevcamera;

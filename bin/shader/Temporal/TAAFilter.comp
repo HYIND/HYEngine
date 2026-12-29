@@ -7,7 +7,6 @@
 #define work_size_y 16
 #endif
 
-
 layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in; 
 
 #include "shader/dataDef/camerauboDef.comp"
@@ -16,54 +15,128 @@ layout (binding = 0) uniform Params
 {
     float historyWeight;
 	float motionWeightScale;
-    float depthThreshold;
-    float positiondistThreshold;
-    float normalThreshold;
+    float depthRelTolerance;
+    float depthSlopeTolerance;
+    float clipDecayStrength;
 };    
 
 layout (binding = 1, rgba16f) uniform image2D outputImage;
 layout (binding = 2) uniform sampler2D rawTexture;
 layout (binding = 3) uniform sampler2D historyColorTexture;
-layout (binding = 4) uniform sampler2D positionMap;
-layout (binding = 5) uniform sampler2D normalMap;
-layout (binding = 6) uniform sampler2D depthMap;
-layout (binding = 7) uniform sampler2D motionMap;
-layout (binding = 8) uniform sampler2D prevPositionMap;
-layout (binding = 9) uniform sampler2D prevNormalMap;
-layout (binding = 10) uniform sampler2D prevDepthMap;
+layout (binding = 4) uniform sampler2D positionMap;       // 当前帧世界坐标 xyz（w = 打包的几何法线，未使用）
+layout (binding = 5) uniform sampler2D depthMap;
+layout (binding = 6) uniform sampler2D motionMap;
+layout (binding = 7) uniform sampler2D prevDepthMap;      // 上一帧深度（上一帧 G-Buffer 拷贝）
 
-
-float DepthBufferConvertToViewDepth(float depth)
-{
-    return camera.farPlane * camera.nearPlane / (camera.farPlane - depth * (camera.farPlane - camera.nearPlane));
-}
-
-void GetDepthNormal(vec2 uv, inout float depth, inout vec3 normal)
-{    
-    depth = texture(depthMap, uv).r;
-    normal = normalize(texture(normalMap, uv).rgb);
-}
+const float kSkyDepth = 0.99994;
 
 bool IsSky(float depth)
 {
-    return depth >= 0.99994;
+    return depth >= kSkyDepth;
 }
 
+// 深度缓冲 [0,1]（near→0, far→1，非反转）→ 视深度（沿相机前方的正距离，世界单位）。
+// 与 glm::perspectiveRH_ZO 一致：eye = far*near / (far - d*(far-near))。
+float DepthToEye(float rawDepth, float nearPlane, float farPlane)
+{
+    return (farPlane * nearPlane) / max(farPlane - rawDepth * (farPlane - nearPlane), 1e-6);
+}
+
+// 天空解析重投影：用未抖动矩阵求世界方向，再投到上一帧未抖动 UV。
+// 返回的是未抖动 motion（当前点未抖动 UV - 上一帧未抖动 UV），与几何 motion 同约定，
+// 直接用于 historyUV = currentUV - motion。
 vec2 ComputeSkyMotion(vec2 uv)
 {
     vec2 ndc = uv * 2.0 - 1.0;
+    vec2 unjitteredNDC = ndc - camera.jitterUV.xy * 2.0;
 
-    vec4 viewPos = camera.invProjection * vec4(ndc, 1.0, 1.0);
+    vec4 viewPos = camera.invNonJitteredProjection * vec4(unjitteredNDC, 1.0, 1.0);
     viewPos /= viewPos.w;
     vec3 worldDir = normalize((camera.invView * vec4(viewPos.xyz, 0.0)).xyz);
 
     // w = 0：只旋转，不累积相机位移
-    vec4 prevClip = prevcamera.projView * vec4(worldDir, 0.0);
+    vec4 prevClip = prevcamera.nonJitteredProjView * vec4(worldDir, 0.0);
     if (abs(prevClip.w) < 1e-5)
         return vec2(0.0);
 
     vec2 prevUV = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
-    return uv - prevUV;
+    return (uv - camera.jitterUV.xy) - prevUV;
+}
+
+vec3 RGBToYCoCg(vec3 c)
+{
+    return vec3(
+        0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
+        0.5 * c.r - 0.5 * c.b,
+        -0.25 * c.r + 0.5 * c.g - 0.25 * c.b
+    );
+}
+
+vec3 YCoCgToRGB(vec3 c)
+{
+    float t = c.x - c.z;
+    return vec3(t + c.y, c.x + c.z, t - c.y);
+}
+
+float FetchEyeDepth(ivec2 c, ivec2 size, float nearPlane, float farPlane, out bool valid)
+{
+    c = clamp(c, ivec2(0), size - 1);
+    float raw = texelFetch(depthMap, c, 0).r;
+    if (IsSky(raw))
+    {
+        valid = false;
+        return 0.0;
+    }
+    valid = true;
+    return DepthToEye(raw, nearPlane, farPlane);
+}
+
+// 当前像素局部视深梯度（相邻同表面像素的视深差，世界单位/像素）。
+// 轮廓另一侧的深度跳变不能当斜率用：同一轴上若两侧视深分居中心两侧（线性斜面），
+// 取较小的一侧差值；若两侧同号（1px 物体/台阶），认为无同表面支撑，返回 0。
+float LocalEyeDepthSlope(ivec2 coord, ivec2 size, float centerEye)
+{
+    float total = 0.0;
+
+    {
+        bool vl, vr;
+        float el = FetchEyeDepth(coord + ivec2(-1, 0), size, camera.nearPlane, camera.farPlane, vl);
+        float er = FetchEyeDepth(coord + ivec2(1, 0), size, camera.nearPlane, camera.farPlane, vr);
+        float g = 0.0;
+        if (vl && vr)
+        {
+            float a = el - centerEye;
+            float b = er - centerEye;
+            if (a * b < 0.0)
+                g = min(abs(a), abs(b));
+        }
+        else if (vl)
+            g = abs(el - centerEye);
+        else if (vr)
+            g = abs(er - centerEye);
+        total += min(g, 0.25 * centerEye);
+    }
+
+    {
+        bool vu, vd;
+        float eu = FetchEyeDepth(coord + ivec2(0, -1), size, camera.nearPlane, camera.farPlane, vu);
+        float ed = FetchEyeDepth(coord + ivec2(0, 1), size, camera.nearPlane, camera.farPlane, vd);
+        float g = 0.0;
+        if (vu && vd)
+        {
+            float a = eu - centerEye;
+            float b = ed - centerEye;
+            if (a * b < 0.0)
+                g = min(abs(a), abs(b));
+        }
+        else if (vu)
+            g = abs(eu - centerEye);
+        else if (vd)
+            g = abs(ed - centerEye);
+        total += min(g, 0.25 * centerEye);
+    }
+
+    return total;
 }
 
 void main() 
@@ -74,16 +147,21 @@ void main()
     if (any(greaterThanEqual(coord, imageSize)))
         return;
 
-    vec2 currentUV = (vec2(coord) + vec2(0.5f)) / imageSize;
-    vec4 currentColor = texture(rawTexture, currentUV).rgba;
+    vec2 currentUV = (vec2(coord) + vec2(0.5f)) / vec2(imageSize);
+    vec4 currentColor = texelFetch(rawTexture, coord, 0);
 
-    float currentDepth = texture(depthMap, currentUV).r;
+    float currentDepth = texelFetch(depthMap, coord, 0).r;
     bool currentIsSky = IsSky(currentDepth);
 
-    // 天空/云走解析重投影；几何走 GBuffer 的 motion vector
+    // gMotionVector 由未抖动矩阵算出，天空解析速度同样按未抖动 UV 计算。
+    // 历史纹理是上一帧的 TAA 输出，已经落在稳定的屏幕像素网格上：静态相机时直接采当前像素即可
+    // （outputImage 在同一像素上混合，稳态收敛到 S(p) 的低通平均）。
+    // 不要再补 (j_prev - j_cur)：那会把历史采样拉回上一帧的抖动位置，使稳态输出锁定在
+    // S(p - j_cur)，每个像素都带着当前帧 jitter 偏移，整幅画面逐帧随机平移（全屏抖动）。
     vec2 motionVector = currentIsSky
         ? ComputeSkyMotion(currentUV)
-        : clamp(texture(motionMap, currentUV).xy, -1, 1);
+        : texelFetch(motionMap, coord, 0).xy;
+    motionVector = clamp(motionVector, vec2(-1.0), vec2(1.0));
     vec2 historyUV = currentUV - motionVector;
 
     // 边界检查（如果上一帧没这个像素，直接返回当前帧）
@@ -93,73 +171,176 @@ void main()
         return;
     }
 
-    float historyDepth = texture(prevDepthMap, historyUV).r;
-    bool historyIsSky = IsSky(historyDepth);
+    float ownMotionPx = length(motionVector * vec2(imageSize));
+    float motionPx = ownMotionPx;
 
-    if (currentIsSky != historyIsSky)
+    // 局部是否静止：当前像素和 3x3 邻域的运动矢量都接近 0。
+    // 静止轮廓上像素会因 jitter 在前后景之间逐帧翻转，必须允许跨轮廓混合才有 AA；
+    // 一旦物体或相机在动，轮廓处历史就必须按表面/深度严格筛选，否则上一帧前景颜色会拖到新露出的背景/天空上。
+    // motionMap 为 Nearest 采样，天空像素填 0，不影响几何主导的「在动」判定。
+    float maxLocalMotionPx = ownMotionPx;
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            ivec2 c = clamp(coord + ivec2(x, y), ivec2(0), imageSize - 1);
+            vec2 nm = texelFetch(motionMap, c, 0).xy;
+            maxLocalMotionPx = max(maxLocalMotionPx, length(nm * vec2(imageSize)));
+        }
+    }
+    bool locallyStatic = maxLocalMotionPx < 0.25;
+
+    // 当前几何像素的上一帧期望视深与容差预算
+    float currentEye = 0.0;
+    float expectedPrevEye = 0.0;
+    float diffTol = 0.0;
+    float falloff = 1e-4;
+    float sameSurfaceTol = 1e-4;
+    bool expectedValid = false;
+
+    if (!currentIsSky)
+    {
+        vec3 worldPos = texelFetch(positionMap, coord, 0).xyz;
+        expectedPrevEye = -(prevcamera.view * vec4(worldPos, 1.0)).z;
+        expectedValid = expectedPrevEye > 0.0;
+        currentEye = DepthToEye(currentDepth, camera.nearPlane, camera.farPlane);
+
+        float localSlope = LocalEyeDepthSlope(coord, imageSize, currentEye);
+        float relTol = max(depthRelTolerance, 0.0) * max(expectedPrevEye, 0.0);
+        float slopePad = max(depthSlopeTolerance, 0.0) * 2.0 * localSlope;
+        diffTol = relTol + slopePad;
+        falloff = max(relTol, 1e-4);
+        sameSurfaceTol = diffTol + 1e-4;
+    }
+
+    // ---- 历史采样：按纹素逐个校验上一帧深度，再做双线性合成 ----
+    // 不再先双线性采历史颜色、再拿「上一帧 3x3 视深范围」统一判断：
+    //   - 轮廓处上一帧 3x3 同时含前景/背景深度，min/max 区间覆盖两者，深浅都会被判为「在范围内」；
+    //   - 历史双线性采样本身也会把轮廓两侧的颜色混在一起；
+    // 两者叠加就是边缘和天空上的拖影。改为对参与双线性的 4 个历史纹素分别用其上一帧深度校验：
+    //   - 上一帧是天空而当前是几何（或反之）→ 该纹素权重 0；
+    //   - 上一帧几何深度与当前点期望视深不符（超出容差）→ 该纹素权重 0；
+    // 只把同一表面的历史纹素按双线性权重归一化混合。局部静止时保留跨轮廓历史（供 jitter AA 收敛）。
+    ivec2 histSize = textureSize(historyColorTexture, 0);
+    vec2 histTexel = historyUV * vec2(histSize) - 0.5;
+    ivec2 histBase = ivec2(floor(histTexel));
+    vec2 histFrac = fract(histTexel);
+
+    vec4 historyAccum = vec4(0.0);
+    float historyWeightSum = 0.0;
+    for (int j = 0; j < 2; ++j)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            float bilinearWeight = (i == 0 ? 1.0 - histFrac.x : histFrac.x)
+                * (j == 0 ? 1.0 - histFrac.y : histFrac.y);
+            if (bilinearWeight <= 1e-6)
+                continue;
+
+            ivec2 hc = clamp(histBase + ivec2(i, j), ivec2(0), histSize - 1);
+            float rawPrev = texelFetch(prevDepthMap, hc, 0).r;
+            bool prevSky = IsSky(rawPrev);
+
+            float tapMatch = 0.0;
+            if (locallyStatic)
+            {
+                tapMatch = 1.0;
+            }
+            else if (currentIsSky)
+            {
+                tapMatch = prevSky ? 1.0 : 0.0;
+            }
+            else if (!prevSky && expectedValid)
+            {
+                float prevEye = DepthToEye(rawPrev, prevcamera.nearPlane, prevcamera.farPlane);
+                float diff = abs(prevEye - expectedPrevEye);
+                tapMatch = 1.0 - smoothstep(diffTol, diffTol + falloff, diff);
+            }
+
+            if (tapMatch <= 0.0)
+                continue;
+
+            float tw = bilinearWeight * tapMatch;
+            historyAccum += texelFetch(historyColorTexture, hc, 0) * tw;
+            historyWeightSum += tw;
+        }
+    }
+
+    if (historyWeightSum <= 1e-4)
+    {
+        imageStore(outputImage, coord, currentColor);
+        return;
+    }
+    vec4 historyColor = historyAccum / historyWeightSum;
+
+    // 3x3 YCoCg AABB 裁剪（邻域 min/max + 小余量）+ 裁剪偏差驱动的历史降权。
+    // 非静止时只用「同一表面」的邻域构造颜色盒：轮廓另一侧的颜色会把盒撑大，让上一帧前景颜色
+    // 正好落在盒内、clipError≈0，anti-lag 完全失效；静止时保留混合邻域，保护轮廓 AA。
+    vec3 mean = vec3(0.0);
+    vec3 minY = vec3(1e9);
+    vec3 maxY = vec3(-1e9);
+    float alphaMin = currentColor.a;
+    float alphaMax = currentColor.a;
+    int sampleCount = 0;
+
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            ivec2 sampleCoord = clamp(coord + ivec2(x, y), ivec2(0), imageSize - 1);
+
+            bool include = locallyStatic;
+            if (!include)
+            {
+                float nDepth = texelFetch(depthMap, sampleCoord, 0).r;
+                bool nSky = IsSky(nDepth);
+                if (currentIsSky)
+                {
+                    include = nSky;
+                }
+                else if (!nSky)
+                {
+                    float nEye = DepthToEye(nDepth, camera.nearPlane, camera.farPlane);
+                    include = abs(nEye - currentEye) <= sameSurfaceTol;
+                }
+            }
+
+            if (!include)
+                continue;
+
+            vec4 neighbor = texelFetch(rawTexture, sampleCoord, 0);
+            vec3 ycocg = RGBToYCoCg(neighbor.rgb);
+            mean += ycocg;
+            minY = min(minY, ycocg);
+            maxY = max(maxY, ycocg);
+            alphaMin = min(alphaMin, neighbor.a);
+            alphaMax = max(alphaMax, neighbor.a);
+            ++sampleCount;
+        }
+    }
+
+    if (sampleCount == 0)
     {
         imageStore(outputImage, coord, currentColor);
         return;
     }
 
-    bool historyValid = false;
+    mean /= float(sampleCount);
+    vec3 margin = vec3(0.01) + abs(mean) * 0.02;
+    vec3 historyYCoCg = RGBToYCoCg(historyColor.rgb);
+    vec3 clampedYCoCg = clamp(historyYCoCg, minY - margin, maxY + margin);
+    float clipError = length(historyYCoCg - clampedYCoCg);
+    historyColor.rgb = YCoCgToRGB(clampedYCoCg);
+    historyColor.a = clamp(historyColor.a, alphaMin, alphaMax);
 
-    if (currentIsSky)
-    {
-        historyValid = true;
-    }
-    else 
-    {
-        vec3 currentNormal = texture(normalMap, currentUV).xyz;
-        vec3 currentWorldPos = texture(positionMap, currentUV).xyz;
-
-        vec3 historyNormal = texture(prevNormalMap, historyUV).xyz;
-        vec3 historyWorldPos = texture(prevPositionMap, historyUV).xyz;
-
-        float currentLinearDepth = DepthBufferConvertToViewDepth(currentDepth);
-        float historyLinearDepth = DepthBufferConvertToViewDepth(historyDepth);
-
-        float normalSimilarity = dot(currentNormal, historyNormal);
-        bool normalValid = normalSimilarity > normalThreshold;
-
-        float depthDiff = abs(currentLinearDepth - historyLinearDepth); 
-        bool depthValid = depthDiff < depthThreshold;
-
-        vec3 d = currentWorldPos - historyWorldPos;
-        float positionDiff2 = dot(d, d);
-        bool positionValid = positionDiff2 < positiondistThreshold * positiondistThreshold;
-
-        historyValid = normalValid && depthValid && positionValid;
-    }
-
-    if (!historyValid)
-    {
-        imageStore(outputImage, coord, currentColor);
-        return;       
-    }
-
-    vec4 historyColor = texture(historyColorTexture, historyUV).rgba;
-
-    // AABB 钳制（消除拖影）
-    vec4 minColor = currentColor;
-    vec4 maxColor = currentColor;
-
-    // 取周围 11x11 的最小最大值
-    for (int x = -5; x <= 5; x++) {
-        for (int y = -5; y <= 5; y++) {
-            ivec2 sampleCoord = coord + ivec2(x, y);
-            sampleCoord = clamp(sampleCoord, ivec2(0), imageSize - 1);
-            vec2 uv = (vec2(sampleCoord) + vec2(0.5f)) / imageSize;
-
-            vec4 neighbor = texture(rawTexture, uv).rgba;
-            minColor = min(minColor, neighbor);
-            maxColor = max(maxColor, neighbor);
-        }
-    }
-    historyColor = clamp(historyColor, minColor * 0.8, maxColor * 1.25);
-
-    float motionPixels = currentIsSky ? 0.0 : length(motionVector * vec2(imageSize));
-    float historyBlendFactor = clamp(historyWeight, 0.0, 0.99) * exp(-max(motionWeightScale, 0.0) * motionPixels);
+    // 运动权重用当前像素自身的未抖动速度。运动时收紧历史权重（当前帧占比变大，抑制拖影），
+    // 但保留下限，不会像以前那样直接归零退化成每帧直通带 jitter 的当前帧。
+    // 天空只做解析重投影，不额外按速度压历史，避免相机转动时天空噪点/闪烁变大。
+    float motionPixels = currentIsSky ? 0.0 : motionPx;
+    float motionDecay = clamp(exp(-max(motionWeightScale, 0.0) * motionPixels), 0.1, 1.0);
+    // 历史被裁掉得越多说明越可能是遮挡变化后的旧内容，历史权重越低（anti-lag）
+    float clipDecay = 1.0 / (1.0 + max(clipError, 0.0) * max(clipDecayStrength, 0.0));
+    float historyBlendFactor = clamp(historyWeight, 0.0, 0.99) * motionDecay * clipDecay;
 
     vec4 finalColor = mix(currentColor, historyColor, historyBlendFactor);
 
