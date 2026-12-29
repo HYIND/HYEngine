@@ -1932,9 +1932,9 @@ void VKRenderer3D::UpdateShadowAtlas(RenderState& state)
 	auto& lights = state.lights;
 
 	// 图集每帧重建：id 从 0 开始按遍历顺序递增，不用维护"哪些 id 过期了"。
-	// 初始尺寸沿用原来的设定（主图 256、面光图 512，上限 4096）。
+	// 初始尺寸沿用原来的设定（主图 256、面光图 512，面光上限 8192 以容纳 4096 面光源 + 其他面光）。
 	lights.shadowAtlas = std::make_shared<AtlasMap>();
-	lights.areaAtlas = std::make_shared<AtlasMap>(512, 512, 4096);
+	lights.areaAtlas = std::make_shared<AtlasMap>(512, 512, 8192);
 
 	auto& atlas = *lights.shadowAtlas;
 	auto& areaAtlas = *lights.areaAtlas;
@@ -2034,7 +2034,11 @@ void VKRenderer3D::UpdateShadowAtlas(RenderState& state)
 		uint32_t id = 0;
 		const uint32_t size = std::max(1u, info->light->GetShadowMapSize());
 		if (!areaAtlas.AllocateSpace(size, size, id))
+		{
+			// 图集每帧重建且 id 从 0 递增：不清掉旧 id 可能命中本帧另一盏灯的矩形
+			info->atlas.reset();
 			continue;
+		}
 
 		if (!info->atlas)
 			info->atlas = std::make_shared<AreaLightInfo::Atlas>();

@@ -592,7 +592,7 @@ void LightShadowDepthPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, 
 	if (!state.lights.shadowAtlas)
 		state.lights.shadowAtlas = std::make_shared<AtlasMap>();
 	if (!state.lights.areaAtlas)
-		state.lights.areaAtlas = std::make_shared<AtlasMap>(512, 512, 4096);
+		state.lights.areaAtlas = std::make_shared<AtlasMap>(512, 512, 8192);
 	selfctx.atlas = state.lights.shadowAtlas;
 	selfctx.areaAtlas = state.lights.areaAtlas;
 
