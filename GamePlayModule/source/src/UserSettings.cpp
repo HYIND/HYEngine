@@ -41,10 +41,10 @@ namespace
 		return WriteInt(path, _T("Video"), key, value);
 	}
 
-	// 抗锯齿模式：-1 = 未设置（沿用场景 antiAliasingMode），0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA。
+	// 抗锯齿模式：-1 = 未设置（沿用场景 antiAliasingMode），0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA，4 = TAA。
 	int ReadModeOption(const TCHAR* path, const TCHAR* key)
 	{
-		return std::clamp(ReadInt(path, _T("Video"), key, -1), -1, 3);
+		return std::clamp(ReadInt(path, _T("Video"), key, -1), -1, 4);
 	}
 
 	// 写回 -1 时删除键，和开关三态保持一致。
@@ -52,7 +52,7 @@ namespace
 	{
 		if (value < 0)
 			return ::WritePrivateProfileString(_T("Video"), key, nullptr, path) != 0;
-		return WriteInt(path, _T("Video"), key, std::clamp(value, 0, 3));
+		return WriteInt(path, _T("Video"), key, std::clamp(value, 0, 4));
 	}
 }
 
@@ -76,10 +76,10 @@ void UserSettings::Load(const TCHAR* path)
 	m_rtgiOn = ReadOption(path, _T("RTGIOn"));
 	m_volumeLightOn = ReadOption(path, _T("VolumeLightOn"));
 	m_ddgiOn = ReadOption(path, _T("DDGIOn"));
-	// 抗锯齿模式：优先读 FXAAMode（-1/0/1/2/3）；旧版只有 FXAAOn（-1/0/1），按 1 = FXAA Low 兼容。
+	// 抗锯齿模式：优先读 FXAAMode（-1/0/1/2/3/4）；旧版只有 FXAAOn（-1/0/1），按 1 = FXAA Low 兼容。
 	// -2 仅作为"键不存在"的哨兵，不写回。
 	const int fxaaMode = ReadInt(path, _T("Video"), _T("FXAAMode"), -2);
-	m_fxaaMode = (fxaaMode != -2) ? std::clamp(fxaaMode, -1, 3) : ReadOption(path, _T("FXAAOn"));
+	m_fxaaMode = (fxaaMode != -2) ? std::clamp(fxaaMode, -1, 4) : ReadOption(path, _T("FXAAOn"));
 }
 
 bool UserSettings::Save(const TCHAR* path) const
@@ -185,7 +185,7 @@ void UserSettings::SetRTROn(int enabled) { m_rtrOn = ClampOption(enabled); }
 void UserSettings::SetDDGIOn(int enabled) { m_ddgiOn = ClampOption(enabled); }
 void UserSettings::SetRTGIOn(int enabled) { m_rtgiOn = ClampOption(enabled); }
 void UserSettings::SetVolumeLightOn(int enabled) { m_volumeLightOn = ClampOption(enabled); }
-void UserSettings::SetFXAAMode(int mode) { m_fxaaMode = std::clamp(mode, 0, 3); }
+void UserSettings::SetFXAAMode(int mode) { m_fxaaMode = std::clamp(mode, 0, 4); }
 
 void UserSettings::CaptureSceneRenderBaseline(const NComponentCodec::ModuleHostServices& services)
 {
@@ -211,13 +211,13 @@ void UserSettings::CaptureSceneRenderBaseline(const NComponentCodec::ModuleHostS
 	m_baseDdgi = readBool(*flags, "ddgiOn", m_baseDdgi);
 	m_baseRtgi = readBool(*flags, "rayTraceGIOn", m_baseRtgi);
 
-	// 抗锯齿是顶层枚举：0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA；旧快照没有该字段时沿用当前基线。
+	// 抗锯齿是顶层枚举：0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA，4 = TAA；旧快照没有该字段时沿用当前基线。
 	const auto aa = snapshot.find("antiAliasingMode");
 	if (aa != snapshot.end() && (aa->is_number_integer() || aa->is_number_unsigned()))
 	{
 		m_baseFxaaMode = aa->is_number_unsigned()
-			? std::clamp(static_cast<int>(aa->get<uint32_t>()), 0, 3)
-			: std::clamp(aa->get<int>(), 0, 3);
+			? std::clamp(static_cast<int>(aa->get<uint32_t>()), 0, 4)
+			: std::clamp(aa->get<int>(), 0, 4);
 	}
 
 	const auto fog = snapshot.find("exponentialHeightFogParams");
@@ -245,7 +245,7 @@ UserSettings::RenderSwitchState UserSettings::RequestedRenderSwitches() const
 	if (m_ddgiOn >= 0) state.ddgi = m_ddgiOn != 0;
 	if (m_rtgiOn >= 0) state.rtgi = m_rtgiOn != 0;
 	if (m_volumeLightOn >= 0) state.volumeLight = m_volumeLightOn != 0;
-	if (m_fxaaMode >= 0) state.fxaaMode = std::clamp(m_fxaaMode, 0, 3);
+	if (m_fxaaMode >= 0) state.fxaaMode = std::clamp(m_fxaaMode, 0, 4);
 	return state;
 }
 
@@ -276,8 +276,8 @@ void UserSettings::ApplySetting3D(const NComponentCodec::ModuleHostServices& ser
 	applyFlag(UI::EngineCommands::Setting3DRTGION, effective.rtgi);
 	applyFlag(UI::EngineCommands::Setting3DVolumeLightOn, effective.volumeLight);
 
-	// 抗锯齿是枚举模式：0 = None（关闭），1 = FXAA Low，2 = FXAA High，3 = SMAA。
-	services.Send(UI::EngineCommands::MakeSetting3DAntiAliasingMode(std::clamp(effective.fxaaMode, 0, 3)));
+	// 抗锯齿是枚举模式：0 = None（关闭），1 = FXAA Low，2 = FXAA High，3 = SMAA，4 = TAA。
+	services.Send(UI::EngineCommands::MakeSetting3DAntiAliasingMode(std::clamp(effective.fxaaMode, 0, 4)));
 }
 
 UserSettings& GetUserSettings()

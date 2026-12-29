@@ -28,6 +28,8 @@
 #include "VulkanRenderEngine/General/EditorViewport.h"
 #include "VulkanRenderEngine/General/RenderProfiler.h"
 
+class TAAFilter;
+
 struct alignas(16) camera_compData
 {
 	alignas(16) glm::mat4 projection;
@@ -46,6 +48,14 @@ struct alignas(16) camera_compData
 	float nearPlane = 0.1f;
 	float farPlane = 1000.f;
 	float fov = 80.f;
+	// TAA 双矩阵：上面的 projection / projView / inv* 带 Halton 抖动，只供主渲染采样；
+	// 下面这组未抖动矩阵供 motion vector、HZB、TAA 历史权重等几何判定使用。
+	// 追加在尾部，前 512 B 偏移与 shader/dataDef/camerauboDef.comp 旧字段保持一致。
+	alignas(16) glm::mat4 nonJitteredProjection;
+	alignas(16) glm::mat4 invNonJitteredProjection;
+	alignas(16) glm::mat4 nonJitteredProjView;
+	alignas(16) glm::mat4 invNonJitteredProjView;
+	alignas(16) glm::vec4 jitterUV = glm::vec4(0.0f); // xy = 本帧相对未抖动投影的 UV 抖动量，zw 保留
 };
 
 // 3D 渲染器（Renderer3D 的 Vulkan 后端），是 VKFramePipeline 的一个阶段：
@@ -102,6 +112,10 @@ private:
 		std::shared_ptr<Texture2D> sceneColorBuffer;
 		std::shared_ptr<Texture2D> firstPersonColorBuffer;
 		std::shared_ptr<Texture2D> combinColorBuffer, combinBrightColorBuffer;
+		// TAA 开启时：combinColorBuffer 经 TAAFilter 解析到这张线性 HDR 图，再喂给 AutoExposure / GlobalPostProcess
+		std::shared_ptr<Texture2D> taaResolvedColor;
+		// TAA 用的当前帧 G-Buffer 外部导出（由 gBufferHistoryCopyNode 拷出，每 flight 一份）
+		std::shared_ptr<Texture2D> taaGPosition, taaGDepthStencil, taaGMotionVector;
 		// FXAA / SMAA 开启时 GlobalPostProcess 先写到这张 LDR 中间图，抗锯齿 pass 再读它写最终画面（FXAA Low / High、SMAA 共用同一张）。
 		// 按需创建：只有真正启用抗锯齿的帧才分配，关闭时不占这张显存
 		std::shared_ptr<Texture2D> ldrColorBuffer;
@@ -143,10 +157,13 @@ private:
 	std::unique_ptr<PreCalculatePass> _preCalculatePass;
 	std::unique_ptr<SkinnedPass> _skinnedPass;
 	std::unique_ptr<CombinPass> _combinPass;
+	// 只写亮部：TAA 之后从解算后的颜色提亮部，Bloom 不再吃抖动过的当前帧（主流顺序 TAA → Bloom）
+	std::unique_ptr<CombinPass> _brightExtractPass;
 	std::unique_ptr<BloomPass> _globalBloomPass;
 	std::unique_ptr<GlobalPostProcessPass> _globalPostProcessPass;
 	std::unique_ptr<FxaaPass> _fxaaPass;
 	std::unique_ptr<SmaaPass> _smaaPass;
+	std::unique_ptr<TAAFilter> _taaFilter;
 	std::unique_ptr<AutoExposurePass> _autoExposurePass;
 	std::unique_ptr<EditorOutlinePass> _editorOutlinePass;     // 只在 GlobalConfig::EditorViewportFeatures 打开时创建
 
@@ -155,6 +172,11 @@ private:
 	// 上一张真正提交渲染的帧的相机数据
 	camera_compData _cameraCache{};
 	bool _cameraCacheValid = false;
+
+	// 主画面 TAA 历史（单份跨帧持久，与 _cameraCache 的「上一帧」语义对应，不按 flight 分份）
+	std::shared_ptr<Texture2D> _taaHistoryColor;
+	std::shared_ptr<Texture2D> _taaPrevGDepthStencil;
+	bool _taaHistoryValid = false;
 
 	// 上一张画过场景的帧的 firstPersonTransform（运动矢量的 prevModel 用）
 	glm::mat4 _firstPersonTransformCache{ 1.0f };

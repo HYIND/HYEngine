@@ -25,7 +25,7 @@ public:
 		bool ddgi = false;
 		bool rtgi = false;
 		bool volumeLight = false;
-		int fxaaMode = 1;   // 0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA
+		int fxaaMode = 1;   // 0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA，4 = TAA
 	};
 
 	// 在 engine.scene_loaded 处理里、ApplySetting3D 之前调用：把引擎刚加载的场景原始开关记成基线。
@@ -60,7 +60,7 @@ public:
 	int DDGIOn() const { return m_ddgiOn; }
 	int RTGIOn() const { return m_rtgiOn; }
 	int VolumeLightOn() const { return m_volumeLightOn; }
-	int FXAAMode() const { return m_fxaaMode; }   // -1 = 未设置（沿用场景），0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA
+	int FXAAMode() const { return m_fxaaMode; }   // -1 = 未设置（沿用场景），0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA，4 = TAA
 
 	void SetTargetFps(int fps);
 	void SetMasterVolume(int percent);
@@ -102,7 +102,7 @@ private:
 	int m_rtgiOn = -1;
 	int m_volumeLightOn = -1;
 	int m_ddgiOn = -1;
-	int m_fxaaMode = -1;   // -1 = 沿用场景 antiAliasingMode，0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA
+	int m_fxaaMode = -1;   // -1 = 沿用场景 antiAliasingMode，0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA，4 = TAA
 
 	// 场景原始渲染开关（不持久化）：每次 engine.scene_loaded 从引擎快照重读。
 	// 不能把引擎的「生效态」当基线回读，否则被高优先级压掉的低优先级场景值会被永久写成 false。
@@ -113,7 +113,7 @@ private:
 	bool m_baseDdgi = false;
 	bool m_baseRtgi = false;
 	bool m_baseVolumeLight = false;
-	int m_baseFxaaMode = 1;   // 场景 antiAliasingMode（0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA）
+	int m_baseFxaaMode = 1;   // 场景 antiAliasingMode（0 = None，1 = FXAA Low，2 = FXAA High，3 = SMAA，4 = TAA）
 };
 
 UserSettings& GetUserSettings();

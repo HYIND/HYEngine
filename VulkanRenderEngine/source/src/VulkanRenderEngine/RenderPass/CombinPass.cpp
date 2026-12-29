@@ -4,11 +4,13 @@
 
 
 
-CombinPass::CombinPass(const std::string& computerShaderPath)
+CombinPass::CombinPass(const std::string& computerShaderPath, bool skipColorOutput)
 {
 
 	ComputePipelineConfig config;
 	config.AddDefineMacro("COMBIN_MODE", 0);
+	if (skipColorOutput)
+		config.AddDefineMacro("SkipColorOutput", 1);
 	config.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
 	config.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
 	config.computePath = computerShaderPath;

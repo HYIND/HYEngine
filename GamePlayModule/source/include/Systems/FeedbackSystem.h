@@ -67,7 +67,8 @@ private:
 	std::shared_ptr<StaticModel> m_tracerModel;
 	EntityID m_footstepPlayerId = Entity::INVALID_ID;
 	glm::vec3 m_lastFootstepPosition{ 0.0f };
-	float m_footstepElapsed = 0.0f;
+	float m_footstepDistance = 0.0f;		// 累计水平位移，达到一个步幅触发一次脚步
+	float m_footstepIdleSeconds = 0.0f;		// 连续没有水平位移的时长（容忍物理 60Hz / 逻辑 165Hz 的零位移帧）
 	bool m_hasFootstepPosition = false;
 };
 

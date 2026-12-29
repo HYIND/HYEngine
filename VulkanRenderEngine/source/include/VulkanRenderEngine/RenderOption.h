@@ -19,6 +19,7 @@ struct Scene3DRenderOption
 		FXAALow = 1,
 		FXAAHigh = 2,
 		SMAA = 3,		// SMAA 1x（Luma 边缘检测 + AreaTex/SearchTex，三个 compute pass）
+		TAA = 4,		// 时域抗锯齿（Halton 投影抖动 + 未抖动 motion vector + HDR 历史累积）
 	};
 
 	struct RayTraceGeneralParams {
@@ -154,6 +155,19 @@ struct Scene3DRenderOption
 		float threshold = 1.6f;
 		float intensity = 1.0f;
 	} bloomParams;
+
+	// TAA 混合参数（与 TAAFilter::Params 对应）：
+	//   taaParams 给主画面 TAA（后处理 → 抗锯齿，模式选 TAA 时出现）；
+	//   volumeTaaParams 给体积雾/体积光散射的时域累积（指数高度雾面板里的「体积雾 TAA 参数」栏目）。
+	struct TAAParams {
+		float historyWeight = 0.92f;			// 历史权重（着色器钳到 0~0.99）：越大越稳，拖影越长
+		float motionWeightScale = 0.25f;		// 运动衰减系数 exp(-k * 运动像素数)：越大快速运动拖影越短
+		float depthRelTolerance = 0.05f;		// 深度消隐：历史采样点期望视深的相对容差，超出后在此宽度内把该采样点权重软降到 0
+		float depthSlopeTolerance = 0.5f;		// 深度消隐：按当前像素局部视深梯度放宽的额外容差系数（斜视面/亚像素错位）
+		float clipDecayStrength = 4.0f;			// 颜色裁剪 anti-lag 强度：1 / (1 + strength * clipError)
+	};
+	TAAParams taaParams;
+	TAAParams volumeTaaParams;
 
 	struct PostProcessParams {
 		float EV100 = 0.0f;

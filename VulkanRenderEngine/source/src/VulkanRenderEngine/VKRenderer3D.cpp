@@ -30,6 +30,7 @@
 #include "VulkanRenderEngine/RenderPass/SkyIBLDiffusePreCalculatePass.h"
 #include "VulkanRenderEngine/RenderPass/IBLPreCalculatePass.h"
 #include "VulkanRenderEngine/RenderPass/VolumeCalculatePass.h"
+#include "VulkanRenderEngine/General/TAAFilter.h"
 
 #include "VulkanRenderEngine/RenderPass/RTCoreRayTraceGeneralPass.h"
 #include "VulkanRenderEngine/RenderPass/RTCoreRayTraceGIPass.h"
@@ -49,6 +50,10 @@
 #include <optional>
 
 const std::string Ext_RenderTargetColorBuffer_Name = "renderTargetColorBuffer";
+// TAA 用的当前帧 G-Buffer 外部导出（由 gBufferHistoryCopyNode 拷出）
+const std::string Ext_TAAGPosition_Name = "taaGPosition";
+const std::string Ext_TAAGDepthStencil_Name = "taaGDepthStencil";
+const std::string Ext_TAAGMotionVector_Name = "taaGMotionVector";
 // 编辑器选中遮罩（RenderTargetData::editorSelectionMask，每个在途帧一张）
 const std::string Ext_EditorSelectionMask_Name = "editorSelectionMask";
 
@@ -133,6 +138,11 @@ void VKRenderer3D::OnResize(uint32_t width, uint32_t height, uint32_t flightCoun
 	scr_height = std::max(1u, height);
 	_targetCount = std::max(1u, flightCount);
 
+	// 分辨率变了，历史颜色与上一帧相机缓存全部失效，否则首帧会拖影
+	_taaHistoryValid = false;
+	_cameraCacheValid = false;
+	_firstPersonTransformCacheValid = false;
+
 	Init_Internal();
 	InitRenderGraph();
 }
@@ -152,9 +162,11 @@ void VKRenderer3D::Init_Internal()
 		PassTask<BloomPass> bloomTask;
 		PassTask<SkinnedPass> skinnedTask;
 		PassTask<CombinPass> combinTask;
+		PassTask<CombinPass> brightExtractTask;
 		PassTask<GlobalPostProcessPass> postProcessTask;
 		PassTask<FxaaPass> fxaaTask;
 		PassTask<SmaaPass> smaaTask;
+		PassTask<TAAFilter> taaTask;
 		PassTask<AutoExposurePass> autoExposureTask;
 		PassTask<PreCalculatePass> preCalculateTask;
 
@@ -164,6 +176,8 @@ void VKRenderer3D::Init_Internal()
 			skinnedTask = pool.Submit([] { return std::make_unique<SkinnedPass>(); });
 		if (!_combinPass)
 			combinTask = pool.Submit([] { return std::make_unique<CombinPass>("shader/postprocess/combin.comp"); });
+		if (!_brightExtractPass)
+			brightExtractTask = pool.Submit([] { return std::make_unique<CombinPass>("shader/postprocess/combin.comp", true); });
 		if (!_globalPostProcessPass)
 			postProcessTask = pool.Submit([] { return std::make_unique<GlobalPostProcessPass>("shader/postprocess/globalpostprocess.comp"); });
 		if (!_fxaaPass)
@@ -175,6 +189,8 @@ void VKRenderer3D::Init_Internal()
 				"shader/smaa/smaa_blending_weight.comp",
 				"shader/smaa/smaa_neighborhood_blending.comp");
 				});
+		if (!_taaFilter)
+			taaTask = pool.Submit([] { return std::make_unique<TAAFilter>("shader/Temporal/TAAFilter.comp"); });
 		if (!_autoExposurePass)
 			autoExposureTask = pool.Submit([] {
 			return std::make_unique<AutoExposurePass>(
@@ -188,9 +204,11 @@ void VKRenderer3D::Init_Internal()
 		if (bloomTask) _globalBloomPass = bloomTask->get();
 		if (skinnedTask) _skinnedPass = skinnedTask->get();
 		if (combinTask) _combinPass = combinTask->get();
+		if (brightExtractTask) _brightExtractPass = brightExtractTask->get();
 		if (postProcessTask) _globalPostProcessPass = postProcessTask->get();
 		if (fxaaTask) _fxaaPass = fxaaTask->get();
 		if (smaaTask) _smaaPass = smaaTask->get();
+		if (taaTask) _taaFilter = taaTask->get();
 		if (autoExposureTask) _autoExposurePass = autoExposureTask->get();
 		if (preCalculateTask) _preCalculatePass = preCalculateTask->get();
 	}
@@ -216,6 +234,22 @@ void VKRenderer3D::InitRenderTarget()
 		.gammaCorrection = false
 	};
 
+	// G-Buffer 导出/History 用 Nearest 采样，与 SceneRenderGraph 内对应资源一致
+	const TextureConfig gBufferConfig
+	{
+		.minFilter = vk::Filter::eNearest,
+		.magFilter = vk::Filter::eNearest,
+		.wrapU = vk::SamplerAddressMode::eClampToEdge,
+		.wrapV = vk::SamplerAddressMode::eClampToEdge,
+		.anisotropy = false,
+		.gammaCorrection = false
+	};
+
+	// TAA 历史单份跨帧持久，不按 flight 分份；与 RenderTargetData 同尺寸同格式
+	_taaHistoryColor = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
+	_taaPrevGDepthStencil = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eD24UnormS8Uint, gBufferConfig);
+	_taaHistoryValid = false;
+
 	// bloom 链级数：每级减半，最后一级的长边不小于 16，最多 6 级、至少 1 级。
 	// 用整数算：原来的 floor(log2(max(w, h) / 16)) + 1 在长边 < 16 时得 0 或负数，
 	// 0 级时后面取 bloomMipBuffers[0] 越界，负数转 uint32_t 是未定义行为
@@ -234,6 +268,10 @@ void VKRenderer3D::InitRenderTarget()
 
 		renderTarget->combinColorBuffer = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
 		renderTarget->combinBrightColorBuffer = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
+		renderTarget->taaResolvedColor = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
+		renderTarget->taaGPosition = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR32G32B32A32Sfloat, gBufferConfig);
+		renderTarget->taaGDepthStencil = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eD24UnormS8Uint, gBufferConfig);
+		renderTarget->taaGMotionVector = std::make_shared<Texture2D>(scr_width, scr_height, GeometryPass::GetMotionVectorFormat(), gBufferConfig);
 		renderTarget->autoExposureHistogram = AutoExposurePass::CreateHistogramBuffer();
 		const glm::u32vec2 localExposureSize = AutoExposurePass::GetLocalExposureSize(scr_width, scr_height);
 		renderTarget->localExposureLuminance = std::make_shared<Texture2D>(localExposureSize.x, localExposureSize.y, vk::Format::eR16G16B16A16Sfloat, config);
@@ -284,6 +322,12 @@ Scene3DRenderOption VKRenderer3D::GetOption() const
 
 void VKRenderer3D::SetOption(Scene3DRenderOption option)
 {
+	// 抗锯齿模式切换会让历史纹理的抖动约定变化，需重置历史
+	if (_option.antiAliasingMode != option.antiAliasingMode)
+	{
+		_taaHistoryValid = false;
+		_cameraCacheValid = false;
+	}
 	_option = option;
 }
 
@@ -511,8 +555,8 @@ void VKRenderer3D::InitSceneRenderGraph()
 			cmd->dispatch((size.x + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X,
 				(size.y + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
 			cmd->SubmitToQueue();
-		});
-	};
+			});
+		};
 
 	// 间接光分支合成：把本帧实际运行的探针 / 光追 GI 合并为 GI_output。
 	// 可选输入只会拿到本帧真正执行过的 Pass 的输出（没执行的 Pass 不会分配输出纹理）；
@@ -859,6 +903,9 @@ void VKRenderer3D::InitSceneRenderGraph()
 	auto& sceneColorBuffer = _renderTargets[0]->sceneColorBuffer;
 
 	auto Ext_RenderTargetColorBuffer = _sceneRenderGraph->CreateExternalTexture(Ext_RenderTargetColorBuffer_Name);
+	auto Ext_TAAGPosition = _sceneRenderGraph->CreateExternalTexture(Ext_TAAGPosition_Name);
+	auto Ext_TAAGDepthStencil = _sceneRenderGraph->CreateExternalTexture(Ext_TAAGDepthStencil_Name);
+	auto Ext_TAAGMotionVector = _sceneRenderGraph->CreateExternalTexture(Ext_TAAGMotionVector_Name);
 
 	ResourceBuilder resbuilder(_sceneRenderGraph);
 
@@ -1282,7 +1329,10 @@ void VKRenderer3D::InitSceneRenderGraph()
 
 	{
 		auto volumeResolution = glm::u32vec2(width, height);
-		auto scatterColorRes = resbuilder.CreateTexture(volumeResolution, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "");
+		// 线性过滤：TAAFilter 的历史纹理会按 historyUV（带小数偏移）双线性采样；
+		// 其余消费方（TAA 当前帧、Gauss、VolumeCombine）都采在纹素中心，线性与最近无差别。
+		// 与主画面 _taaHistoryColor 的 eLinear 保持一致，避免体积历史重投影吸附到整纹素。
+		auto scatterColorRes = resbuilder.CreateTexture(volumeResolution, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge, "");
 		auto tramsmittanceRes = resbuilder.CreateTexture(volumeResolution, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "");
 
 		// Lut 和 Combine 之间传递的三张图
@@ -1326,19 +1376,28 @@ void VKRenderer3D::InitSceneRenderGraph()
 			.Before(transprantFence);
 	}
 
-	// 把本帧的 gPosition / gNormal / gDepthStencil 拷进历史
+	// 把本帧的 gPosition / gNormal / gDepthStencil 拷进历史，同时导出 TAA 需要的当前帧 G-Buffer
 	gBufferHistoryCopyNode->SetRenderPass(P.gBufferHistoryCopy)
-		.Input(ResourceData{ gPosition, transferReadLayout }, ResourceData{ gNormal, transferReadLayout })
+		.Input(
+			ResourceData{ gPosition, transferReadLayout },
+			ResourceData{ gNormal, transferReadLayout },
+			ResourceData{ gMotionVector, transferReadLayout }
+		)
 		.Persistent(
 			ResourceData{ gPositionHistory, transferWriteLayout },
 			ResourceData{ gNormalHistory, transferWriteLayout },
 			ResourceData{ gDepthStencilHistory, transferWriteLayout }
 		)
+		.External(
+			ExternalResourceData{ Ext_TAAGPosition, transferWriteLayout },
+			ExternalResourceData{ Ext_TAAGDepthStencil, transferWriteLayout },
+			ExternalResourceData{ Ext_TAAGMotionVector, transferWriteLayout }
+		)
 		.After(opaqueFence, volumeLutNode)
 		.FrameLocal(ResourceData{ gDepthStencil, transferReadLayout });
 	if (gEntityId)
 	{
-		gBufferHistoryCopyNode->Input(ResourceData{ *gEntityId, transferReadLayout });				// Input 2
+		gBufferHistoryCopyNode->Input(ResourceData{ *gEntityId, transferReadLayout });				// Input 3
 		gBufferHistoryCopyNode->Persistent(ResourceData{ *gEntityIdHistory, transferWriteLayout });	// Persistent 3
 	}
 
@@ -1517,7 +1576,10 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 		if (!skip)
 		{
 			std::unordered_map<std::string, std::shared_ptr<Texture2D>> externalResources = {
-				{ Ext_RenderTargetColorBuffer_Name, renderTarget->sceneColorBuffer }
+				{ Ext_RenderTargetColorBuffer_Name, renderTarget->sceneColorBuffer },
+				{ Ext_TAAGPosition_Name, renderTarget->taaGPosition },
+				{ Ext_TAAGDepthStencil_Name, renderTarget->taaGDepthStencil },
+				{ Ext_TAAGMotionVector_Name, renderTarget->taaGMotionVector }
 			};
 			if (renderTarget->editorSelectionMask)
 				externalResources.emplace(Ext_EditorSelectionMask_Name, renderTarget->editorSelectionMask);
@@ -1543,10 +1605,66 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 					{ renderTarget->sceneColorBuffer ,renderTarget->firstPersonColorBuffer }, state->option.bloomParams.threshold);
 			}
 
+			// 主画面 TAA：Combin 之后、AutoExposure 之前的线性 HDR 空间累积。
+			// 历史颜色与上一帧 G-Buffer 单份跨帧持久，与 _cameraCache 的「上一帧」语义对应。
+			std::shared_ptr<Texture2D> hdrColor = renderTarget->combinColorBuffer;
+			const bool taaEnabled = state->option.antiAliasingMode == Scene3DRenderOption::AntiAliasingMode::TAA
+				&& _taaFilter && _taaHistoryColor && _taaPrevGDepthStencil;
+			if (taaEnabled)
+			{
+				auto cmd = VKCONTEXT->GetCommandBuffer();
+				if (_taaHistoryValid)
+				{
+					// 历史有效性由「3x3 颜色 AABB + clipError 降权 + 深度消隐」负责（见 TAAFilter.comp）：
+					// 法线 / 世界坐标 / 深度相等这类几何一致性硬门控已移除（两帧 jitter 亚像素错位会在轮廓和远景整片误拒）；
+					// 深度消隐用上一帧 3x3 邻域视深范围做软判定，不再对轮廓二值跳过。
+					// 参数来自 RenderOption::taaParams（后处理面板 → 抗锯齿 → TAA 时可调）。
+					const auto& taa = state->option.taaParams;
+					TAAFilter::Params params{
+						 .historyWeight = taa.historyWeight,
+						 .motionWeightScale = taa.motionWeightScale,
+						 .depthRelTolerance = taa.depthRelTolerance,
+						 .depthSlopeTolerance = taa.depthSlopeTolerance,
+						 .clipDecayStrength = taa.clipDecayStrength
+					};
+					_taaFilter->Execute(cmd,
+						renderTarget->combinColorBuffer, _taaHistoryColor,
+						renderTarget->taaGPosition, renderTarget->taaGDepthStencil,
+						renderTarget->taaGMotionVector, _taaPrevGDepthStencil,
+						renderTarget->taaResolvedColor,
+						params,
+						state->camera.curUBO, state->camera.prevUBO
+					);
+					Texture2D::CopyTextureAsync(cmd, renderTarget->taaResolvedColor, _taaHistoryColor);
+				}
+				else
+				{
+					// 首帧/Resize/切模式：直接以当前帧作为历史，跳过滤波
+					Texture2D::CopyTextureAsync(cmd, renderTarget->combinColorBuffer, renderTarget->taaResolvedColor);
+					Texture2D::CopyTextureAsync(cmd, renderTarget->combinColorBuffer, _taaHistoryColor);
+				}
+				Texture2D::CopyTextureAsync(cmd, renderTarget->taaGDepthStencil, _taaPrevGDepthStencil);
+				cmd->SubmitNowAndWait();
+				hdrColor = renderTarget->taaResolvedColor;
+				_taaHistoryValid = true;
+			}
+			else
+			{
+				_taaHistoryValid = false;
+			}
+
+			// 主流顺序是 TAA → Bloom：TAA 模式下亮部提取改读解算后的颜色，
+			// 原来亮部来自每帧带 jitter 的 Combin 原始输出，高亮 / 霓虹边缘的辉光会逐帧抖。
+			if (taaEnabled && _brightExtractPass)
+			{
+				_brightExtractPass->Draw(renderTarget->combinColorBuffer, renderTarget->combinBrightColorBuffer,
+					{ hdrColor }, state->option.bloomParams.threshold);
+			}
+
 			{
 				RenderProfileScope scope(profile, RenderProfileStep::AutoExposure);
 				_autoExposurePass->Process(
-					renderTarget->combinColorBuffer,
+					hdrColor,
 					renderTarget->autoExposureHistogram,
 					renderTarget->localExposureLuminance,
 					renderTarget->localExposureBilateralTemp,
@@ -1590,7 +1708,7 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 					RenderProfileScope scope(profile, RenderProfileStep::PostProcess);
 					_globalPostProcessPass->Draw(
 						aaEnabled ? renderTarget->ldrColorBuffer : job.finalColor,
-						renderTarget->combinColorBuffer, renderTarget->bloomMipBuffers[0], renderTarget->localExposureMap,
+						hdrColor, renderTarget->bloomMipBuffers[0], renderTarget->localExposureMap,
 						option.flags.bloomOn, option.flags.gammaOn, false,
 						option.bloomParams.intensity,
 						pow(2.0f, option.postProcessParams.EV100), option.postProcessParams.gamma
@@ -1616,12 +1734,8 @@ camera_compData VKRenderer3D::BuildCameraCompData(const RenderState& state) cons
 	const auto& camera = state.camera;
 
 	camera_compData cameraData{};
-	cameraData.projection = camera.projection;
 	cameraData.view = camera.view;
-	cameraData.projView = cameraData.projection * cameraData.view;
-	cameraData.invProjection = glm::inverse(camera.projection);
 	cameraData.invView = glm::inverse(camera.view);
-	cameraData.invProjView = glm::inverse(cameraData.projView);
 	glm::mat4 invTrans = glm::mat3(glm::transpose(cameraData.invView));
 	cameraData.invTransViewRow1 = invTrans[0];
 	cameraData.invTransViewRow2 = invTrans[1];
@@ -1633,6 +1747,36 @@ camera_compData VKRenderer3D::BuildCameraCompData(const RenderState& state) cons
 	cameraData.nearPlane = camera.nearPlane;
 	cameraData.farPlane = camera.farPlane;
 	cameraData.fov = camera.fov;
+
+	// 未抖动矩阵：motion vector、HZB、TAA 历史权重等几何判定用它，保持稳定
+	const glm::mat4 nonJitteredProjView = camera.projection * camera.view;
+	cameraData.nonJitteredProjection = camera.projection;
+	cameraData.invNonJitteredProjection = glm::inverse(camera.projection);
+	cameraData.nonJitteredProjView = nonJitteredProjView;
+	cameraData.invNonJitteredProjView = glm::inverse(nonJitteredProjView);
+
+	// 抖动只加在投影矩阵的平移项 P[2][0]/[2][1]（NDC 偏移，与深度无关），
+	// 并同步重算 projView / invProjection / invProjView 保持自洽。
+	// view.z < 0、clip.w = -view.z，故 P[2][0] 取 -jitterNDC.x 使 NDC 偏移为 +jitterNDC.x。
+	const bool taaEnabled = state.option.antiAliasingMode == Scene3DRenderOption::AntiAliasingMode::TAA;
+	glm::vec2 jitterUV(0.0f);
+	if (taaEnabled && scr_width > 0 && scr_height > 0)
+	{
+		const glm::vec2 jitterPx = TAAFilter::GetJitterPixels(state.renderRecord.frameIndex);
+		const glm::vec2 jitterNDC = jitterPx * 2.0f / glm::vec2(static_cast<float>(scr_width), static_cast<float>(scr_height));
+		cameraData.projection = camera.projection;
+		cameraData.projection[2][0] = -jitterNDC.x;
+		cameraData.projection[2][1] = -jitterNDC.y;
+		jitterUV = jitterNDC * 0.5f;
+	}
+	else
+	{
+		cameraData.projection = camera.projection;
+	}
+	cameraData.projView = cameraData.projection * cameraData.view;
+	cameraData.invProjection = glm::inverse(cameraData.projection);
+	cameraData.invProjView = glm::inverse(cameraData.projView);
+	cameraData.jitterUV = glm::vec4(jitterUV, 0.0f, 0.0f);
 	return cameraData;
 }
 

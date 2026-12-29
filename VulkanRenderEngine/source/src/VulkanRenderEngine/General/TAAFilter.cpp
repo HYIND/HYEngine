@@ -17,10 +17,7 @@ TAAFilter::TAAFilter(const std::string& shaderPath)
 		.AddUnifromTexture(4)
 		.AddUnifromTexture(5)
 		.AddUnifromTexture(6)
-		.AddUnifromTexture(7)
-		.AddUnifromTexture(8)
-		.AddUnifromTexture(9)
-		.AddUnifromTexture(10);
+		.AddUnifromTexture(7);
 
 	if (config.Validate())
 		_pipeline.Create(config);
@@ -50,23 +47,20 @@ void TAAFilter::Execute(
 	const std::shared_ptr<Texture2D>& currentColor,
 	const std::shared_ptr<Texture2D>& historyColor,
 	const std::shared_ptr<Texture2D>& currentPosition,
-	const std::shared_ptr<Texture2D>& currentNormal,
 	const std::shared_ptr<Texture2D>& currentDepth,
 	const std::shared_ptr<Texture2D>& motionVector,
-	const std::shared_ptr<Texture2D>& previousPosition,
-	const std::shared_ptr<Texture2D>& previousNormal,
 	const std::shared_ptr<Texture2D>& previousDepth,
 	const std::shared_ptr<Texture2D>& outputColor,
 	const Params& params,
 	std::shared_ptr<UniformBlock>& currentCameraUBO,
 	std::shared_ptr<UniformBlock>& previousCameraUBO)
 {
-	if (!cmd || !currentColor || !historyColor || !currentPosition || !currentDepth || !currentNormal
-		|| !motionVector || !previousPosition || !previousDepth || !previousNormal || !outputColor
+	if (!cmd || !currentColor || !historyColor || !currentPosition || !currentDepth
+		|| !motionVector || !previousDepth || !outputColor
 		|| !currentCameraUBO || !previousCameraUBO
 		|| currentColor->IsEmpty() || historyColor->IsEmpty()
-		|| currentPosition->IsEmpty() || currentDepth->IsEmpty() || currentNormal->IsEmpty()
-		|| motionVector->IsEmpty() || previousPosition->IsEmpty() || previousDepth->IsEmpty() || previousNormal->IsEmpty()
+		|| currentPosition->IsEmpty() || currentDepth->IsEmpty()
+		|| motionVector->IsEmpty() || previousDepth->IsEmpty()
 		|| outputColor->IsEmpty())
 		return;
 
@@ -74,6 +68,9 @@ void TAAFilter::Execute(
 
 	auto paramsUBO = std::make_shared<UniformBlock>(sizeof(params));
 	paramsUBO->WriteDataAsync(cmd, &params, sizeof(params));
+	// WriteDataAsync 通过上传堆 copyBuffer 写入，必须补传输写 -> 统一读取的屏障，
+	// 否则同一命令缓冲里的 dispatch 可能读到全零参数（historyWeight=0 时 TAA 退化成直通，画面整体抖动）
+	paramsUBO->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::UniformRead);
 
 	outputColor->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
 
@@ -84,12 +81,9 @@ void TAAFilter::Execute(
 	binding.SetUniformTexture(currentColor, vk::ImageAspectFlagBits::eColor, 2);
 	binding.SetUniformTexture(historyColor, vk::ImageAspectFlagBits::eColor, 3);
 	binding.SetUniformTexture(currentPosition, vk::ImageAspectFlagBits::eColor, 4);
-	binding.SetUniformTexture(currentNormal, vk::ImageAspectFlagBits::eColor, 5);
-	binding.SetUniformTexture(currentDepth, vk::ImageAspectFlagBits::eDepth, 6);
-	binding.SetUniformTexture(motionVector, vk::ImageAspectFlagBits::eColor, 7);
-	binding.SetUniformTexture(previousPosition, vk::ImageAspectFlagBits::eColor, 8);
-	binding.SetUniformTexture(previousNormal, vk::ImageAspectFlagBits::eColor, 9);
-	binding.SetUniformTexture(previousDepth, vk::ImageAspectFlagBits::eDepth, 10);
+	binding.SetUniformTexture(currentDepth, vk::ImageAspectFlagBits::eDepth, 5);
+	binding.SetUniformTexture(motionVector, vk::ImageAspectFlagBits::eColor, 6);
+	binding.SetUniformTexture(previousDepth, vk::ImageAspectFlagBits::eDepth, 7);
 
 	_pipeline.Bind(cmd, binding);
 	cmd->dispatch((size.x + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X,

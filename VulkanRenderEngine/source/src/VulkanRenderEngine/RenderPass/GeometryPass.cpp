@@ -858,13 +858,19 @@ void GBufferHistoryCopyPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, R
 {
 	auto gPosition = ctx.GetInput(0);
 	auto gNormal = ctx.GetInput(1);
-	auto gEntityId = ctx.GetInput(2);	// 可选：没开编辑器实体 ID 功能、或节点没声明这个 Input 时为空
+	auto gMotionVector = ctx.GetInput(2);
+	auto gEntityId = ctx.GetInput(3);	// 可选：没开编辑器实体 ID 功能、或节点没声明这个 Input 时为空
 	auto gDepthStencil = ctx.GetFrameLocal(0);
 
 	auto gPositionHistory = ctx.GetPersitent(0);
 	auto gNormalHistory = ctx.GetPersitent(1);
 	auto gDepthStencilHistory = ctx.GetPersitent(2);
 	auto gEntityIdHistory = ctx.GetPersitent(3);	// 与 gEntityId 配对，没声明时为空
+
+	// TAA 当前帧 G-Buffer 导出（每 flight 一份）：世界坐标（深度消隐用）、深度、运动矢量
+	auto taaGPosition = ctx.GetExternal(0);
+	auto taaGDepthStencil = ctx.GetExternal(1);
+	auto taaGMotionVector = ctx.GetExternal(2);
 
 	auto cmd = cmdCtx.GetCmd();
 	if (!cmd)
@@ -875,6 +881,10 @@ void GBufferHistoryCopyPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, R
 	Texture2D::CopyTextureAsync(cmd, gDepthStencil, gDepthStencilHistory);
 	if (gEntityId && gEntityIdHistory)
 		Texture2D::CopyTextureAsync(cmd, gEntityId, gEntityIdHistory);
+
+	Texture2D::CopyTextureAsync(cmd, gPosition, taaGPosition);
+	Texture2D::CopyTextureAsync(cmd, gDepthStencil, taaGDepthStencil);
+	Texture2D::CopyTextureAsync(cmd, gMotionVector, taaGMotionVector);
 
 	if (cmd->IsRecording())
 		cmd->SubmitToQueue();

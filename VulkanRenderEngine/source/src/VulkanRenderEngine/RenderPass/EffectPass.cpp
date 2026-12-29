@@ -756,6 +756,12 @@ namespace
 		data.nearPlane = camera.nearPlane;
 		data.farPlane = camera.farPlane;
 		data.fov = camera.fov;
+		// 预览路径不做 TAA，未抖动矩阵与抖动矩阵一致、抖动量为 0
+		data.nonJitteredProjection = data.projection;
+		data.invNonJitteredProjection = data.invProjection;
+		data.nonJitteredProjView = data.projView;
+		data.invNonJitteredProjView = data.invProjView;
+		data.jitterUV = glm::vec4(0.0f);
 		return data;
 	}
 }

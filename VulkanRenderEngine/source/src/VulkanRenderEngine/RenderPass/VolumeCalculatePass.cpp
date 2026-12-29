@@ -500,7 +500,15 @@ bool VolumeLutPass::DrawTAAFilter(const std::shared_ptr<VKWrapper::VKCommandBuff
 		return result;
 	}
 
+	// 参数来自 RenderOption::volumeTaaParams（指数高度雾参数面板 →「体积雾 TAA 参数」栏目），
+	// 与主画面 TAA 的 taaParams 分开存，避免调主画面拖影把体积的收敛一起压掉。
+	const auto& taa = state.option.volumeTaaParams;
 	TAAFilter::Params params{
+		.historyWeight = taa.historyWeight,
+		.motionWeightScale = taa.motionWeightScale,
+		.depthRelTolerance = taa.depthRelTolerance,
+		.depthSlopeTolerance = taa.depthSlopeTolerance,
+		.clipDecayStrength = taa.clipDecayStrength
 	};
 
 	_taaFilter.Execute(
@@ -508,11 +516,8 @@ bool VolumeLutPass::DrawTAAFilter(const std::shared_ptr<VKWrapper::VKCommandBuff
 		sourceScatter,
 		historyScatter,
 		data.gPosition,
-		data.gNormal,
 		data.gDepthStencil,
 		data.gMotionVector,
-		data.gPrevPosition,
-		data.gPrevNormal,
 		data.gPrevDepthStencil,
 		targetScatter,
 		params,

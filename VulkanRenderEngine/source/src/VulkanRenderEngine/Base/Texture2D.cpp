@@ -161,6 +161,21 @@ bool Texture2D::CopyTextureRegionAsync(const std::shared_ptr<VKWrapper::VKComman
 
 	auto srcAspectMask = ImageLayout::GetAspectMaskForFormat(src.m_Format);
 	auto dstAspectMask = ImageLayout::GetAspectMaskForFormat(dest.m_Format);
+	// vkCmdCopyImage 的 depth/stencil 子资源只能指定单一 aspect（不能同时带 depth|stencil），
+	// 否则是非法用法、深度历史可能拷不进去（TAA 的当前/上一帧深度采样会失效）。
+	// 引擎里的深度拷贝都只关心深度分量，这里统一收敛成单一 aspect。
+	auto singleCopyAspect = [](vk::ImageAspectFlags mask)
+		{
+			const vk::ImageAspectFlags depthBit{ vk::ImageAspectFlagBits::eDepth };
+			const vk::ImageAspectFlags stencilBit{ vk::ImageAspectFlagBits::eStencil };
+			if ((mask & depthBit) == depthBit)
+				return depthBit;
+			if ((mask & stencilBit) == stencilBit)
+				return stencilBit;
+			return mask;
+		};
+	srcAspectMask = singleCopyAspect(srcAspectMask);
+	dstAspectMask = singleCopyAspect(dstAspectMask);
 
 	// 切换源到 TRANSFER_SRC
 	if (srcOldLayout != vk::ImageLayout::eTransferSrcOptimal) {

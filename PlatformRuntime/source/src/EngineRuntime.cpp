@@ -356,6 +356,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceGen
 
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::SSAOParams, radius, bias)
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::BloomParams, threshold, intensity)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::TAAParams,
+		historyWeight, motionWeightScale, depthRelTolerance, depthSlopeTolerance, clipDecayStrength)
 
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::PostProcessParams,
 		EV100, exposureCompensationEV, gamma, exposureIncreaseTimeConstant, exposureDecreaseTimeConstant,
@@ -373,7 +375,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption::RayTraceGen
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Scene3DRenderOption,
 		rayTraceGeneralParams, rayTraceReflectParams, rayTraceGIParams, ssrTraceParams,
 		ssgiTraceParams, exponentialHeightFogParams, atmosphereParams, volumetricCloudParams,
-		ssaoParams, bloomParams, postProcessParams, transparentParams, ddgiParams, flags, antiAliasingMode)
+		ssaoParams, bloomParams, taaParams, volumeTaaParams, postProcessParams, transparentParams, ddgiParams, flags, antiAliasingMode)
 
 	EngineRuntime::EngineRuntime() = default;
 
@@ -2012,7 +2014,7 @@ void EngineRuntime::ApplyEngineCommand(const UI::Message& message, UI::Message& 
 			if (!message.Find("value"))
 				return;
 			const int mode = static_cast<int>(message.GetInteger("value"));
-			if (mode < 0 || mode > static_cast<int>(Scene3DRenderOption::AntiAliasingMode::SMAA))
+			if (mode < 0 || mode > static_cast<int>(Scene3DRenderOption::AntiAliasingMode::TAA))
 				return;
 			option.antiAliasingMode = static_cast<Scene3DRenderOption::AntiAliasingMode>(mode);
 		}

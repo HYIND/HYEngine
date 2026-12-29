@@ -20,6 +20,39 @@ namespace
 	using Flags = Scene3DRenderOption::PostProcessFlags;
 	using FlagMember = bool Flags::*;
 
+	// TAA 混合参数滑块：主画面 TAA（后处理 → 抗锯齿）与体积雾 TAA（指数高度雾面板）共用同一组控件
+	bool DrawTaaParams(Scene3DRenderOption::TAAParams& p, const Scene3DRenderOption::TAAParams& defaults)
+	{
+		bool changed = false;
+
+		changed |= ImGui::SliderFloat("历史权重", &p.historyWeight, 0.0f, 0.99f, "%.3f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("每帧保留的历史比例。越大越稳、噪点越少，但拖影越长。默认 0.92");
+		changed |= PropertiesHelper::ResetButton("taaHistoryWeight", p.historyWeight, defaults.historyWeight);
+
+		changed |= ImGui::SliderFloat("运动衰减", &p.motionWeightScale, 0.0f, 2.0f, "%.3f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("按运动量衰减历史权重：exp(-系数 × 运动像素数)，下限 0.1。越大快速运动拖影越短，但噪点更明显。默认 0.25");
+		changed |= PropertiesHelper::ResetButton("taaMotionWeightScale", p.motionWeightScale, defaults.motionWeightScale);
+
+		changed |= ImGui::SliderFloat("深度相对容差", &p.depthRelTolerance, 0.0f, 0.5f, "%.3f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("历史双线性采样点与当前点期望视深的相对容差（期望视深的比例），超出后在此宽度内把该采样点权重软降到 0。越小消隐拖影越少，但更容易误拒历史导致闪烁。默认 0.05");
+		changed |= PropertiesHelper::ResetButton("taaDepthRelTolerance", p.depthRelTolerance, defaults.depthRelTolerance);
+
+		changed |= ImGui::SliderFloat("深度斜率容差", &p.depthSlopeTolerance, 0.0f, 2.0f, "%.3f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("按当前像素局部视深梯度（世界单位/像素）放宽的额外容差系数，吸收斜视面与两帧 jitter 的亚像素错位。默认 0.5");
+		changed |= PropertiesHelper::ResetButton("taaDepthSlopeTolerance", p.depthSlopeTolerance, defaults.depthSlopeTolerance);
+
+		changed |= ImGui::SliderFloat("裁剪降权强度", &p.clipDecayStrength, 0.0f, 20.0f, "%.1f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("历史颜色被 3×3 邻域颜色盒裁得越多，历史权重越低（anti-lag）：1 / (1 + 强度 × 裁剪量)。越大拖影消失越快，0 = 只裁剪不降权。默认 4.0");
+		changed |= PropertiesHelper::ResetButton("taaClipDecayStrength", p.clipDecayStrength, defaults.clipDecayStrength);
+
+		return changed;
+	}
+
 	struct PanelDesc
 	{
 		const char* id;					// 窗口 ID（稳定，标题改了也不影响 imgui.ini 里记住的位置）
@@ -48,8 +81,19 @@ namespace
 			[](Scene3DRenderOption& o) { return PropertiesHelper::DrawDataResettable(o.atmosphereParams); },
 			[](Scene3DRenderOption& o) { o.atmosphereParams = {}; return true; }, 380.0f },
 		{ "ExponentialHeightFog", "指数高度雾", 1, "exponentialHeightFogOn", &Flags::exponentialHeightFogOn, nullptr,
-			[](Scene3DRenderOption& o) { return PropertiesHelper::DrawDataResettable(o.exponentialHeightFogParams); },
-			[](Scene3DRenderOption& o) { o.exponentialHeightFogParams = {}; return true; }, 330.0f },
+			[](Scene3DRenderOption& o)
+			{
+				bool changed = PropertiesHelper::DrawDataResettable(o.exponentialHeightFogParams);
+				if (ImGui::CollapsingHeader("体积雾 TAA 参数"))
+				{
+					ImGui::PushID("FogTaaParams");
+					const Scene3DRenderOption defaults{};
+					changed |= DrawTaaParams(o.volumeTaaParams, defaults.volumeTaaParams);
+					ImGui::PopID();
+				}
+				return changed;
+			},
+			[](Scene3DRenderOption& o) { o.exponentialHeightFogParams = {}; o.volumeTaaParams = {}; return true; }, 380.0f },
 		{ "VolumetricCloud", "体积云", 1, "volumetricCloudOn", &Flags::volumetricCloudOn, nullptr,
 			[](Scene3DRenderOption& o) { return PropertiesHelper::DrawDataResettable(o.volumetricCloudParams); },
 			[](Scene3DRenderOption& o) { o.volumetricCloudParams = {}; return true; }, 560.0f },
@@ -167,7 +211,7 @@ namespace
 		{
 			ImGui::PushID("PostProcessAntiAliasing");
 			int antiAliasingMode = static_cast<int>(option.antiAliasingMode);
-			const char* modeNames[] = { "None（关闭）", "FXAA Low", "FXAA High", "SMAA" };
+			const char* modeNames[] = { "None（关闭）", "FXAA Low", "FXAA High", "SMAA", "TAA" };
 			if (ImGui::Combo("模式", &antiAliasingMode, modeNames, IM_ARRAYSIZE(modeNames)))
 			{
 				option.antiAliasingMode = static_cast<Scene3DRenderOption::AntiAliasingMode>(antiAliasingMode);
@@ -175,6 +219,15 @@ namespace
 			}
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("仅3D层生效");
+			if (option.antiAliasingMode == Scene3DRenderOption::AntiAliasingMode::TAA)
+			{
+				if (ImGui::CollapsingHeader("TAA 参数", ImGuiTreeNodeFlags_DefaultOpen))
+				{
+					ImGui::PushID("PostProcessTaaParams");
+					changed |= DrawTaaParams(option.taaParams, defaults.taaParams);
+					ImGui::PopID();
+				}
+			}
 			ImGui::PopID();
 		}
 

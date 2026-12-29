@@ -42,8 +42,12 @@ namespace
 	constexpr const char* kWalkFootstepAudioPath = "Asset/Audio/Footsteps/Au_1_footstep_walk_single.wav.meta";
 	constexpr const char* kRunFootstepAudioPath = "Asset/Audio/Footsteps/Au_1_footstep_run_single.wav.meta";
 	constexpr const char* kGunshotAudioPath = "Asset/Audio/Weapon/Au_1_gunshot.wav.meta";
-	constexpr float kWalkFootstepIntervalSeconds = 0.50f;
-	constexpr float kRunFootstepIntervalSeconds = 0.28f;
+	// 脚步声按水平位移触发而不是按“每帧瞬时速度”触发：
+	// 逻辑 165Hz、物理固定 60Hz，物理没步进的那些帧玩家位置不变，若按单帧位移算速度会被判成静止。
+	// 每走/跑一个跨距（原间隔 × 速度）响一次，和帧率无关。
+	constexpr float kWalkFootstepStrideMeters = 1.50f;	// 走 3.0 m/s × 0.50 s
+	constexpr float kRunFootstepStrideMeters = 1.54f;	// 跑 5.5 m/s × 0.28 s
+	constexpr float kFootstepIdleResetSeconds = 0.20f;	// 连续没位移超过这个时间才清空累计跨距
 
 	// 枪口在武器实体本地空间的位置：
 	// - 正式枪模（RenderSkinnedModel，DemoRifle）：用资产模型空间的枪口坐标（骨骼 Idle 轻微摆动忽略不计）；
@@ -439,7 +443,8 @@ void FeedbackSystem::updateFootsteps(float deltaTime)
 	auto* audioSystem = m_world->getSystem<AudioSystem>();
 	if (!audioSystem || GetUiRouter().InCutscene())
 	{
-		m_footstepElapsed = 0.0f;
+		m_footstepDistance = 0.0f;
+		m_footstepIdleSeconds = 0.0f;
 		m_hasFootstepPosition = false;
 		return;
 	}
@@ -452,7 +457,8 @@ void FeedbackSystem::updateFootsteps(float deltaTime)
 	}
 	if (!player)
 	{
-		m_footstepElapsed = 0.0f;
+		m_footstepDistance = 0.0f;
+		m_footstepIdleSeconds = 0.0f;
 		m_hasFootstepPosition = false;
 		return;
 	}
@@ -462,7 +468,8 @@ void FeedbackSystem::updateFootsteps(float deltaTime)
 	const auto* runtime = player.tryGetComponent<PhysicsRuntime>();
 	if (!health || !health->isAlive() || !movement || !runtime || !runtime->character)
 	{
-		m_footstepElapsed = 0.0f;
+		m_footstepDistance = 0.0f;
+		m_footstepIdleSeconds = 0.0f;
 		m_hasFootstepPosition = false;
 		return;
 	}
@@ -472,17 +479,19 @@ void FeedbackSystem::updateFootsteps(float deltaTime)
 	glm::vec3 scale;
 	if (!m_world->GetWorldTransformNow(player, position, rotation, scale))
 	{
-		m_footstepElapsed = 0.0f;
+		m_footstepDistance = 0.0f;
+		m_footstepIdleSeconds = 0.0f;
 		m_hasFootstepPosition = false;
 		return;
 	}
 	if (!runtime->character->onGround()
 		|| glm::dot(movement->currentMoveDirection, movement->currentMoveDirection) < 1e-4f
-		|| dt <= 0.0f || dt > 0.25f)
+		|| dt <= 0.0f)
 	{
 		m_footstepPlayerId = player.getId();
 		m_lastFootstepPosition = position;
-		m_footstepElapsed = 0.0f;
+		m_footstepDistance = 0.0f;
+		m_footstepIdleSeconds = 0.0f;
 		m_hasFootstepPosition = true;
 		return;
 	}
@@ -491,7 +500,8 @@ void FeedbackSystem::updateFootsteps(float deltaTime)
 	{
 		m_footstepPlayerId = player.getId();
 		m_lastFootstepPosition = position;
-		m_footstepElapsed = 0.0f;
+		m_footstepDistance = 0.0f;
+		m_footstepIdleSeconds = 0.0f;
 		m_hasFootstepPosition = true;
 		return;
 	}
@@ -499,19 +509,32 @@ void FeedbackSystem::updateFootsteps(float deltaTime)
 	const glm::vec3 displacement = position - m_lastFootstepPosition;
 	m_lastFootstepPosition = position;
 	const float horizontalDistance = glm::length(glm::vec2(displacement.x, displacement.z));
-	const float horizontalSpeed = horizontalDistance / dt;
-	if (horizontalSpeed < 0.15f)
+	if (horizontalDistance > 2.0f)
 	{
-		m_footstepElapsed = 0.0f;
+		// 瞬移 / 重生：不要把整段距离算成一步
+		m_footstepDistance = 0.0f;
+		m_footstepIdleSeconds = 0.0f;
 		return;
 	}
 
-	const bool running = movement->isSprinting;
-	const float interval = running ? kRunFootstepIntervalSeconds : kWalkFootstepIntervalSeconds;
-	m_footstepElapsed += dt;
-	if (m_footstepElapsed >= interval)
+	// 物理固定步进，逻辑帧里位置没变的帧不能当成“站住了”：给一小段无位移宽限再清零
+	if (horizontalDistance > 0.005f)
 	{
-		m_footstepElapsed = std::fmod(m_footstepElapsed, interval);
+		m_footstepIdleSeconds = 0.0f;
+		m_footstepDistance += horizontalDistance;
+	}
+	else
+	{
+		m_footstepIdleSeconds += dt;
+		if (m_footstepIdleSeconds >= kFootstepIdleResetSeconds)
+			m_footstepDistance = 0.0f;
+	}
+
+	const bool running = movement->isSprinting;
+	const float stride = running ? kRunFootstepStrideMeters : kWalkFootstepStrideMeters;
+	if (m_footstepDistance >= stride)
+	{
+		m_footstepDistance = std::fmod(m_footstepDistance, stride);
 		audioSystem->PlayOneShot(running ? kRunFootstepAudioPath : kWalkFootstepAudioPath,
 			static_cast<AudioChannelID>(AudioChannelDef::SoundEffects_Channel), running ? 0.82f : 0.78f,
 			running ? 1.02f : 0.98f);
