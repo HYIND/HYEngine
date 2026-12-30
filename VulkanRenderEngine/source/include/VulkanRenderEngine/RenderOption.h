@@ -75,10 +75,10 @@ struct Scene3DRenderOption
 	struct SSRTraceParams {
 		float tMin = 0.01;
 		float tMax = 300.f;
-		uint32_t maxBounceLimit = 2;
+		uint32_t maxBounceLimit = 1;
 
-		uint32_t RayMarchingMaxStep = 40;
-		uint32_t NumSamples = 6;
+		uint32_t RayMarchingMaxStep = 30;
+		uint32_t NumSamples = 4;
 		float DistanceFactor = 0.02;
 
 		float normalFactor = 128.0;
@@ -99,9 +99,9 @@ struct Scene3DRenderOption
 	struct SSGITraceParams {
 		float tMin = 0.01;
 		float tMax = 300.f;
-		uint32_t maxBounceLimit = 2;
+		uint32_t maxBounceLimit = 1;
 
-		uint32_t RayMarchingMaxStep = 30;
+		uint32_t RayMarchingMaxStep = 25;
 		uint32_t NumSamples = 6;
 		float GIIntensity = 1.0;
 		float AOIntensity = 0.8;
@@ -329,6 +329,10 @@ struct Scene3DRenderOption
 	};
 	ShadowDebugMode shadowDebugMode = ShadowDebugMode::Off;
 	uint32_t shadowDebugEntity = UINT32_MAX;	// 要调试的方向光所属实体（编辑器每帧按选中实体设置），UINT32_MAX = 没有
+
+	// 静态阴影缓存开关（运行时调试状态，不序列化）。关掉后聚光灯/点光源全部退回原来的每帧全量重画（Full），
+	// 方便对比开关缓存前后的画面与性能。方向光本身不接缓存，不受此开关影响。
+	bool enableStaticShadowCache = true;
 
 	// 降噪调试目标对应的 Pass 开着没有（RTR / RTGI 的软件、硬件版本共用同一个开关）
 	bool IsDenoiseDebugTargetOn(DenoiseDebugTarget t) const
