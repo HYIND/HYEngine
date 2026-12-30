@@ -19,7 +19,7 @@ layout(binding = 3) uniform sampler2D depthMap;
 layout(binding = 4) uniform sampler2D texNoise;
 
 layout(binding = 5) uniform KernelParams {
-    vec4 samples[64];
+    vec4 samples[32];
     uint kernelSize;
 };
 

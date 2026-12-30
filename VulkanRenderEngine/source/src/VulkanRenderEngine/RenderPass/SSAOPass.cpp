@@ -4,7 +4,7 @@
 
 
 struct alignas(16) KernelParams {
-	std::array<glm::vec4, 64> samples;
+	std::array<glm::vec4, 32> samples;
 	uint32_t kernelSize;
 };
 
@@ -18,16 +18,17 @@ static float Lerp(float a, float b, float f)
 	return a + f * (b - a);
 }
 
-static void InitKernelAndNoise(std::array<glm::vec4, 64>& kernel, std::vector<glm::vec4>& ssaoNoise)
+static void InitKernelAndNoise(std::array<glm::vec4, 32>& kernel, std::vector<glm::vec4>& ssaoNoise)
 {
 	std::uniform_real_distribution<float> randomFloats(0.0, 1.0);
 	std::default_random_engine generator;
-	for (unsigned int i = 0; i < 64; ++i)
+	uint32_t size = kernel.size();
+	for (unsigned int i = 0; i < size; ++i)
 	{
 		glm::vec4 sample(randomFloats(generator) * 2.0 - 1.0, randomFloats(generator) * 2.0 - 1.0, randomFloats(generator), 0.f);
 		sample = glm::normalize(sample);
 		sample *= randomFloats(generator);
-		float scale = float(i) / 64.0f;
+		float scale = float(i) / size;
 
 		// scale samples s.t. they're more aligned to center of kernel
 		scale = Lerp(0.1f, 1.0f, scale * scale);
@@ -50,7 +51,7 @@ SSAOPass::SSAOPass(
 
 	{
 		KernelParams kernelParams;
-		kernelParams.kernelSize = 64;
+		kernelParams.kernelSize = 32;
 
 		std::vector<glm::vec4> ssaoNoise;
 		InitKernelAndNoise(kernelParams.samples, ssaoNoise);
