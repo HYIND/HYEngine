@@ -84,14 +84,14 @@ bool CreateD3DContext(HWND hwnd)
 	DXGI_SWAP_CHAIN_DESC1 scDesc = {};
 	scDesc.Width = rect.right - rect.left;
 	scDesc.Height = rect.bottom - rect.top;
-	scDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+	scDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;	// 与引擎最终画面格式一致，呈现桥可走 vkCmdCopyImage（快于带格式转换的 Blit）
 	scDesc.Stereo = FALSE;
 	scDesc.SampleDesc.Count = 1;
 	scDesc.SampleDesc.Quality = 0;
 	scDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-	scDesc.BufferCount = 2;
+	scDesc.BufferCount = 3;	// 三缓冲，减少 Present 反压
 	scDesc.Scaling = DXGI_SCALING_STRETCH;
-	scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+	scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 	scDesc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
 	scDesc.Flags = 0;
 
@@ -131,6 +131,19 @@ bool CreateD3DContext(HWND hwnd)
 		nullptr,
 		&pSwapChain1
 	);
+	if (FAILED(hr))
+	{
+		// 个别驱动/系统组合不支持 R8G8B8A8 flip 交换链时回退到 B8G8R8A8（呈现桥会自动改回 Blit 路径）
+		scDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+		hr = pFactory->CreateSwapChainForHwnd(
+			g_pD3DDevice,
+			hwnd,
+			&scDesc,
+			nullptr,
+			nullptr,
+			&pSwapChain1
+		);
+	}
 	pFactory->Release();
 	if (FAILED(hr)) return false;
 

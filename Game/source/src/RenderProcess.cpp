@@ -18,10 +18,16 @@ PausePresentScope::PausePresentScope()
 {
 	s_pausePresent.store(true, std::memory_order_release);
 	_lock = std::unique_lock<std::mutex>(s_presentGate);
+
+	// 还要等桥的呈现线程把已入队的帧全部呈现完，否则 ResizeBuffers 会碰到还在用的后台缓冲
+	if (auto bridge = RenderManager::Instance()->getVulkanBridge())
+		bridge->PausePresent();
 }
 
 PausePresentScope::~PausePresentScope()
 {
+	if (auto bridge = RenderManager::Instance()->getVulkanBridge())
+		bridge->ResumePresent();
 	s_pausePresent.store(false, std::memory_order_release);
 }
 
