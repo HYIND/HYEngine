@@ -9,7 +9,6 @@
 #include "Components/Movement.h"
 #include "Components/Physics.h"
 #include "GamePlayEventDef.h"
-#include "Helper/AnimatorEventHelper.h"
 
 #include <iostream>
 
@@ -49,12 +48,15 @@ void EnemySystem::onEntityDeath(const EntityDeathEvent& event)
 		movement->SetCurrentJump(false);
 	}
 
-	// 没有 CharacterState 的蒙皮实体：这里直接播一次 Death（有 CharacterState 的由 CharacterStateSystem 播放，
-	// 它会锁住倒地最后一帧不回 Idle）
-	if (!entity.hasComponent<CharacterState>() && AnimatorEventHelper::HasAnimatorGroup(entity))
+	// 没有 CharacterState 的蒙皮实体：这里直接通知状态机播放 Death（有 CharacterState 的由
+	// CharacterStateSystem 通过 IsDead 参数驱动，并锁住倒地最后一帧）
+	if (!entity.hasComponent<CharacterState>())
 	{
-		AnimatorEventHelper::ResetAnimatorGroup(entity);
-		AnimatorEventHelper::PlayAnimator(entity, "Death", 1);
+		if (auto* ctrl = entity.tryGetComponent<AnimationController>())
+		{
+			ctrl->SetBool("IsDead", true);
+			ctrl->SetTrigger("Death");
+		}
 	}
 
 	std::cout << "[Enemy] entity=" << entity.getId() << " died at (" << event.deathPosition.x

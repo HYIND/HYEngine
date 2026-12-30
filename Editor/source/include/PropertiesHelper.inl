@@ -15,6 +15,7 @@
 #include "PhysicsShapeFromModel.h"
 #include "PhysicsDebugView.h"
 #include "ParticleEmitterEditor.h"
+#include "AnimationGraphEditor.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -3824,7 +3825,7 @@ inline bool PropertiesHelper::DrawComponent<RenderSkinnedModel>(RenderSkinnedMod
 }
 
 template<>
-inline bool PropertiesHelper::DrawComponent<SkeletonAnimatorGroup>(SkeletonAnimatorGroup& comp, ProjectManager* assetManager)
+inline bool PropertiesHelper::DrawComponent<AnimationController>(AnimationController& comp, ProjectManager* assetManager)
 {
 	bool anyChanged = false;
 	auto database = assetManager ? assetManager->GetDatabase() : nullptr;
@@ -3834,7 +3835,7 @@ inline bool PropertiesHelper::DrawComponent<SkeletonAnimatorGroup>(SkeletonAnima
 			if (guid.empty())
 				return std::string(emptyLabel);
 			auto meta = database ? database->GetAssetMetaByGuid(guid) : nullptr;
-			return meta ? meta->name : guid;
+			return meta ? meta->name : std::format("Missing ({})", guid);
 		};
 	const auto acceptDrop = [database](AssetType type, AssetGUID& target)
 		{
@@ -3855,196 +3856,122 @@ inline bool PropertiesHelper::DrawComponent<SkeletonAnimatorGroup>(SkeletonAnima
 			return accepted;
 		};
 
-	// 骨架是独立资产，这里只存 GUID；拖一个 Skeleton 进来。
-	ImGui::TextUnformatted("Skeleton");
-	ImGui::SameLine();
-	ImGui::Button(assetLabel(comp.skeletonGuid, "No skeleton assigned").c_str(), ImVec2(220.f, 0.f));
-	if (acceptDrop(AssetType::Skeleton, comp.skeletonGuid))
+	const auto drawAssetRow = [&](const char* label, const char* id, AssetType type, AssetGUID& guid, const char* emptyText, bool& outCleared) -> bool
+		{
+			outCleared = false;
+			ImGui::TextUnformatted(label);
+			ImGui::SameLine(110.0f);
+			const float clearW = ImGui::CalcTextSize("清除").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			const float slotW = std::max(80.0f, ImGui::GetContentRegionAvail().x - clearW - ImGui::GetStyle().ItemSpacing.x);
+			ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+			ImGui::Button(std::format("{}##{}", assetLabel(guid, emptyText), id).c_str(), ImVec2(slotW, 0.0f));
+			ImGui::PopStyleVar(2);
+			const bool dropped = acceptDrop(type, guid);
+			ImGui::SameLine();
+			ImGui::BeginDisabled(guid.empty());
+			if (ImGui::Button(std::format("清除##clear_{}", id).c_str(), ImVec2(clearW, 0.0f)))
+			{
+				guid.clear();
+				outCleared = true;
+			}
+			ImGui::EndDisabled();
+			return dropped;
+		};
+
+	// 1) Skeleton 绑定
+	bool skeletonCleared = false;
+	if (drawAssetRow("Skeleton", "ctrl_skeleton", AssetType::Skeleton, comp.skeletonGuid, "拖入 Skeleton", skeletonCleared))
 	{
-		// 换了骨架，所有 animator 都得按新骨架重建，palette 长度才对得上。
 		auto asset = assetManager ? assetManager->LoadAsset(comp.skeletonGuid) : nullptr;
 		comp.SetSkeleton(asset ? asset->AsSkeleton() : nullptr, comp.skeletonGuid);
 		anyChanged = true;
 	}
-
-	// 名字是 map 的键，编辑期间只改缓冲区，回车或失焦后才落到容器里，避免遍历时改 map。
-	static std::unordered_map<std::string, std::string> nameEdits;
-	std::string removeName;
-	std::string renameFrom;
-	std::string renameTo;
-	std::string clipDropName;
-
-	for (auto& [name, data] : comp.animatorDatas)
+	else if (skeletonCleared)
 	{
-		if (!data)
-			continue;
-
-		ImGui::PushID(name.c_str());
-
-		ImGui::BeginChild("##animator_block", ImVec2(0.f, 104.f), ImGuiChildFlags_Borders, ImGuiWindowFlags_None);
-
-		bool enabled = data->enable;
-		if (ImGui::Checkbox("##enable", &enabled))
-		{
-			data->enable = enabled;
-			anyChanged = true;
-		}
-
-		ImGui::SameLine();
-		auto editIt = nameEdits.find(name);
-		if (editIt == nameEdits.end())
-			editIt = nameEdits.emplace(name, name).first;
-
-		char nameBuffer[64] = {};
-		std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", editIt->second.c_str());
-
-		// 空名字或重名先标红，回车或失焦时才真正改。
-		const bool nameInvalid = editIt->second.empty() ||
-			(editIt->second != name && comp.ExistAnimator(editIt->second));
-		if (nameInvalid)
-			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.45f, 0.15f, 0.15f, 1.f));
-
-		ImGui::SetNextItemWidth(160.f);
-		const bool nameSubmitted =
-			ImGui::InputText("##name", nameBuffer, sizeof(nameBuffer),
-				ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll) ||
-			ImGui::IsItemDeactivatedAfterEdit();
-
-		if (nameInvalid)
-			ImGui::PopStyleColor();
-
-		editIt->second = nameBuffer;
-		if (nameSubmitted)
-		{
-			renameFrom = name;
-			renameTo = editIt->second;
-		}
-
-		ImGui::SameLine();
-		if (ImGui::SmallButton("Remove"))
-			removeName = name;
-
-		// Clip：拖动画资产进来，GUID 先记下，资产在遍历之后统一加载。
-		ImGui::TextUnformatted("Clip");
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(-1.f);
-		ImGui::Button(assetLabel(data->clipGuid, "No clip assigned").c_str(), ImVec2(-1.f, 0.f));
-		if (acceptDrop(AssetType::AnimationClip, data->clipGuid))
-			clipDropName = name;
-
-		// Loop + 播放进度：进度直接问 animator，不要另存一份时间。
-		ImGui::TextUnformatted("Loop");
-		ImGui::SameLine();
-		int loopCount = data->maxLoopCount;
-		ImGui::SetNextItemWidth(90.f);
-		if (ImGui::DragInt("##loop", &loopCount, 0.1f, 0, 99))
-		{
-			data->maxLoopCount = loopCount;
-			anyChanged = true;
-		}
-
-		ImGui::SameLine();
-		if (data->animator)
-		{
-			const float duration = data->animator->GetDurationTime();
-			const float current = data->animator->GetCurrentTime();
-			const float progress = duration > 0.f ? std::clamp(current / duration, 0.f, 1.f) : 0.f;
-			char overlay[64] = {};
-			std::snprintf(overlay, sizeof(overlay), "%.2f / %.2fs", current, duration);
-			ImGui::ProgressBar(progress, ImVec2(-1.f, 0.f), overlay);
-		}
-		else
-			ImGui::TextDisabled("no animator yet (need skeleton + clip)");
-
-		ImGui::EndChild();
-		ImGui::PopID();
-	}
-
-	// 拖进来的 clip：按 GUID 去工程里取资产，取不到就当没拖。
-	if (!clipDropName.empty())
-	{
-		auto it = comp.animatorDatas.find(clipDropName);
-		if (it != comp.animatorDatas.end() && it->second)
-		{
-			auto asset = assetManager ? assetManager->LoadAsset(it->second->clipGuid) : nullptr;
-			comp.SetClip(clipDropName, asset ? asset->AsAnimationClip() : nullptr, it->second->clipGuid);
-			anyChanged = true;
-		}
-	}
-
-	if (!renameFrom.empty() && renameTo != renameFrom)
-	{
-		if (comp.RenameAnimator(renameFrom, renameTo))
-		{
-			nameEdits.erase(renameFrom);
-			anyChanged = true;
-		}
-		else
-		{
-			nameEdits[renameFrom] = renameFrom;
-			ImGui::TextColored(ImVec4(1.f, 0.45f, 0.45f, 1.f), "Name must be non-empty and unique.");
-		}
-	}
-
-	if (ImGui::Button("Add Animation"))
-	{
-		for (int index = 1; ; ++index)
-		{
-			std::string candidate = std::format("animator_{}", index);
-			if (comp.ExistAnimator(candidate))
-				continue;
-			comp.AddAnimatorSlot(candidate, AssetGUID());
-			anyChanged = true;
-			break;
-		}
-	}
-
-	if (!removeName.empty())
-	{
-		comp.RemoveAnimator(removeName);
+		comp.SetSkeleton(nullptr, {});
 		anyChanged = true;
 	}
 
-	ImGui::TextUnformatted("Default");
-	ImGui::SameLine();
-	const char* preview = comp.defaultAnimator.empty() ? "(none)" : comp.defaultAnimator.c_str();
-	if (ImGui::BeginCombo("##default_animator", preview))
+	// 2) AnimationGraph 状态机资产绑定
+	bool graphCleared = false;
+	if (drawAssetRow("AnimGraph", "ctrl_graph", AssetType::AnimationGraph, comp.graphGuid, "拖入 AnimationGraph", graphCleared))
 	{
-		if (ImGui::Selectable("(none)", comp.defaultAnimator.empty()))
+		auto asset = assetManager ? assetManager->LoadAsset(comp.graphGuid) : nullptr;
+		auto graph = asset ? asset->AsAnimationGraph() : nullptr;
+		comp.SetGraph(graph, comp.graphGuid);
+		comp.clips.clear();
+		if (graph && assetManager)
 		{
-			comp.defaultAnimator.clear();
-			anyChanged = true;
-		}
-		for (auto& [name, data] : comp.animatorDatas)
-		{
-			if (ImGui::Selectable(name.c_str(), comp.defaultAnimator == name))
+			for (const auto& state : graph->states)
 			{
-				comp.defaultAnimator = name;
-				anyChanged = true;
+				if (state.clipGuid.empty() || comp.clips.contains(state.clipGuid))
+					continue;
+				if (auto clipAsset = assetManager->LoadAsset(state.clipGuid))
+					if (auto clip = clipAsset->AsAnimationClip())
+						comp.clips[state.clipGuid] = std::move(clip);
 			}
 		}
-		ImGui::EndCombo();
+		anyChanged = true;
+	}
+	else if (graphCleared)
+	{
+		comp.SetGraph(nullptr, {});
+		comp.clips.clear();
+		anyChanged = true;
 	}
 
-	ImGui::TextUnformatted("Idle");
-	ImGui::SameLine();
-	const char* idlePreview = comp.idleAnimator.empty() ? "(none)" : comp.idleAnimator.c_str();
-	if (ImGui::BeginCombo("##idle_animator", idlePreview))
+	if (!comp.graphGuid.empty())
 	{
-		if (ImGui::Selectable("(none)", comp.idleAnimator.empty()))
+		if (ImGui::Button("打开状态机编辑器"))
+			AnimationGraphEditor::Open(comp.graphGuid);
+	}
+
+	// 3) 运行时状态与参数调试
+	if (comp.graph && !comp.graph->states.empty())
+	{
+		ImGui::SeparatorText("Runtime");
+		const uint32_t curIdx = comp.runtime.currentState;
+		const char* curName = curIdx < comp.graph->states.size() ? comp.graph->states[curIdx].name.c_str() : "?";
+		ImGui::Text("Current State: %s", curName);
+		if (comp.runtime.transition.active && comp.runtime.transition.toState < comp.graph->states.size())
 		{
-			comp.idleAnimator.clear();
-			anyChanged = true;
+			const float progress = comp.runtime.transition.durationMs > 0.0f
+				? std::clamp(comp.runtime.transition.elapsedMs / comp.runtime.transition.durationMs, 0.0f, 1.0f)
+				: 1.0f;
+			ImGui::Text("Transition -> %s", comp.graph->states[comp.runtime.transition.toState].name.c_str());
+			ImGui::ProgressBar(progress, ImVec2(-1.0f, 0.0f));
 		}
-		for (auto& [name, data] : comp.animatorDatas)
+
+		if (!comp.graph->params.empty())
 		{
-			if (ImGui::Selectable(name.c_str(), comp.idleAnimator == name))
+			ImGui::SeparatorText("Parameters");
+			for (std::size_t i = 0; i < comp.graph->params.size() && i < comp.runtime.params.size(); ++i)
 			{
-				comp.idleAnimator = name;
-				anyChanged = true;
+				const auto& p = comp.graph->params[i];
+				ImGui::PushID(static_cast<int>(i));
+				if (p.type == AnimParamType::Float)
+					ImGui::DragFloat(p.name.c_str(), &comp.runtime.params[i], 0.05f);
+				else if (p.type == AnimParamType::Int)
+				{
+					int v = static_cast<int>(std::lround(comp.runtime.params[i]));
+					if (ImGui::DragInt(p.name.c_str(), &v))
+						comp.runtime.params[i] = static_cast<float>(v);
+				}
+				else if (p.type == AnimParamType::Bool)
+				{
+					bool b = comp.runtime.params[i] != 0.0f;
+					if (ImGui::Checkbox(p.name.c_str(), &b))
+						comp.runtime.params[i] = b ? 1.0f : 0.0f;
+				}
+				else if (p.type == AnimParamType::Trigger)
+				{
+					if (ImGui::Button(std::format("Trigger: {}", p.name).c_str()))
+						comp.runtime.params[i] = 1.0f;
+				}
+				ImGui::PopID();
 			}
 		}
-		ImGui::EndCombo();
 	}
 
 	return anyChanged;

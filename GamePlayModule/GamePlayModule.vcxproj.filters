@@ -65,9 +65,6 @@
     <ClInclude Include="source\include\Factory\PlayerFactory.h">
       <Filter>头文件\Factory</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\Helper\AnimatorEventHelper.h">
-      <Filter>头文件\Helper</Filter>
-    </ClInclude>
     <ClInclude Include="source\include\Helper\AssetHelper.h">
       <Filter>头文件\Helper</Filter>
     </ClInclude>
@@ -131,9 +128,6 @@
     <ClInclude Include="source\include\Systems\HelicopterSystem.h">
       <Filter>头文件\Systems</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\Systems\LightFollowSystem.h">
-      <Filter>头文件\Systems</Filter>
-    </ClInclude>
     <ClInclude Include="source\include\Systems\FallProtectionSystem.h">
       <Filter>头文件\Systems</Filter>
     </ClInclude>
@@ -156,9 +150,6 @@
     </ClCompile>
     <ClCompile Include="source\src\GamePlayModule.cpp">
       <Filter>源文件</Filter>
-    </ClCompile>
-    <ClCompile Include="source\src\Helper\AnimatorEventHelper.cpp">
-      <Filter>源文件\Helper</Filter>
     </ClCompile>
     <ClCompile Include="source\src\Helper\AssetHelper.cpp">
       <Filter>源文件\Helper</Filter>
@@ -194,9 +185,6 @@
       <Filter>源文件\Systems</Filter>
     </ClCompile>
     <ClCompile Include="source\src\Systems\HelicopterSystem.cpp">
-      <Filter>源文件\Systems</Filter>
-    </ClCompile>
-    <ClCompile Include="source\src\Systems\LightFollowSystem.cpp">
       <Filter>源文件\Systems</Filter>
     </ClCompile>
     <ClCompile Include="source\src\Systems\FallProtectionSystem.cpp">

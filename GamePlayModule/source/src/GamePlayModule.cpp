@@ -498,7 +498,6 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     constexpr int weaponPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 100;
     constexpr int hudPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 150;
     constexpr int feedbackPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 160;
-    constexpr int lightFollowPriority = ToSystemPriority(EngineSystemPriority::CameraFollow) - 100;
     constexpr int fallProtectionPriority = ToSystemPriority(EngineSystemPriority::Physics) + 50;
 
     auto& movement = world.registerSystem<MovementSystem>();
@@ -508,7 +507,6 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     auto& weapon = world.registerSystem<WeaponSystem>();
     auto& hud = world.registerSystem<HudSystem>();
     auto& feedback = world.registerSystem<FeedbackSystem>();
-    auto& lightFollow = world.registerSystem<LightFollowSystem>();
     // 敌人 AI 在 update 阶段、物理固定步进之前写移动意图 / 开火
     constexpr int enemyAIPriority = ToSystemPriority(EngineSystemPriority::Physics) + 250;
     auto& enemyAI = world.registerSystem<EnemyAISystem>();
@@ -524,7 +522,6 @@ static void RegisterGamePlayModuleSystems(World& world, const NComponentCodec::E
     hud.setPriority(hudPriority);
     feedback.setPriority(feedbackPriority);
     cameraFollow.setPriority(ToSystemPriority(EngineSystemPriority::CameraFollow));
-    lightFollow.setPriority(lightFollowPriority);
     enemyAI.setPriority(enemyAIPriority);
     cameraShake.setPriority(cameraShakePriority);
     fallProtection.setPriority(fallProtectionPriority);

@@ -8,6 +8,8 @@
 
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/matrix_decompose.hpp>
 
 namespace
 {
@@ -228,28 +230,57 @@ bool AnimationClip::HasChannel(SkeletonNodeIndex nodeIndex) const
 	return m_ChannelOfNode[nodeIndex] >= 0;
 }
 
+glm::mat4 LocalTRS::ToMatrix() const
+{
+	return glm::translate(glm::mat4(1.0f), translation) * glm::toMat4(rotation) * glm::scale(glm::mat4(1.0f), scale);
+}
+
+LocalTRS LocalTRS::FromMatrix(const glm::mat4& mat)
+{
+	LocalTRS out;
+	glm::vec3 skew;
+	glm::vec4 perspective;
+	if (glm::decompose(mat, out.scale, out.rotation, out.translation, skew, perspective))
+		out.rotation = glm::normalize(out.rotation);
+	return out;
+}
+
+LocalTRS LocalTRS::Blend(const LocalTRS& a, const LocalTRS& b, float weight)
+{
+	LocalTRS out;
+	out.translation = glm::mix(a.translation, b.translation, weight);
+	out.rotation = glm::normalize(glm::slerp(a.rotation, b.rotation, weight));
+	out.scale = glm::mix(a.scale, b.scale, weight);
+	return out;
+}
+
 glm::mat4 AnimationClip::SampleLocal(SkeletonNodeIndex nodeIndex, float tick, const glm::mat4& bindLocalTransform) const
 {
+	return SampleLocalTRS(nodeIndex, tick, bindLocalTransform).ToMatrix();
+}
+
+LocalTRS AnimationClip::SampleLocalTRS(SkeletonNodeIndex nodeIndex, float tick, const glm::mat4& bindLocalTransform) const
+{
 	if (nodeIndex >= m_ChannelOfNode.size())
-		return bindLocalTransform;
+		return LocalTRS::FromMatrix(bindLocalTransform);
 
 	const int32_t channelIndex = m_ChannelOfNode[nodeIndex];
 
 	if (channelIndex < 0)
-		return bindLocalTransform;
+		return LocalTRS::FromMatrix(bindLocalTransform);
 
 	const Channel& channel = m_Channels[channelIndex];
 
 	// assimp 的 channel 三条曲线是成套出现的，缺一条就当这个节点没有曲线，
 	// 否则只能拿单位矩阵顶上，反而会把绑定姿态弄丢。
 	if (channel.positions.empty() || channel.rotations.empty() || channel.scales.empty())
-		return bindLocalTransform;
+		return LocalTRS::FromMatrix(bindLocalTransform);
 
-	const glm::vec3 translation = SamplePosition(channel.positions, tick);
-	const glm::quat rotation = SampleRotation(channel.rotations, tick);
-	const glm::vec3 scale = SampleScale(channel.scales, tick);
-
-	return glm::translate(glm::mat4(1.0f), translation) * glm::toMat4(rotation) * glm::scale(glm::mat4(1.0f), scale);
+	LocalTRS out;
+	out.translation = SamplePosition(channel.positions, tick);
+	out.rotation = SampleRotation(channel.rotations, tick);
+	out.scale = SampleScale(channel.scales, tick);
+	return out;
 }
 
 std::vector<std::shared_ptr<AnimationClip>> AnimationClipLoader::LoadAnimationFile(const std::string& animationPath)

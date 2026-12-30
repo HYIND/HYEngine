@@ -171,6 +171,8 @@
     <ClInclude Include="source\include\AssetThumbnails.h" />
     <ClInclude Include="source\include\MaterialPreview.h" />
     <ClInclude Include="source\include\ParticleEmitterEditor.h" />
+    <ClInclude Include="source\include\AnimationGraphEditor.h" />
+    <ClInclude Include="source\include\UnsavedChangesPopup.h" />
     <ClInclude Include="source\include\ParticleEmitterPreview.h" />
     <ClInclude Include="source\include\ImguiLayout.h" />
     <ClInclude Include="source\include\PropertiesHelper.h" />
@@ -210,6 +212,7 @@
     <ClCompile Include="source\src\AssetThumbnails.cpp" />
     <ClCompile Include="source\src\MaterialPreview.cpp" />
     <ClCompile Include="source\src\ParticleEmitterEditor.cpp" />
+    <ClCompile Include="source\src\AnimationGraphEditor.cpp" />
     <ClCompile Include="source\src\ParticleEmitterPreview.cpp" />
     <ClCompile Include="source\src\AudioAssetEditor.cpp" />
     <ClCompile Include="source\src\ImguiLayout.cpp" />

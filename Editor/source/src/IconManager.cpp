@@ -35,6 +35,15 @@ void IconManager::LoadIcons() const
 	m_icons["material"] = LoadTex("Icons/material.png");
 	m_icons["scene"] = LoadTex("Icons/scene.png");
 	m_icons["audio"] = LoadTex("Icons/audio.png");
+	m_icons["script"] = LoadTex("Icons/luascript.png");
+	m_icons["uidocument"] = LoadTex("Icons/uiscript.png");
+	m_icons["uistyle"] = LoadTex("Icons/uistyle.png");
+	m_icons["uistyle"] = LoadTex("Icons/uistyle.png");
+	m_icons["animationgraph"] = LoadTex("Icons/animationgraph.png");
+	m_icons["hdri"] = LoadTex("Icons/hdri.png");
+	m_icons["skeleton"] = LoadTex("Icons/skeleton.png");
+	m_icons["animationclip"] = LoadTex("Icons/animationclip.png");
+	m_icons["particleemitter"] = LoadTex("Icons/particleemitter.png");
 
 	if (cmd->IsRecording())
 		cmd->SubmitNowAndWait();
@@ -82,10 +91,28 @@ ImTextureID IconManager::GetIconByAssetType(AssetType type) const
 		return GetIcon("audio");
 	}
 	else if (type == AssetType::HdrEnvironment) {
-		return GetIcon("hdr");
+		return GetIcon("hdri");
 	}
-	else if (type == AssetType::Script || type == AssetType::UiDocument || type == AssetType::UiStyle) {
-		return GetIcon("file");
+	else if (type == AssetType::Script) {
+		return GetIcon("script");
+	}
+	else if (type == AssetType::UiDocument) {
+		return GetIcon("uidocument");
+	}
+	else if (type == AssetType::UiStyle) {
+		return GetIcon("uistyle");
+	}
+	else if (type == AssetType::AnimationGraph) {
+		return GetIcon("animationgraph");
+	}
+	else if (type == AssetType::Skeleton) {
+		return GetIcon("skeleton");
+	}
+	else if (type == AssetType::AnimationClip) {
+		return GetIcon("animationclip");
+	}
+	else if (type == AssetType::ParticleEmitter) {
+		return GetIcon("particleemitter");
 	}
 
 	return GetIcon("file");

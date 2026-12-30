@@ -1887,64 +1887,25 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
             return true;
         }));
 
-    result.push_back(GenerateComponentCodec<SkeletonAnimatorGroup>(
-        "engine.skeleton_animator_group",
-        "Skeleton Animator Group",
-        [](const SkeletonAnimatorGroup& group) {
-            Json animators = Json::array();
-            for (const auto& [name, data] : group.animatorDatas)
-            {
-                if (!data)
-                    continue;
-                animators.push_back(Json{
-                    { "name", name },
-                    { "clip", data->clipGuid },
-                    { "loop", data->maxLoopCount }
-                });
-            }
-
-            // default 存名字不存下标：animator 是按名字寻址的，改名后这里能看出是悬空引用。
+    result.push_back(GenerateComponentCodec<AnimationController>(
+        "engine.animation_controller",
+        "Animation Controller",
+        [](const AnimationController& ctrl) {
             return Json{
-                { "skeleton", group.skeletonGuid },
-                { "default", group.defaultAnimator },
-                { "idle", group.idleAnimator },
-                { "animators", std::move(animators) }
+                { "skeleton", ctrl.skeletonGuid },
+                { "graph", ctrl.graphGuid }
             };
         },
-        [](SkeletonAnimatorGroup& group, const Json& data) {
-            if (!data.is_object()
-                || !data.contains("skeleton") || !data["skeleton"].is_string()
-                || !data.contains("default") || !data["default"].is_string()
-                || !data.contains("animators") || !data["animators"].is_array())
+        [](AnimationController& ctrl, const Json& data) {
+            if (!data.is_object())
                 return false;
 
-            group.animatorDatas.clear();
-            group.skeleton.reset();
-            group.skeletonGuid = data["skeleton"].get<std::string>();
-            group.defaultAnimator = data["default"].get<std::string>();
-            group.idleAnimator = data.value("idle", std::string());
-
-            for (const auto& record : data["animators"])
-            {
-                if (!record.is_object()
-                    || !record.contains("name") || !record["name"].is_string()
-                    || !record.contains("clip") || !record["clip"].is_string()
-                    || !record.contains("loop") || !record["loop"].is_number_integer())
-                    return false;
-
-                const std::string name = record["name"].get<std::string>();
-                if (name.empty() || group.animatorDatas.find(name) != group.animatorDatas.end())
-                    return false;
-
-                auto slot = std::make_shared<SkeletonAnimatorGroup::SkeletonAnimatorData>(record["clip"].get<std::string>());
-                slot->maxLoopCount = record["loop"].get<int>();
-                group.animatorDatas[name] = std::move(slot);
-            }
-
-            if (!group.defaultAnimator.empty() && group.animatorDatas.find(group.defaultAnimator) == group.animatorDatas.end())
-                group.defaultAnimator.clear();
-            if (!group.idleAnimator.empty() && group.animatorDatas.find(group.idleAnimator) == group.animatorDatas.end())
-                group.idleAnimator.clear();
+            ctrl.skeleton.reset();
+            ctrl.graph.reset();
+            ctrl.clips.clear();
+            ctrl.runtime.Reset(nullptr);
+            ctrl.skeletonGuid = data.value("skeleton", std::string());
+            ctrl.graphGuid = data.value("graph", std::string());
             return true;
         }));
 

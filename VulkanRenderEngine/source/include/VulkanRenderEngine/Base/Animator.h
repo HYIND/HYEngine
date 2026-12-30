@@ -32,6 +32,25 @@ public:
 	float GetDurationTime();
 	float GetCurrentTime() const;
 
+	// 无状态采样/合成辅助：供 AnimationGraph 两槽局部 TRS 混合复用，多线程安全。
+	static void SampleLocalPose(
+		const AnimationClip* clip,
+		const Skeleton& skeleton,
+		float timeSeconds,
+		std::vector<LocalTRS>& outLocalPose
+	);
+	static void BlendLocalPoses(
+		const std::vector<LocalTRS>& fromPose,
+		const std::vector<LocalTRS>& toPose,
+		float weight,
+		std::vector<LocalTRS>& outPose
+	);
+	static void ComposeGlobalTransforms(
+		const Skeleton& skeleton,
+		const std::vector<LocalTRS>& localPose,
+		std::vector<glm::mat4>& outGlobalTransforms
+	);
+
 private:
 	void Rebuild();
 

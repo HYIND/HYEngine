@@ -114,3 +114,80 @@ float Animator::GetDurationTime()
 
 	return m_CurrentAnimation->GetDurationSeconds();
 }
+
+void Animator::SampleLocalPose(
+	const AnimationClip* clip,
+	const Skeleton& skeleton,
+	float timeSeconds,
+	std::vector<LocalTRS>& outLocalPose
+)
+{
+	const auto& nodes = skeleton.nodes;
+	outLocalPose.resize(nodes.size());
+
+	float tick = 0.f;
+	if (clip)
+	{
+		const float duration = clip->GetDuration();
+		tick = clip->GetTicksPerSecond() * timeSeconds;
+		if (duration > 0.f)
+		{
+			tick = std::fmod(tick, duration);
+			if (tick < 0.f)
+				tick += duration;
+		}
+		else
+		{
+			tick = 0.f;
+		}
+	}
+
+	for (std::size_t i = 0; i < nodes.size(); ++i)
+	{
+		const SkeletonNode& node = nodes[i];
+		outLocalPose[i] = clip
+			? clip->SampleLocalTRS(static_cast<SkeletonNodeIndex>(i), tick, node.bindLocalTransform)
+			: LocalTRS::FromMatrix(node.bindLocalTransform);
+	}
+}
+
+void Animator::BlendLocalPoses(
+	const std::vector<LocalTRS>& fromPose,
+	const std::vector<LocalTRS>& toPose,
+	float weight,
+	std::vector<LocalTRS>& outPose
+)
+{
+	const std::size_t count = toPose.size();
+	outPose.resize(count);
+	if (fromPose.size() != count)
+	{
+		outPose = toPose;
+		return;
+	}
+	for (std::size_t i = 0; i < count; ++i)
+		outPose[i] = LocalTRS::Blend(fromPose[i], toPose[i], weight);
+}
+
+void Animator::ComposeGlobalTransforms(
+	const Skeleton& skeleton,
+	const std::vector<LocalTRS>& localPose,
+	std::vector<glm::mat4>& outGlobalTransforms
+)
+{
+	const auto& nodes = skeleton.nodes;
+	if (localPose.size() != nodes.size())
+	{
+		outGlobalTransforms.clear();
+		return;
+	}
+	outGlobalTransforms.resize(nodes.size());
+	for (std::size_t i = 0; i < nodes.size(); ++i)
+	{
+		const SkeletonNode& node = nodes[i];
+		const glm::mat4 local = localPose[i].ToMatrix();
+		outGlobalTransforms[i] = (node.parentIndex == SkeletonNode::InvalidIndex)
+			? local
+			: outGlobalTransforms[node.parentIndex] * local;
+	}
+}

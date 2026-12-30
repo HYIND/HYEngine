@@ -447,6 +447,20 @@ nlohmann::json ParticleEmitterAssetDescription::GetJsonData() const { return _js
 
 void ParticleEmitterAssetDescription::SetJsonData(const Json& j) { _json = j; }
 
+bool AnimationGraphAssetDescription::LoadFromFile(const std::string& filePath)
+{
+	return LoadJsonFile(filePath, _json);
+}
+
+bool AnimationGraphAssetDescription::SaveToFile(const std::string& filePath)
+{
+	return SaveJsonFile(filePath, _json);
+}
+
+nlohmann::json AnimationGraphAssetDescription::GetJsonData() const { return _json; }
+
+void AnimationGraphAssetDescription::SetJsonData(const Json& j) { _json = j; }
+
 bool StaticModelAssetDescription::LoadFromFile(const std::string& filePath)
 {
 	Json content;

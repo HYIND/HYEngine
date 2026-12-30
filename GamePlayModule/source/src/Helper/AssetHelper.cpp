@@ -4,6 +4,7 @@
 #include "VulkanRenderEngine/Base/SkinnedModel.h"
 #include "VulkanRenderEngine/Base/Skeleton.h"
 #include "VulkanRenderEngine/Base/AnimationClip.h"
+#include "Render/Animation/AnimationGraph.h"
 
 namespace
 {
@@ -35,4 +36,9 @@ std::shared_ptr<Skeleton> AssetHelper::ResolveSkeleton(const char* assetRef)
 std::shared_ptr<AnimationClip> AssetHelper::ResolveAnimationClip(const char* assetRef)
 {
 	return std::static_pointer_cast<AnimationClip>(ResolveAssetByRef(assetRef, AssetType::AnimationClip));
+}
+
+std::shared_ptr<AnimationGraph> AssetHelper::ResolveAnimationGraph(const char* assetRef)
+{
+	return std::static_pointer_cast<AnimationGraph>(ResolveAssetByRef(assetRef, AssetType::AnimationGraph));
 }

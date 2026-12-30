@@ -142,6 +142,19 @@ private:
 	nlohmann::json _json = nlohmann::json::object();
 };
 
+class HY_ENGINE_API AnimationGraphAssetDescription : public AssetDescription
+{
+public:
+	virtual bool LoadFromFile(const std::string& filePath) override;
+	virtual bool SaveToFile(const std::string& filePath) override;
+
+	nlohmann::json GetJsonData() const;
+	void SetJsonData(const nlohmann::json&);
+
+private:
+	nlohmann::json _json = nlohmann::json::object();
+};
+
 class HY_ENGINE_API StaticModelAssetDescription : public AssetDescription
 {
 public:

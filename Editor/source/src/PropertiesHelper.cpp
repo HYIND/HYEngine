@@ -251,7 +251,7 @@ static void RegisterAllComponents()
     PropertiesHelper::RegisterComponent<TagFreeCamera>();
     PropertiesHelper::RegisterComponent<RenderStaticModel>();
     PropertiesHelper::RegisterComponent<RenderSkinnedModel>();
-    PropertiesHelper::RegisterComponent<SkeletonAnimatorGroup>();
+    PropertiesHelper::RegisterComponent<AnimationController>();
     PropertiesHelper::RegisterComponent<ParticleEmitter>();
     PropertiesHelper::RegisterComponent<Script>();
     PropertiesHelper::RegisterComponent<UIView>();

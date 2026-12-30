@@ -4,6 +4,7 @@
 #include "AssetMeta.h"
 #include "AssetDescription.h"
 #include "Render/Components/ParticleEmitter.h"
+#include "Render/Animation/AnimationGraph.h"
 #include "VulkanRenderEngine/Base/StaticModel.h"
 #include "VulkanRenderEngine/Base/SkinnedModel.h"
 #include "VulkanRenderEngine/Base/AnimationClip.h"
@@ -48,6 +49,7 @@ public:
 	virtual std::shared_ptr<SkinnedModel> AsSkinnedModel();
 	virtual std::shared_ptr<Skeleton> AsSkeleton();
 	virtual std::shared_ptr<AnimationClip> AsAnimationClip();
+	virtual std::shared_ptr<AnimationGraph> AsAnimationGraph();
 	// 2D 图元：Sprite 资产返回自身；Texture 资产返回一个"整张贴图、无区域"的 Sprite，方便直接拿贴图当 Sprite 用
 	virtual std::shared_ptr<Render2D::Sprite> AsSprite();
 	virtual std::shared_ptr<Render2D::AnimatedImage> AsAnimatedImage();
@@ -357,6 +359,23 @@ public:
 private:
 	mutable std::mutex _mutex;
 	EmitterParams _params;
+	friend AssetStroage;
+	friend AssetStroageHelper;
+};
+
+class HY_ENGINE_API AnimationGraphAsset : public AssetObject
+{
+public:
+	AnimationGraphAsset();
+	virtual ~AnimationGraphAsset() = default;
+
+	virtual std::shared_ptr<AnimationGraph> AsAnimationGraph() override;
+	AnimationGraph GetGraph() const;
+	void SetGraph(const AnimationGraph& graph);
+
+private:
+	mutable std::mutex _mutex;
+	std::shared_ptr<AnimationGraph> _graph;
 	friend AssetStroage;
 	friend AssetStroageHelper;
 };

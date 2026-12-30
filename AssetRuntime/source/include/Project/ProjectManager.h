@@ -54,9 +54,10 @@ public:
 
 	// .ui / .uistyle 这类"原样拷进工程"的文本资产共用这条导入逻辑。
 	bool ImportTextAsset(const std::string& filePath, const std::string& assetPath, AssetType type, const std::string& expectedExtension, std::vector<AssetMeta>* out, bool autoSave);
-	bool ImportMaterialAsset(const std::string& destPathStr, const MaterialProperties& prop, const std::map<TextureType, AssetGUID>& dependencyTexture, std::vector<AssetMeta>* out, bool autoSave = true);
+	bool ImportMaterialAsset(const std::string& destPathStr, const MaterialProperties& prop, const std::map<TextureType, AssetGUID>& dependencyTexture, std::vector<AssetMeta>* out, bool autoSave = true, bool withMetaPrefix = true);
 	// 粒子发射器：和材质一样是纯虚拟资产，destPathStr 决定存盘位置，params 是初始内容（新建时传 FillDefaultParticleEmitterParams 的默认值即可）
-	bool ImportParticleEmitterAsset(const std::string& destPathStr, const EmitterParams& params, std::vector<AssetMeta>* out, bool autoSave = true);
+	bool ImportParticleEmitterAsset(const std::string& destPathStr, const EmitterParams& params, std::vector<AssetMeta>* out, bool autoSave = true, bool withMetaPrefix = true);
+	bool ImportAnimationGraphAsset(const std::string& destPathStr, const AnimationGraph& graph, std::vector<AssetMeta>* out, bool autoSave = true, bool withMetaPrefix = true);
 
 	bool DeleteAsset(const AssetGUID& guid);
 	bool RenameAsset(const AssetGUID& guid, const AssetPath& newAssetPath);
@@ -81,8 +82,8 @@ public:
 
 private:
 	std::string GenerateGUID();
-	std::string GenerateAssetMetaPath(const AssetPath& path, AssetType type);
-	AssetMeta CreateAssetMeta(AssetType type, const AssetPath& path);
+	std::string GenerateAssetMetaPath(const AssetPath& path, AssetType type, bool withPrefix = true);
+	AssetMeta CreateAssetMeta(AssetType type, const AssetPath& path, bool withPrefix = true);
 	bool CreateSkinnedMeshAsset(const AssetPath& modelPath, std::vector<AssetMeta>* out = nullptr);
 	bool CopyToProject(const std::string& filePathStr, const AssetPath& assetPath);
 	void EnsureDirectories();

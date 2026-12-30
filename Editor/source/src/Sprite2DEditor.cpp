@@ -7,6 +7,7 @@
 #include "PlatformRuntimeComponents.h"
 #include "Project/AssetObject.h"
 #include "ECSCore/World.h"
+#include "UnsavedChangesPopup.h"
 
 #include <chrono>
 #include <filesystem>
@@ -36,6 +37,8 @@ namespace
 		return ImVec2(size.x * scale, size.y * scale);
 	}
 
+	static bool s_messageIsError = false;
+
 	// ---------------- Sprite 编辑器状态 ----------------
 	struct SpriteEditorState
 	{
@@ -51,6 +54,8 @@ namespace
 		ImVec2 dragStart;
 		int gridCols = 4;
 		int gridRows = 4;
+		bool dirty = false;			// 上一帧的未保存状态（供标题圆点用）
+		bool confirmClose = false;	// 点击关闭且 dirty 时弹确认框
 		std::string message;
 	};
 	SpriteEditorState s_sprite;
@@ -66,6 +71,8 @@ namespace
 		int frame = 0;
 		TextureConfig config;
 		bool configLoaded = false;
+		bool dirty = false;
+		bool confirmClose = false;
 		std::string message;
 	};
 	AnimatedViewerState s_viewer;
@@ -396,19 +403,82 @@ namespace
 			s_sprite.originValid = true;
 		}
 
+		auto computeDirty = [&]() -> bool
+			{
+				return !SameRegions(asset->GetRegions(), s_sprite.originRegions)
+					|| !SameImportConfig(asset->GetConfig(), s_sprite.config);
+			};
+		auto saveEditor = [&]() -> bool
+			{
+				if (!SameImportConfig(asset->GetConfig(), s_sprite.config))
+				{
+					const std::string source = projectManager->GetProjectAssetFullPath(asset->GetPath());
+					if (!asset->SetConfig(s_sprite.config, source))
+					{
+						s_sprite.message = "导入配置应用失败";
+						s_messageIsError = true;
+						return false;
+					}
+				}
+				if (!projectManager->SaveAsset(s_sprite.guid))
+				{
+					s_sprite.message = "保存失败";
+					s_messageIsError = true;
+					return false;
+				}
+				s_sprite.originRegions = asset->GetRegions();
+				s_sprite.config = asset->GetConfig();
+				s_sprite.message = "已保存";
+				s_messageIsError = false;
+				s_sprite.dirty = false;
+				AssetThumbnails::Invalidate(s_sprite.guid);
+				return true;
+			};
+		auto closeEditor = [&]()
+			{
+				s_sprite.open = false;
+				s_sprite.confirmClose = false;
+				s_sprite.dirty = false;
+			};
+		auto discardEditor = [&]()
+			{
+				RestoreSpriteOrigin(projectManager);
+				s_sprite.config = asset->GetConfig();
+				s_sprite.dirty = false;
+			};
+
 		bool open = true;
 		ImGui::SetNextWindowSize(ImVec2(980.0f, 640.0f), ImGuiCond_FirstUseEver);
 		const std::string title = std::format("精灵编辑器 - {}###SpriteEditor", meta->name);
-		if (!ImGui::Begin(title.c_str(), &open))
+		if (!ImGui::Begin(title.c_str(), &open,
+			UnsavedChangesPopup::WithDirtyFlag(ImGuiWindowFlags_None, s_sprite.dirty)))
 		{
+			if (!open)
+			{
+				if (computeDirty())
+					s_sprite.confirmClose = true;
+				else
+					closeEditor();
+			}
+			const bool requestClose = s_sprite.confirmClose;
+			s_sprite.confirmClose = false;
+			if (UnsavedChangesPopup::Draw("SpriteEditorUnsavedClose", meta->name, requestClose, saveEditor, discardEditor))
+				closeEditor();
 			ImGui::End();
-			if (!open) { RestoreSpriteOrigin(projectManager); s_sprite.open = false; }
 			return;
+		}
+
+		// 点标题栏 X 时 ImGui 会把 open 置 false，但 Begin 本帧仍返回 true，必须在这里检测
+		if (!open)
+		{
+			if (computeDirty())
+				s_sprite.confirmClose = true;
+			else
+				closeEditor();
 		}
 
 		auto regions = asset->GetRegions();
 		bool regionsChanged = false;
-		static bool s_messageIsError = false;
 
 		auto sprite = asset->AsSprite();
 		auto texture = sprite ? sprite->GetTexture() : nullptr;
@@ -784,27 +854,15 @@ namespace
 
 		// ---------------- 底栏：保存 / 还原（没改动时灰掉）+ 状态 + 路径 ----------------
 		ImGui::Separator();
-		const bool dirty = !SameRegions(asset->GetRegions(), s_sprite.originRegions);
+		const bool dirty = computeDirty();
+		s_sprite.dirty = dirty;
 		ImGui::BeginDisabled(!dirty);
 		if (ImGui::Button("保存"))
-		{
-			if (projectManager->SaveAsset(s_sprite.guid))
-			{
-				s_sprite.originRegions = asset->GetRegions();
-				s_sprite.message = "已保存";
-				s_messageIsError = false;
-				AssetThumbnails::Invalidate(s_sprite.guid);
-			}
-			else
-			{
-				s_sprite.message = "保存失败";
-				s_messageIsError = true;
-			}
-		}
+			saveEditor();
 		ImGui::SameLine();
 		if (ImGui::Button("还原"))
 		{
-			RestoreSpriteOrigin(projectManager);
+			discardEditor();
 			s_sprite.message = "已还原到上次保存";
 			s_messageIsError = false;
 		}
@@ -812,13 +870,11 @@ namespace
 		ImGui::SameLine();
 		DrawStatusAndPath(dirty && !s_messageIsError ? std::string() : s_sprite.message, s_messageIsError, dirty, meta->path);
 
+		const bool requestClose = s_sprite.confirmClose;
+		s_sprite.confirmClose = false;
+		if (UnsavedChangesPopup::Draw("SpriteEditorUnsavedClose", meta->name, requestClose, saveEditor, discardEditor))
+			closeEditor();
 		ImGui::End();
-
-		if (!open)
-		{
-			RestoreSpriteOrigin(projectManager);
-			s_sprite.open = false;
-		}
 	}
 
 	// ============================== 动图编辑器 ==============================
@@ -842,18 +898,68 @@ namespace
 			s_viewer.configLoaded = true;
 		}
 
+		auto computeDirty = [&]() -> bool
+			{
+				return !SameImportConfig(asset->GetDescription().GetConfig(), s_viewer.config);
+			};
+		auto saveEditor = [&]() -> bool
+			{
+				const std::string source = projectManager->GetProjectAssetFullPath(asset->GetDescription().GetPath());
+				if (!asset->SetConfig(s_viewer.config, source) || !projectManager->SaveAsset(s_viewer.guid))
+				{
+					s_viewer.message = "应用失败";
+					s_messageIsError = true;
+					return false;
+				}
+				s_viewer.config = asset->GetDescription().GetConfig();
+				s_viewer.message = "已应用并保存（场景里的播放器下次解析时换成新图集）";
+				s_messageIsError = false;
+				s_viewer.dirty = false;
+				AssetThumbnails::Invalidate(s_viewer.guid);
+				return true;
+			};
+		auto closeEditor = [&]()
+			{
+				s_viewer.open = false;
+				s_viewer.confirmClose = false;
+				s_viewer.dirty = false;
+			};
+		auto discardEditor = [&]()
+			{
+				s_viewer.config = asset->GetDescription().GetConfig();
+				s_viewer.dirty = false;
+			};
+
 		bool open = true;
 		ImGui::SetNextWindowSize(ImVec2(760.0f, 520.0f), ImGuiCond_FirstUseEver);
 		const std::string title = std::format("动图编辑器 - {}###AnimatedImageViewer", meta->name);
-		if (!ImGui::Begin(title.c_str(), &open))
+		if (!ImGui::Begin(title.c_str(), &open,
+			UnsavedChangesPopup::WithDirtyFlag(ImGuiWindowFlags_None, s_viewer.dirty)))
 		{
-			ImGui::End();
 			if (!open)
-				s_viewer.open = false;
+			{
+				if (computeDirty())
+					s_viewer.confirmClose = true;
+				else
+					closeEditor();
+			}
+			const bool requestClose = s_viewer.confirmClose;
+			s_viewer.confirmClose = false;
+			if (UnsavedChangesPopup::Draw("AnimatedImageViewerUnsavedClose", meta->name, requestClose, saveEditor, discardEditor))
+				closeEditor();
+			ImGui::End();
 			return;
 		}
 
-		static bool s_messageIsError = false;
+		// 点标题栏 X 时 ImGui 会把 open 置 false，但 Begin 本帧仍返回 true，必须在这里检测
+		if (!open)
+		{
+			if (computeDirty())
+				s_viewer.confirmClose = true;
+			else
+				closeEditor();
+		}
+
 		const ImGuiStyle& style = ImGui::GetStyle();
 		auto image = asset->AsAnimatedImage();
 		const bool valid = image && image->GetFrameCount() > 0;
@@ -948,21 +1054,8 @@ namespace
 					const bool configDirty = !SameImportConfig(asset->GetDescription().GetConfig(), s_viewer.config);
 					SectionRow("");
 					ImGui::BeginDisabled(!configDirty);
-					if (ImGui::Button("应用导入配置"))
-					{
-						const std::string source = projectManager->GetProjectAssetFullPath(asset->GetDescription().GetPath());
-						if (asset->SetConfig(s_viewer.config, source) && projectManager->SaveAsset(s_viewer.guid))
-						{
-							AssetThumbnails::Invalidate(s_viewer.guid);
-							s_viewer.message = "已应用并保存（场景里的播放器下次解析时换成新图集）";
-							s_messageIsError = false;
-						}
-						else
-						{
-							s_viewer.message = "应用失败";
-							s_messageIsError = true;
-						}
-					}
+				if (ImGui::Button("应用导入配置"))
+					saveEditor();
 					ImGui::EndDisabled();
 					ImGui::SetItemTooltip("按新配置重新解码并保存");
 					EndSection();
@@ -1000,14 +1093,16 @@ namespace
 
 		// ---------------- 底栏：状态 + 路径（动图本身没有要保存的编辑，只有导入配置） ----------------
 		ImGui::Separator();
-		const bool configDirty = !SameImportConfig(asset->GetDescription().GetConfig(), s_viewer.config);
+		const bool configDirty = computeDirty();
+		s_viewer.dirty = configDirty;
 		DrawStatusAndPath(configDirty ? std::string("导入配置有改动，点\"应用导入配置\"生效") : s_viewer.message,
 			!configDirty && s_messageIsError, false, meta->path);
 
+		const bool requestClose = s_viewer.confirmClose;
+		s_viewer.confirmClose = false;
+		if (UnsavedChangesPopup::Draw("AnimatedImageViewerUnsavedClose", meta->name, requestClose, saveEditor, discardEditor))
+			closeEditor();
 		ImGui::End();
-
-		if (!open)
-			s_viewer.open = false;
 	}
 }
 

@@ -10,7 +10,6 @@
 #include "Systems/HelicopterSystem.h"
 #include "Systems/HudSystem.h"
 #include "Systems/FeedbackSystem.h"
-#include "Systems/LightFollowSystem.h"
 #include "Systems/FallProtectionSystem.h"
 #include "Systems/WeaponSystem.h"
 #include "Systems/CameraFollowSystem.h"

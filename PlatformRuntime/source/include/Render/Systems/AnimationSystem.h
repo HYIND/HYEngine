@@ -7,10 +7,10 @@
 #include <utility>
 #include <vector>
 
-struct SkeletonAnimatorGroup;
+struct AnimationController;
 struct SkeletonPose;
 
-class HY_ENGINE_API AnimationSystem :public System
+class HY_ENGINE_API AnimationSystem : public System
 {
 public:
 	virtual void onAttach(World& world);
@@ -18,7 +18,7 @@ public:
 
 private:
 	// 每帧复用：串行阶段取好的组件指针，并行阶段只碰这些
-	std::vector<std::pair<SkeletonAnimatorGroup*, SkeletonPose*>> _items;
+	std::vector<std::pair<AnimationController*, SkeletonPose*>> _items;
 };
 
 HY_DECLARE_ECS_TYPE(AnimationSystem, "hy.engine.system.Animation");

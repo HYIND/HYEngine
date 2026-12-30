@@ -2,6 +2,7 @@
 #include "Project/AssetStroage.h"
 #include "Project/AssetAnalysisHelper.h"
 #include "SceneCodec/ParticleEmitterParamsCodec.h"
+#include "SceneCodec/AnimationGraphCodec.h"
 #include "Helper/AudioTool.h"
 #include <nlohmann/json.hpp>
 #include <format>
@@ -29,6 +30,7 @@ private:
 	static std::shared_ptr<AnimatedImageAsset> LoadAnimatedImage(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<HdrEnvironmentAsset> LoadHdrEnvironment(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<ParticleEmitterAsset> LoadParticleEmitter(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static std::shared_ptr<AnimationGraphAsset> LoadAnimationGraph(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 
 public:
 	static bool SaveAsset(std::shared_ptr<AssetObject> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
@@ -46,6 +48,7 @@ private:
 	static bool SaveAnimatedImage(std::shared_ptr<AnimatedImageAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveHdrEnvironment(std::shared_ptr<HdrEnvironmentAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveParticleEmitter(std::shared_ptr<ParticleEmitterAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static bool SaveAnimationGraph(std::shared_ptr<AnimationGraphAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 };
 
 bool AssetStroageHelper::RefreshScriptIfChanged(const AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider, ScriptAsset& asset, std::shared_ptr<ScriptSourceData>* outData)
@@ -402,6 +405,8 @@ std::shared_ptr<AssetObject> AssetStroageHelper::LoadAsset(AssetMeta& meta, std:
 		return LoadHdrEnvironment(meta, pathProvider);
 	case AssetType::ParticleEmitter:
 		return LoadParticleEmitter(meta, pathProvider);
+	case AssetType::AnimationGraph:
+		return LoadAnimationGraph(meta, pathProvider);
 	default:
 		return nullptr;
 	}
@@ -633,6 +638,23 @@ std::shared_ptr<ParticleEmitterAsset> AssetStroageHelper::LoadParticleEmitter(As
 	return asset;
 }
 
+std::shared_ptr<AnimationGraphAsset> AssetStroageHelper::LoadAnimationGraph(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+{
+	auto asset = std::make_shared<AnimationGraphAsset>();
+	if (!pathProvider)
+		return asset;
+
+	AnimationGraphAssetDescription desc;
+	if (!desc.LoadFromFile(pathProvider->GetFullPath(meta.path)))
+		return asset;
+
+	AnimationGraph graph;
+	if (NAnimationGraphCodec::Decode(desc.GetJsonData(), graph))
+		asset->_graph = std::make_shared<AnimationGraph>(std::move(graph));
+
+	return asset;
+}
+
 std::shared_ptr<SceneAsset> AssetStroageHelper::LoadScene(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
 {
 	if (!pathProvider)
@@ -722,6 +744,8 @@ bool AssetStroageHelper::SaveAsset(std::shared_ptr<AssetObject> asset, AssetMeta
 		return SaveHdrEnvironment(std::static_pointer_cast<HdrEnvironmentAsset>(asset), meta, pathProvider);
 	case AssetType::ParticleEmitter:
 		return SaveParticleEmitter(std::static_pointer_cast<ParticleEmitterAsset>(asset), meta, pathProvider);
+	case AssetType::AnimationGraph:
+		return SaveAnimationGraph(std::static_pointer_cast<AnimationGraphAsset>(asset), meta, pathProvider);
 	default:
 		return false;
 	}
@@ -792,6 +816,20 @@ bool AssetStroageHelper::SaveParticleEmitter(std::shared_ptr<ParticleEmitterAsse
 
 	ParticleEmitterAssetDescription description;
 	description.SetJsonData(NParticleEmitterParamsCodec::Encode(asset->GetEmitterParams()));
+	return description.SaveToFile(fullMetaPath);
+}
+
+bool AssetStroageHelper::SaveAnimationGraph(std::shared_ptr<AnimationGraphAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+{
+	if (!asset || !pathProvider)
+		return false;
+
+	const std::string fullMetaPath = pathProvider->GetFullPath(meta.path);
+	if (fullMetaPath.empty())
+		return false;
+
+	AnimationGraphAssetDescription description;
+	description.SetJsonData(NAnimationGraphCodec::Encode(asset->GetGraph()));
 	return description.SaveToFile(fullMetaPath);
 }
 

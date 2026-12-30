@@ -30,6 +30,17 @@ struct KeyScale
 	float timeStamp;
 };
 
+struct HY_ENGINE_API LocalTRS
+{
+	glm::vec3 translation = glm::vec3(0.0f);
+	glm::quat rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+	glm::vec3 scale = glm::vec3(1.0f);
+
+	glm::mat4 ToMatrix() const;
+	static LocalTRS FromMatrix(const glm::mat4& mat);
+	static LocalTRS Blend(const LocalTRS& a, const LocalTRS& b, float weight);
+};
+
 class HY_ENGINE_API AnimationClip
 {
 public:
@@ -60,6 +71,7 @@ public:
 	bool HasChannel(SkeletonNodeIndex nodeIndex) const;
 
 	glm::mat4 SampleLocal(SkeletonNodeIndex nodeIndex, float tick, const glm::mat4& bindLocalTransform) const;
+	LocalTRS SampleLocalTRS(SkeletonNodeIndex nodeIndex, float tick, const glm::mat4& bindLocalTransform) const;
 
 private:
 	void Reset(const aiAnimation* aiAni, const SkeletonIndex& index);

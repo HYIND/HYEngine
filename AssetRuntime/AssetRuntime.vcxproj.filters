@@ -75,6 +75,9 @@
     <ClInclude Include="source\include\SceneCodec\ParticleEmitterParamsCodec.h">
       <Filter>头文件\SceneCodec</Filter>
     </ClInclude>
+    <ClInclude Include="source\include\SceneCodec\AnimationGraphCodec.h">
+      <Filter>头文件\SceneCodec</Filter>
+    </ClInclude>
     <ClInclude Include="source\include\SceneCodec\ModuleHostServices.h">
       <Filter>头文件</Filter>
     </ClInclude>

@@ -7,6 +7,7 @@
 #include "ParticleEmitterPreview.h"
 #include "AssetThumbnails.h"
 #include "EditorApp.h"
+#include "UnsavedChangesPopup.h"
 #include "imgui.h"
 
 #include <algorithm>
@@ -26,6 +27,7 @@ namespace
 	};
 	Origin s_origin;
 	bool s_dirty = false;
+	bool s_confirmClose = false;
 	std::string s_saveError;
 }
 
@@ -41,6 +43,7 @@ void ParticleEmitterEditor::Open(const AssetGUID& guid)
 	{
 		s_origin.valid = false;
 		s_dirty = false;
+		s_confirmClose = false;
 		s_saveError.clear();
 	}
 }
@@ -83,19 +86,58 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 			s_dirty = false;
 		};
 
-	bool open = true;
-	ImGui::SetNextWindowSize(ImVec2(980.0f, 680.0f), ImGuiCond_FirstUseEver);
-	if (!ImGui::Begin(std::format("Particle Emitter Editor: {}###ParticleEmitterEditor", meta->name).c_str(), &open, ImGuiWindowFlags_NoDocking))
-	{
-		ImGui::End();
-		s_open = open;
-		if (!open)
+	auto saveEditor = [&]() -> bool
 		{
-			restoreOrigin();
+			if (!projectManager->SaveAsset(meta->guid))
+			{
+				s_saveError = "粒子发射器资产保存失败";
+				return false;
+			}
+			s_saveError.clear();
+			s_origin.params.CopyFrom(asset->GetEmitterParams());
+			s_dirty = false;
+			// 保存后把新参数推给当前场景里已经引用这个资产的实体——和脚本热重载是同一个思路，
+			// 不用等重新拖拽才能看到效果。
+			if (auto* editorApp = EditorApp::Instance())
+				editorApp->Scene().ReloadParticleEmitterAsset(meta->guid, asset->GetEmitterParams());
+			return true;
+		};
+	auto closeEditor = [&]()
+		{
+			s_open = false;
+			s_confirmClose = false;
 			s_origin.valid = false;
 			ParticleEmitterPreview::Reset();
+		};
+
+	bool open = true;
+	ImGui::SetNextWindowSize(ImVec2(980.0f, 680.0f), ImGuiCond_FirstUseEver);
+	if (!ImGui::Begin(std::format("Particle Emitter Editor: {}###ParticleEmitterEditor", meta->name).c_str(),
+		&open, UnsavedChangesPopup::WithDirtyFlag(ImGuiWindowFlags_NoDocking, s_dirty)))
+	{
+		if (!open)
+		{
+			if (!s_dirty)
+				closeEditor();
+			else
+				s_confirmClose = true;
 		}
+		const bool requestClose = s_confirmClose;
+		s_confirmClose = false;
+		if (UnsavedChangesPopup::Draw("ParticleEmitterEditorUnsavedClose", meta->name, requestClose,
+			saveEditor, [&]() { restoreOrigin(); }))
+			closeEditor();
+		ImGui::End();
 		return;
+	}
+
+	// 点标题栏 X 时 ImGui 会把 open 置 false，但 Begin 本帧仍返回 true，必须在这里检测
+	if (!open)
+	{
+		if (s_dirty)
+			s_confirmClose = true;
+		else
+			closeEditor();
 	}
 
 	EmitterParams params = asset->GetEmitterParams();
@@ -159,22 +201,7 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 			ImGui::EndDisabled();
 
 		if (save)
-		{
-			if (!projectManager->SaveAsset(meta->guid))
-			{
-				s_saveError = "粒子发射器资产保存失败";
-			}
-			else
-			{
-				s_saveError.clear();
-				s_origin.params.CopyFrom(asset->GetEmitterParams());
-				s_dirty = false;
-				// 保存后把新参数推给当前场景里已经引用这个资产的实体——和脚本热重载是同一个思路，
-				// 不用等重新拖拽才能看到效果。
-				if (auto* editorApp = EditorApp::Instance())
-					editorApp->Scene().ReloadParticleEmitterAsset(meta->guid, asset->GetEmitterParams());
-			}
-		}
+			saveEditor();
 		if (restore)
 			restoreOrigin();
 
@@ -195,13 +222,12 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 	}
 	ImGui::EndChild();
 
-	ImGui::End();
-
-	s_open = open;
-	if (!open)
+	const bool requestClose = s_confirmClose;
+	s_confirmClose = false;
+	if (UnsavedChangesPopup::Draw("ParticleEmitterEditorUnsavedClose", meta->name, requestClose,
+		saveEditor, [&]() { restoreOrigin(); }))
 	{
-		restoreOrigin();
-		s_origin.valid = false;
-		ParticleEmitterPreview::Reset();
+		closeEditor();
 	}
+	ImGui::End();
 }

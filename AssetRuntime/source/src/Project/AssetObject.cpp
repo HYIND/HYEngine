@@ -39,6 +39,8 @@ std::shared_ptr<Skeleton> AssetObject::AsSkeleton() { return nullptr; }
 
 std::shared_ptr<AnimationClip> AssetObject::AsAnimationClip() { return nullptr; }
 
+std::shared_ptr<AnimationGraph> AssetObject::AsAnimationGraph() { return nullptr; }
+
 std::shared_ptr<Render2D::Sprite> AssetObject::AsSprite() { return nullptr; }
 
 std::shared_ptr<Render2D::AnimatedImage> AssetObject::AsAnimatedImage() { return nullptr; }
@@ -521,4 +523,26 @@ void ParticleEmitterAsset::SetEmitterParams(const EmitterParams& params)
 {
 	std::lock_guard lock(_mutex);
 	_params.CopyFrom(params);
+}
+
+AnimationGraphAsset::AnimationGraphAsset() { _type = AssetType::AnimationGraph; }
+
+std::shared_ptr<AnimationGraph> AnimationGraphAsset::AsAnimationGraph()
+{
+	std::lock_guard lock(_mutex);
+	return _graph;
+}
+
+AnimationGraph AnimationGraphAsset::GetGraph() const
+{
+	std::lock_guard lock(_mutex);
+	return _graph ? *_graph : AnimationGraph{};
+}
+
+void AnimationGraphAsset::SetGraph(const AnimationGraph& graph)
+{
+	auto copy = std::make_shared<AnimationGraph>(graph);
+	copy->ResolveIndices();
+	std::lock_guard lock(_mutex);
+	_graph = std::move(copy);
 }

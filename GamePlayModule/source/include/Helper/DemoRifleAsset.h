@@ -14,6 +14,8 @@ namespace DemoRifleAsset
 	constexpr const char* kIdleClipPath = "Asset\\Weapon\\DemoRifle\\AnimationClip_1_DemoRifle.fbx.meta";   // FBX take 0: Idle（2.0s 循环）
 	constexpr const char* kFireClipPath = "Asset\\Weapon\\DemoRifle\\AnimationClip_2_DemoRifle.fbx.meta";   // FBX take 1: Fire（0.167s 后坐）
 	constexpr const char* kReloadClipPath = "Asset\\Weapon\\DemoRifle\\AnimationClip_3_DemoRifle.fbx.meta"; // FBX take 2: Reload（1.5s 倾斜+抽匣）
+	// 旧枪备用状态机资产（可选；没有时武器只显示绑定姿态）
+	constexpr const char* kAnimationGraphPath = "Asset\\Weapon\\DemoRifle\\DemoRifle_AnimGraph.meta";
 
 	// 枪口在模型本地空间的位置（对应 Blender 枪口前端 (0, -0.502, 0.024)）；
 	// 粒子闪光/弹道拖尾用它定位枪口，改了模型枪管长度要一起改。

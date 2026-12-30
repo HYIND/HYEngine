@@ -7,10 +7,9 @@
 #include "Components/WeaponAimState.h"
 #include "GamePlayComponents.h"
 #include "GamePlayEventDef.h"
-#include "Helper/AnimatorEventHelper.h"
 #include "Input/Components/PlayerInput.h"
 #include "Input/EngineKey.h"
-#include "Render/Components/SkeletonAnimatorGroup.h"
+#include "Render/Components/AnimationController.h"
 #include "UiRouter.h"
 #include "UserSettings.h"
 
@@ -109,19 +108,11 @@ namespace
 		return aim ? aim->aimProgress : 0.0f;
 	}
 
-	// 枪械骨骼动画：Fire / Reload 都是播一次（loopCount = 1）的一次性动作，播完后
-	// AnimationSystem 会自动回到 idleAnimator（当前移动状态对应的 Idle / Walk / Run）。
-	// 没装骨骼动画组的武器（占位方块）直接忽略。
+	// 枪械骨骼动画：通过 AnimationController 参数触发 Fire / Reload 一次性动作（播完自动回 Idle/Locomotion）。
 	void PlayWeaponAnimator(Entity weapon, const char* animatorName)
 	{
-		AnimatorEventHelper::ResetAnimatorGroup(weapon);
-		AnimatorEventHelper::PlayAnimator(weapon, animatorName, 1);
-	}
-
-	bool HasClip(SkeletonAnimatorGroup& group, const char* name)
-	{
-		const auto data = group.GetAnimatorData(name);
-		return data && data->animator;
+		if (auto* ctrl = weapon.tryGetComponent<AnimationController>())
+			ctrl->SetTrigger(animatorName);
 	}
 }
 
@@ -289,49 +280,27 @@ void WeaponSystem::resetWeaponAimForCutscene(Entity player)
 	}
 }
 
-// 按移动状态切换武器移动动画：Idle / Walk / Run 都用 SkeletonAnimatorGroup 的 idleAnimator 槽循环播放。
-// idleAnimator 是"没有一次性动作在播时"的兜底，所以 Fire / Reload 播完会自动落到当前移动状态。
-// 注意：当前是硬切，没有混合过渡（混合与状态机统一优化留到后续）。
+// 按移动状态向武器 AnimationController 写入参数，由状态机图决定 Idle / Walk / Run 过渡。
 void WeaponSystem::updateLocomotionAnimator(Entity player, Entity weapon)
 {
-	auto* group = weapon.tryGetComponent<SkeletonAnimatorGroup>();
-	if (!group)
+	auto* ctrl = weapon.tryGetComponent<AnimationController>();
+	if (!ctrl)
 		return;
 
-	// 机瞄期间枪模定在屏幕中间：停掉全部武器骨骼动画（Idle/Walk/Run/Fire 都不播），
-	// 只靠 Transform 插值保持在机瞄位；换弹时例外（换弹会强制退出机瞄并需要播放 Reload）。
 	const auto* aim = weapon.tryGetComponent<WeaponAimState>();
 	const auto* state = weapon.tryGetComponent<WeaponState>();
 	const bool aiming = aim && aim->aimProgress > 0.01f && !(state && state->isReloading);
 	if (aiming)
 	{
-		if (!group->idleAnimator.empty() || group->HasAnimatorPlaying())
-		{
-			group->ResetAnimatorGroup();
-			group->idleAnimator.clear();
-		}
+		ctrl->SetBool("IsMoving", false);
+		ctrl->SetBool("IsSprinting", false);
 		return;
 	}
 
 	const auto* movement = player.tryGetComponent<Movement>();
 	const bool moving = movement && glm::dot(movement->currentMoveDirection, movement->currentMoveDirection) > 1e-4f;
-
-	const char* desired = "Idle";
-	if (moving)
-	{
-		if (movement->isSprinting && HasClip(*group, "Run"))
-			desired = "Run";
-		else if (HasClip(*group, "Walk"))
-			desired = "Walk";
-	}
-
-	if (group->idleAnimator == desired)
-		return;
-
-	group->idleAnimator = desired;
-	// 切换后从头播，避免沿用上次中途停下的相位
-	if (auto data = group->GetAnimatorData(desired))
-		data->curPlayTimeMs = 0;
+	ctrl->SetBool("IsMoving", moving);
+	ctrl->SetBool("IsSprinting", moving && movement->isSprinting);
 }
 
 void WeaponSystem::updateWeapon(Entity player, Entity weapon, const Controller& controller, const WeaponBasic& basic, WeaponState& state, float deltaTime, bool allowFire)

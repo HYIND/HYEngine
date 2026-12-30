@@ -10,7 +10,7 @@
 #include "Render\Components\AreaLightTextureRuntime.h"
 
 #include "Render\Components\RenderSkinnedModel.h"
-#include "Render\Components\SkeletonAnimatorGroup.h"
+#include "Render\Components\AnimationController.h"
 #include "Render\Components\SkeletonPose.h"
 #include "Render\Components\ParticleEmitter.h"
 #include "Render\Components\LaserBeamEmitter.h"

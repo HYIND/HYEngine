@@ -88,6 +88,9 @@
     <ClInclude Include="source\include\ParticleEmitterEditor.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="source\include\AnimationGraphEditor.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
     <ClInclude Include="source\include\ParticleEmitterPreview.h">
       <Filter>头文件</Filter>
     </ClInclude>
@@ -113,6 +116,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="source\src\ImguiLayoutInternal.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="source\include\UnsavedChangesPopup.h">
       <Filter>头文件</Filter>
     </ClInclude>
   </ItemGroup>
@@ -228,6 +234,9 @@
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="source\src\ParticleEmitterEditor.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="source\src\AnimationGraphEditor.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="source\src\ParticleEmitterPreview.cpp">

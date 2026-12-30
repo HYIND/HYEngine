@@ -30,6 +30,7 @@ enum class AssetType {
 	Sprite, AnimatedImage,
 	ParticleEmitter,			// 粒子发射器资产：纯虚拟资产，和 Material 一样没有物理源文件，只存一份 EmitterParams 的 JSON 描述
 	HdrEnvironment,			// HDR 环境：等距柱状 .hdr
+	AnimationGraph,			// AnimationGraph
 	MaxEnumLabel
 };
 

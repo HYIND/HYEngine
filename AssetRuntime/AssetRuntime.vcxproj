@@ -148,6 +148,7 @@
     <ClInclude Include="source\include\SceneCodec\BuiltInCodecs.h" />
     <ClInclude Include="source\include\SceneCodec\ComponentCodec.h" />
     <ClInclude Include="source\include\SceneCodec\ParticleEmitterParamsCodec.h" />
+    <ClInclude Include="source\include\SceneCodec\AnimationGraphCodec.h" />
     <ClInclude Include="source\include\SceneCodec\ModuleHostServices.h" />
     <ClInclude Include="source\include\SceneCodec\SceneCodec.h" />
   </ItemGroup>

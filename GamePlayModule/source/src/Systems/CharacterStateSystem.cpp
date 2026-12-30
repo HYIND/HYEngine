@@ -4,8 +4,7 @@
 #include "Components/Movement.h"
 #include "ECSCore/World.h"
 #include "GamePlayEventDef.h"
-#include "Helper/AnimatorEventHelper.h"
-#include "Render/Components/SkeletonAnimatorGroup.h"
+ #include "Render/Components/AnimationController.h"
 
 #include <algorithm>
 #include <glm/gtc/quaternion.hpp>
@@ -33,10 +32,12 @@ namespace
         return "Idle";
     }
 
-    bool HasClip(SkeletonAnimatorGroup& group, const char* name)
+    bool HasStateClip(const AnimationController& ctrl, const char* name)
     {
-        const auto data = group.GetAnimatorData(name);
-        return data && data->animator;
+        if (!ctrl.graph) return false;
+        const int32_t idx = ctrl.graph->FindStateIndex(name);
+        if (idx < 0 || static_cast<std::size_t>(idx) >= ctrl.graph->states.size()) return false;
+        return ctrl.GetClip(ctrl.graph->states[idx].clipGuid) != nullptr;
     }
 
     // 缺少 Death 动画时的程序化倒地：绕本地 X 轴向后倒下，抬高一点避免半截埋进地面。
@@ -55,63 +56,40 @@ namespace
 
     void ApplyClip(Entity entity, CharacterState& state)
     {
-        auto* group = entity.tryGetComponent<SkeletonAnimatorGroup>();
-        if (!group) return;
+        auto* ctrl = entity.tryGetComponent<AnimationController>();
+        if (!ctrl) return;
+
+        if (state.state == CharacterMotionState::Dead && !HasStateClip(*ctrl, "Death"))
+        {
+            if (!state.fallbackToppled)
+            {
+                state.fallbackToppled = true;
+                ctrl->SetBool("IsMoving", false);
+                ctrl->SetBool("IsDead", true);
+                state.appliedClip.clear();
+                Topple(entity);
+            }
+            return;
+        }
 
         const char* clip = ClipFor(state.state);
-        if (state.state == CharacterMotionState::Dead)
-        {
-            // 死亡后锁住倒地姿态：不再回 Idle，也不回 Default 第 0 帧（站立），
-            // 由 AnimationSystem 在 Death 播完后停在最后一帧。
-            group->holdLastFrame = true;
-            group->idleAnimator.clear();
-            group->defaultAnimator.clear();
-        }
-        // 有 Shoot 动画资源时，开火后短暂覆盖移动/待机动画（一次性，播完自然回 Idle）
         if (state.shootRemaining > 0.0f && state.state != CharacterMotionState::Dead
-            && state.state != CharacterMotionState::Hit && HasClip(*group, "Shoot"))
+            && state.state != CharacterMotionState::Hit && HasStateClip(*ctrl, "Shoot"))
             clip = "Shoot";
 
-        if (!HasClip(*group, clip))
-        {
-            if (state.state == CharacterMotionState::Dead)
-            {
-                // 缺少 Death clip：停住骨骼动画并程序化倒地（资源补齐后自动走上面的 Death 分支）
-                if (!state.fallbackToppled)
-                {
-                    state.fallbackToppled = true;
-                    for (auto& [name, data] : group->animatorDatas)
-                        if (data) data->enable = false;
-                    group->idleAnimator.clear();
-                    if (group->defaultAnimator == "Idle") group->defaultAnimator.clear();
-                    AnimatorEventHelper::ResetAnimatorGroup(entity);
-                    state.appliedClip.clear();
-                    Topple(entity);
-                }
-                return;
-            }
-            // Missing locomotion or hit clips can use Idle. Never replay Idle on death.
-            if (HasClip(*group, "Idle"))
-                clip = "Idle";
-            else
-            {
-                if (!state.appliedClip.empty())
-                {
-                    AnimatorEventHelper::ResetAnimatorGroup(entity);
-                    state.appliedClip.clear();
-                }
-                return;
-            }
-        }
+        ctrl->SetBool("IsMoving", state.state == CharacterMotionState::Walk);
+        ctrl->SetBool("IsDead", state.state == CharacterMotionState::Dead);
 
         const bool restart = state.restartHit && state.state == CharacterMotionState::Hit
             && std::string(clip) == "Hit";
         if (state.appliedClip != clip || restart)
         {
-            AnimatorEventHelper::ResetAnimatorGroup(entity);
-            const std::string clipName(clip);
-            const bool oneShot = clipName == "Hit" || clipName == "Death" || clipName == "Shoot";
-            AnimatorEventHelper::PlayAnimator(entity, clip, oneShot ? 1 : 0);
+            if (std::string(clip) == "Hit")
+                ctrl->SetTrigger("Hit");
+            else if (std::string(clip) == "Shoot")
+                ctrl->SetTrigger("Shoot");
+            else if (std::string(clip) == "Death")
+                ctrl->SetTrigger("Death");
             state.appliedClip = clip;
         }
     }

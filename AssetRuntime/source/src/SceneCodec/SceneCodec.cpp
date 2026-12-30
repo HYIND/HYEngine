@@ -4,7 +4,7 @@
 #include "Components/Transform.h"
 #include "Render/Components/RenderStaticModel.h"
 #include "Render/Components/RenderSkinnedModel.h"
-#include "Render/Components/SkeletonAnimatorGroup.h"
+#include "Render/Components/AnimationController.h"
 #include "Render/Components/ParticleEmitter.h"
 #include "SceneCodec/ParticleEmitterParamsCodec.h"
 #include "Components/RenderLight.h"
@@ -158,7 +158,8 @@ bool SceneCodec::Deserialize(
 	const std::function<std::shared_ptr<AnimationClip>(const AssetGUID&)>& resolveAnimationClipAsset,
 	const std::function<std::shared_ptr<Material>(const AssetGUID&)>& resolveMaterialAsset,
 	const std::function<std::shared_ptr<Texture2D>(const AssetGUID&)>& resolveAreaLightTextureAsset,
-	const std::function<std::shared_ptr<TextureCube>(const AssetGUID&)>& resolveEnvironmentCubeAsset) const
+	const std::function<std::shared_ptr<TextureCube>(const AssetGUID&)>& resolveEnvironmentCubeAsset,
+	const std::function<std::shared_ptr<AnimationGraph>(const AssetGUID&)>& resolveAnimationGraphAsset) const
 {
 	const auto& codecs = GetComponentCodecs();
 	std::vector<Entity> entityHandles;
@@ -327,33 +328,36 @@ bool SceneCodec::Deserialize(
 			renderModel->model = std::move(instanceModel);
 		}
 
-		// 动画组：骨架和 clip 都是独立资产，按 GUID 取回来才建 Animator。
+		// 动画控制器：按 GUID 解析骨架、AnimationGraph 资产，并预加载图里引用的所有 AnimationClip。
 		for (Entity entity : entityHandles)
 		{
-			auto group = entity.tryGetComponent<SkeletonAnimatorGroup>();
-			if (!group)
+			auto ctrl = entity.tryGetComponent<AnimationController>();
+			if (!ctrl)
 				continue;
 
-			if (!group->skeletonGuid.empty() && resolveSkeletonAsset)
+			if (!ctrl->skeletonGuid.empty() && resolveSkeletonAsset)
 			{
-				auto skeleton = resolveSkeletonAsset(group->skeletonGuid);
+				auto skeleton = resolveSkeletonAsset(ctrl->skeletonGuid);
 				if (skeleton && !skeleton->nodes.empty())
-					group->skeleton = std::move(skeleton);
+					ctrl->skeleton = std::move(skeleton);
 			}
-			if (!group->skeleton)
-				continue;
 
-			for (auto& [name, data] : group->animatorDatas)
+			if (!ctrl->graphGuid.empty() && resolveAnimationGraphAsset)
 			{
-				if (!data || data->clipGuid.empty() || !resolveAnimationClipAsset)
-					continue;
+				auto graph = resolveAnimationGraphAsset(ctrl->graphGuid);
+				if (graph)
+					ctrl->SetGraph(graph, ctrl->graphGuid);
+			}
 
-				auto clip = resolveAnimationClipAsset(data->clipGuid);
-				if (!clip)
-					continue;
-
-				data->clip = std::move(clip);
-				data->animator = std::make_shared<Animator>(data->clip, group->skeleton);
+			if (ctrl->graph && resolveAnimationClipAsset)
+			{
+				for (const auto& state : ctrl->graph->states)
+				{
+					if (state.clipGuid.empty() || ctrl->clips.contains(state.clipGuid))
+						continue;
+					if (auto clip = resolveAnimationClipAsset(state.clipGuid))
+						ctrl->clips[state.clipGuid] = std::move(clip);
+				}
 			}
 		}
 

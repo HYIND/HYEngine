@@ -943,7 +943,16 @@ bool EngineRuntime::OpenSceneInternal(const std::shared_ptr<SceneCodec>& scene, 
 			return environment ? environment->GetBackground() : nullptr;
 			};
 
-		if (!scene->Deserialize(world, resolveScriptAsset, resolveModelAsset, resolveSkinnedModelAsset, resolveSkeletonAsset, resolveAnimationClipAsset, resolveMaterialAsset, resolveAreaLightTextureAsset, resolveEnvironmentCubeAsset))
+		auto resolveAnimationGraphAsset = [project](const AssetGUID& guid) -> std::shared_ptr<AnimationGraph> {
+			auto database = project ? project->GetDatabase() : nullptr;
+			auto meta = database ? database->GetAssetMetaByGuid(guid) : nullptr;
+			if (!meta || meta->type != AssetType::AnimationGraph)
+				return nullptr;
+			auto asset = project->LoadAsset(guid);
+			return asset ? asset->AsAnimationGraph() : nullptr;
+			};
+
+		if (!scene->Deserialize(world, resolveScriptAsset, resolveModelAsset, resolveSkinnedModelAsset, resolveSkeletonAsset, resolveAnimationClipAsset, resolveMaterialAsset, resolveAreaLightTextureAsset, resolveEnvironmentCubeAsset, resolveAnimationGraphAsset))
 			return false;
 
 		ApplySceneRenderOption(*scene);
@@ -1957,6 +1966,7 @@ std::shared_ptr<void> EngineRuntime::OnModuleResolveAsset(void* owner, const cha
 	case AssetType::SkinnedModel:   return asset->AsSkinnedModel();
 	case AssetType::Skeleton:       return asset->AsSkeleton();
 	case AssetType::AnimationClip:  return asset->AsAnimationClip();
+	case AssetType::AnimationGraph: return asset->AsAnimationGraph();
 	default:                        return nullptr;
 	}
 }

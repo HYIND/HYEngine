@@ -16,6 +16,7 @@
 #include "TextAssetEditor.h"
 #include "AssetThumbnails.h"
 #include "MaterialPreview.h"
+#include "UnsavedChangesPopup.h"
 #include "Render/Systems/RenderSystem.h"
 #include "RenderEngine/Renderer3D.h"
 #include "VulkanRenderEngine/General/EditorViewport.h"
@@ -56,6 +57,9 @@ struct MaterialOrigin
 	bool valid = false;
 };
 static MaterialOrigin s_materialOrigin;
+static bool s_materialEditorDirty = false;
+static bool s_materialEditorConfirmClose = false;
+static std::string s_materialSaveError;
 
 void ImguiLayout::OpenMaterialEditor(const AssetGUID& guid)
 {
@@ -85,7 +89,11 @@ void ImguiLayout::OpenMaterialEditor(const AssetGUID& guid)
 	s_materialEditorGuid = guid;
 	s_materialEditorOpen = true;
 	if (isNewSession)
+	{
 		s_materialOrigin.valid = false;
+		s_materialEditorDirty = false;
+		s_materialEditorConfirmClose = false;
+	}
 }
 void ImguiLayout::DrawMaterialEditor(ProjectManager* projectManager)
 {
@@ -133,20 +141,73 @@ void ImguiLayout::DrawMaterialEditor(ProjectManager* projectManager)
 		}
 		};
 
+	auto sameProperties = [](const MaterialProperties& a, const MaterialProperties& b)
+		{
+			return a.albedo == b.albedo && a.metallic == b.metallic && a.roughness == b.roughness
+				&& a.ambientOcclusion == b.ambientOcclusion && a.opacity == b.opacity && a.IOR == b.IOR
+				&& a.emissionColor == b.emissionColor && a.emissionStrength == b.emissionStrength
+				&& a.alphamode == b.alphamode && a.maskthreshold == b.maskthreshold && a.twosided == b.twosided
+				&& a.uvScale == b.uvScale && a.uvOffset == b.uvOffset;
+		};
+	auto computeDirty = [&]() -> bool
+		{
+			return s_materialOrigin.valid && s_materialOrigin.guid == meta->guid
+				&& (!sameProperties(materialAsset->GetProperties(), s_materialOrigin.properties)
+					|| materialAsset->GetTextureDependencies() != s_materialOrigin.textures);
+		};
+	auto saveEditor = [&]() -> bool
+		{
+			if (!projectManager->SaveAsset(meta->guid))
+			{
+				s_materialSaveError = "材质保存失败";
+				return false;
+			}
+			s_materialSaveError.clear();
+			s_materialOrigin.properties = materialAsset->GetProperties();
+			s_materialOrigin.textures = materialAsset->GetTextureDependencies();
+			s_materialEditorDirty = false;
+			// 资产浏览器里的材质球按保存后的样子重画（缩略图只认磁盘上的元文件）
+			AssetThumbnails::Invalidate(meta->guid);
+			return true;
+		};
+	auto closeEditor = [&]()
+		{
+			s_materialEditorOpen = false;
+			s_materialEditorConfirmClose = false;
+			s_materialEditorDirty = false;
+			s_materialOrigin.valid = false;
+			MaterialPreview::Reset();
+		};
+
 	bool open = true;
 	// 默认够宽，直接是左预览、右参数的两栏
 	ImGui::SetNextWindowSize(ImVec2(940.0f, 640.0f), ImGuiCond_FirstUseEver);
-	if (!ImGui::Begin(std::format("Material Editor: {}###MaterialEditor", meta->name).c_str(), &open, ImGuiWindowFlags_NoDocking))
+	if (!ImGui::Begin(std::format("Material Editor: {}###MaterialEditor", meta->name).c_str(),
+		&open, UnsavedChangesPopup::WithDirtyFlag(ImGuiWindowFlags_NoDocking, s_materialEditorDirty)))
 	{
-		ImGui::End();
-		s_materialEditorOpen = open;
 		if (!open)
 		{
-			restoreOrigin();
-			s_materialOrigin.valid = false;
-			MaterialPreview::Reset();
+			if (computeDirty())
+				s_materialEditorConfirmClose = true;
+			else
+				closeEditor();
 		}
+		const bool requestClose = s_materialEditorConfirmClose;
+		s_materialEditorConfirmClose = false;
+		if (UnsavedChangesPopup::Draw("MaterialEditorUnsavedClose", meta->name, requestClose,
+			saveEditor, [&]() { restoreOrigin(); }))
+			closeEditor();
+		ImGui::End();
 		return;
+	}
+
+	// 点标题栏 X 时 ImGui 会把 open 置 false，但 Begin 本帧仍返回 true，必须在这里检测
+	if (!open)
+	{
+		if (computeDirty())
+			s_materialEditorConfirmClose = true;
+		else
+			closeEditor();
 	}
 
 	bool changed = false;
@@ -457,18 +518,8 @@ void ImguiLayout::DrawMaterialEditor(ProjectManager* projectManager)
 		materialAsset->SetTextureDependency(*clearType, {}, nullptr);
 
 	// ---- 底栏：保存 / 还原 + 未保存提示，右边是资产路径 ----
-	static std::string s_materialSaveError;
-	auto sameProperties = [](const MaterialProperties& a, const MaterialProperties& b)
-		{
-			return a.albedo == b.albedo && a.metallic == b.metallic && a.roughness == b.roughness
-				&& a.ambientOcclusion == b.ambientOcclusion && a.opacity == b.opacity && a.IOR == b.IOR
-				&& a.emissionColor == b.emissionColor && a.emissionStrength == b.emissionStrength
-				&& a.alphamode == b.alphamode && a.maskthreshold == b.maskthreshold && a.twosided == b.twosided
-				&& a.uvScale == b.uvScale && a.uvOffset == b.uvOffset;
-		};
-	const bool dirty = s_materialOrigin.valid && s_materialOrigin.guid == meta->guid
-		&& (!sameProperties(materialAsset->GetProperties(), s_materialOrigin.properties)
-			|| materialAsset->GetTextureDependencies() != s_materialOrigin.textures);
+	const bool dirty = computeDirty();
+	s_materialEditorDirty = dirty;
 
 	ImGui::Separator();
 	ImGui::BeginChild("MaterialEditorFooter", ImVec2(0.f, footerHeight), ImGuiChildFlags_None);
@@ -483,20 +534,7 @@ void ImguiLayout::DrawMaterialEditor(ProjectManager* projectManager)
 			ImGui::EndDisabled();
 
 		if (save)
-		{
-			if (!projectManager->SaveAsset(meta->guid))
-			{
-				s_materialSaveError = "材质保存失败";
-			}
-			else
-			{
-				s_materialSaveError.clear();
-				s_materialOrigin.properties = materialAsset->GetProperties();
-				s_materialOrigin.textures = materialAsset->GetTextureDependencies();
-				// 资产浏览器里的材质球按保存后的样子重画（缩略图只认磁盘上的元文件）
-				AssetThumbnails::Invalidate(meta->guid);
-			}
-		}
+			saveEditor();
 		if (restore)
 			restoreOrigin();
 
@@ -517,12 +555,11 @@ void ImguiLayout::DrawMaterialEditor(ProjectManager* projectManager)
 		ImGui::TextDisabled("%s", meta->path.c_str());
 	}
 	ImGui::EndChild();
+
+	const bool requestClose = s_materialEditorConfirmClose;
+	s_materialEditorConfirmClose = false;
+	if (UnsavedChangesPopup::Draw("MaterialEditorUnsavedClose", meta->name, requestClose,
+		saveEditor, [&]() { restoreOrigin(); }))
+		closeEditor();
 	ImGui::End();
-	s_materialEditorOpen = open;
-	if (!open)
-	{
-		restoreOrigin();
-		s_materialOrigin.valid = false;
-		MaterialPreview::Reset();
-	}
 }

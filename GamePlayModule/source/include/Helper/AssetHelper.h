@@ -12,6 +12,7 @@ namespace NComponentCodec
 class SkinnedModel;
 struct Skeleton;
 class AnimationClip;
+struct AnimationGraph;
 
 // 模块侧资产解析入口：GamePlayModule 自己不能直接访问 ProjectManager，
 // 由 EngineRuntime 通过 ModuleHostServices 的 resolve* 回调把工程里已导入的资产传进来。
@@ -25,4 +26,5 @@ namespace AssetHelper
 	std::shared_ptr<SkinnedModel> ResolveSkinnedModel(const char* assetRef);
 	std::shared_ptr<Skeleton> ResolveSkeleton(const char* assetRef);
 	std::shared_ptr<AnimationClip> ResolveAnimationClip(const char* assetRef);
+	std::shared_ptr<AnimationGraph> ResolveAnimationGraph(const char* assetRef);
 }

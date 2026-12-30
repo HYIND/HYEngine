@@ -12,11 +12,13 @@ namespace VX9CarbineAsset
 	constexpr const char* kFolder = "Asset\\Weapon\\VX9_Carbine";
 	constexpr const char* kSkinnedModelPath = "Asset\\Weapon\\VX9_Carbine\\SkinnedModel_1_VX9_Carbine.fbx.meta";
 	constexpr const char* kSkeletonPath = "Asset\\Weapon\\VX9_Carbine\\Skeleton_1_VX9_Carbine.fbx.meta";
-	constexpr const char* kIdleClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_1_VX9_Carbine.fbx.meta";   // FBX take 0: Idle（2.0s 循环）
-	constexpr const char* kFireClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_2_VX9_Carbine.fbx.meta";   // FBX take 1: Fire（0.167s 后坐）
-	constexpr const char* kReloadClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_3_VX9_Carbine.fbx.meta"; // FBX take 2: Reload（1.5s）
-	constexpr const char* kWalkClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_4_VX9_Carbine.fbx.meta";   // FBX take 3: Walk（1.0s 循环）
-	constexpr const char* kRunClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_5_VX9_Carbine.fbx.meta";    // FBX take 4: Run（0.6s 循环）
+	constexpr const char* kIdleClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_Idle_VX9_Carbine.fbx.meta";   // FBX take 0: Idle（2.0s 循环）
+	constexpr const char* kFireClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_Fire_VX9_Carbine.fbx.meta";   // FBX take 1: Fire（0.167s 后坐）
+	constexpr const char* kReloadClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_Reload_VX9_Carbine.fbx.meta"; // FBX take 2: Reload（1.5s）
+	constexpr const char* kWalkClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_Walk_VX9_Carbine.fbx.meta";   // FBX take 3: Walk（1.0s 循环）
+	constexpr const char* kRunClipPath = "Asset\\Weapon\\VX9_Carbine\\AnimationClip_Run_VX9_Carbine.fbx.meta";    // FBX take 4: Run（0.6s 循环）
+	// 武器状态机资产（编辑器里新建的 AnimationGraph，放 Asset/AniamtionGraphs/ 下，与工程库路径一致）
+	constexpr const char* kAnimationGraphPath = "Asset\\AniamtionGraphs\\VX9_Carbine_AnimGraph.meta";
 
 	// 枪口在模型本地空间的位置（对应 Blender 枪口前端 (0, -0.566, 0.032)，再沿枪管前伸一点给粒子起点）；
 	// 改了模型枪管长度要一起改。

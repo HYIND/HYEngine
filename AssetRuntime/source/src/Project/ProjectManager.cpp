@@ -2,6 +2,7 @@
 #include "Project/ProjectManager.h"
 #include "UI/UiDocumentParser.h"
 #include "SceneCodec/ParticleEmitterParamsCodec.h"
+#include "SceneCodec/AnimationGraphCodec.h"
 #include "Helper/Tools.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -32,7 +33,8 @@ static const std::map<AssetType, std::string> metaPerfix = {
 	{ AssetType::Sprite,"Sprite" },
 	{ AssetType::AnimatedImage,"AnimImage" },
 	{ AssetType::ParticleEmitter,"ParticleEmitter" },
-	{ AssetType::HdrEnvironment,"Hdr" }
+	{ AssetType::HdrEnvironment,"Hdr" },
+	{ AssetType::AnimationGraph,"AnimationGraph" }
 };
 
 class ProjectAssetPathProvider :public IAssetFullPathProvider
@@ -64,18 +66,28 @@ AssetGUID ProjectManager::GenerateGUID() {
 	return ss.str();
 }
 
-AssetMeta ProjectManager::CreateAssetMeta(AssetType type, const AssetPath& path)
+AssetMeta ProjectManager::CreateAssetMeta(AssetType type, const AssetPath& path, bool withPrefix)
 {
 	AssetMeta meta;
 	meta.guid = GenerateGUID();
 	meta.type = type;
-	meta.path = GenerateAssetMetaPath(path, type);
+	meta.path = GenerateAssetMetaPath(path, type, withPrefix);
 	meta.name = fs::path(meta.path).filename().string();
 	return meta;
 }
 
-std::string ProjectManager::GenerateAssetMetaPath(const AssetPath& pathStr, AssetType type)
+std::string ProjectManager::GenerateAssetMetaPath(const AssetPath& pathStr, AssetType type, bool withPrefix)
 {
+	if (!withPrefix)
+	{
+		// 右键新建资产：直接用输入名作为 .meta 文件名，重名则失败（不追加类型前缀与自增编号）
+		fs::path path(pathStr);
+		std::string parentPathStr = path.has_parent_path() ? path.parent_path().string() : "";
+		fs::path generatePath = fs::path(parentPathStr) / (path.filename().string() + ".meta");
+		fs::path fullGeneratePath = fs::path(GetProjectAssetFullPath(generatePath.string()));
+		return fs::exists(fullGeneratePath) ? "" : generatePath.string();
+	}
+
 	std::string perfix;
 	auto it = metaPerfix.find(type);
 	if (it != metaPerfix.end())
@@ -771,14 +783,15 @@ bool ProjectManager::ImportUIStyleAsset(const std::string& filePath, const std::
 	return ImportTextAsset(filePath, assetPath, AssetType::UiStyle, ".uistyle", out, autoSave);
 }
 
-bool ProjectManager::ImportMaterialAsset(const std::string& destPathStr, const MaterialProperties& prop, const std::map<TextureType, AssetGUID>& dependencyTexture, std::vector<AssetMeta>* out, bool autoSave)
+bool ProjectManager::ImportMaterialAsset(const std::string& destPathStr, const MaterialProperties& prop, const std::map<TextureType, AssetGUID>& dependencyTexture, std::vector<AssetMeta>* out, bool autoSave, bool withMetaPrefix)
 {
 	if (!m_isOpen) return false;
 	if (!Tool::IsSubDirectory(destPathStr, m_projectPath)) return false;
 
 	fs::path assetPath = fs::relative(fs::path(destPathStr), fs::path(m_projectPath));
 
-	AssetMeta meta = CreateAssetMeta(AssetType::Material, assetPath.string());
+	AssetMeta meta = CreateAssetMeta(AssetType::Material, assetPath.string(), withMetaPrefix);
+	if (meta.path.empty()) return false;
 
 	MaterialAssetDescription desc;
 	desc.SetProperties(prop);
@@ -795,17 +808,41 @@ bool ProjectManager::ImportMaterialAsset(const std::string& destPathStr, const M
 	return true;
 }
 
-bool ProjectManager::ImportParticleEmitterAsset(const std::string& destPathStr, const EmitterParams& params, std::vector<AssetMeta>* out, bool autoSave)
+bool ProjectManager::ImportParticleEmitterAsset(const std::string& destPathStr, const EmitterParams& params, std::vector<AssetMeta>* out, bool autoSave, bool withMetaPrefix)
 {
 	if (!m_isOpen) return false;
 	if (!Tool::IsSubDirectory(destPathStr, m_projectPath)) return false;
 
 	fs::path assetPath = fs::relative(fs::path(destPathStr), fs::path(m_projectPath));
 
-	AssetMeta meta = CreateAssetMeta(AssetType::ParticleEmitter, assetPath.string());
+	AssetMeta meta = CreateAssetMeta(AssetType::ParticleEmitter, assetPath.string(), withMetaPrefix);
+	if (meta.path.empty()) return false;
 
 	ParticleEmitterAssetDescription desc;
 	desc.SetJsonData(NParticleEmitterParamsCodec::Encode(params));
+	if (!desc.SaveToFile(GetProjectAssetFullPath(meta.path)))
+		return false;
+
+	m_database->AddAssetMeta(meta);
+
+	if (out) out->push_back(meta);
+
+	if (autoSave) SaveProject();
+	return true;
+}
+
+bool ProjectManager::ImportAnimationGraphAsset(const std::string& destPathStr, const AnimationGraph& graph, std::vector<AssetMeta>* out, bool autoSave, bool withMetaPrefix)
+{
+	if (!m_isOpen) return false;
+	if (!Tool::IsSubDirectory(destPathStr, m_projectPath)) return false;
+
+	fs::path assetPath = fs::relative(fs::path(destPathStr), fs::path(m_projectPath));
+
+	AssetMeta meta = CreateAssetMeta(AssetType::AnimationGraph, assetPath.string(), withMetaPrefix);
+	if (meta.path.empty()) return false;
+
+	AnimationGraphAssetDescription desc;
+	desc.SetJsonData(NAnimationGraphCodec::Encode(graph));
 	if (!desc.SaveToFile(GetProjectAssetFullPath(meta.path)))
 		return false;
 

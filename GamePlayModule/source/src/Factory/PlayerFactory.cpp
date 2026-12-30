@@ -192,20 +192,26 @@ Entity PlayerFactory::CreateDefaultWeapon(World& world, Entity camera)
 
 		if (gun.valid())
 		{
-			// Idle 作为 idleAnimator 常驻循环；Fire/Reload 由 WeaponSystem 在开火/换弹时各播一次（播完自动回 Idle）。
-			// 这里的动画组是运行时直接绑好骨架与 clip 的，不参与场景序列化，所以不需要 skeletonGuid。
-			auto& group = weapon.addComponent<SkeletonAnimatorGroup>();
-			group.skeleton = gun.skeleton;
-			group.AddAnimator("Idle", gun.idle, gun.skeleton);
-			group.AddAnimator("Fire", gun.fire, gun.skeleton);
-			group.AddAnimator("Reload", gun.reload, gun.skeleton);
-			// Walk / Run 是移动循环动画（VX9 有；老 DemoRifle 没有则留空，切换时自动退回 Idle）
-			if (gun.walk)
-				group.AddAnimator("Walk", gun.walk, gun.skeleton);
-			if (gun.run)
-				group.AddAnimator("Run", gun.run, gun.skeleton);
-			group.defaultAnimator = "Idle";
-			group.idleAnimator = "Idle";
+			// 枪械状态机完全由 AnimationGraph 资产驱动（编辑器「动画状态机」制作），代码不再运行时拼图。
+			// 武器实体是 PlayerFactory 运行时生成的，不走场景序列化；按路径解析到资产后再按图内
+			// clipGuid 预加载需要的 AnimationClip（与 SceneCodec 加载场景内 AnimationController 的做法一致）。
+			// 注意：即使图资产缺失也必须挂上 AnimationController + 骨架，否则没有 SkeletonPose，
+			// 蒙皮网格算不出 palette 会直接渲染不出来（不是退回绑定姿态，是直接不可见）。
+			auto& ctrl = weapon.addComponent<AnimationController>();
+			ctrl.SetSkeleton(gun.skeleton, {});
+
+			if (gun.graph && !gun.graph->states.empty())
+			{
+				for (const auto& st : gun.graph->states)
+				{
+					if (st.clipGuid.empty() || ctrl.GetClip(st.clipGuid))
+						continue;
+					if (auto clip = AssetHelper::ResolveAnimationClip(st.clipGuid.c_str()))
+						ctrl.SetClip(st.clipGuid, clip);
+				}
+
+				ctrl.SetGraph(gun.graph, {});
+			}
 		}
 		return weapon;
 	}

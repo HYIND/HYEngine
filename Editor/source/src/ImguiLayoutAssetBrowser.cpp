@@ -17,6 +17,7 @@
 #include "AssetThumbnails.h"
 #include "MaterialPreview.h"
 #include "ParticleEmitterEditor.h"
+#include "AnimationGraphEditor.h"
 #include "AudioAssetEditor.h"
 #include "Render/Systems/RenderSystem.h"
 #include "RenderEngine/Renderer3D.h"
@@ -51,7 +52,7 @@ namespace fs = std::filesystem;
 
 namespace
 {
-	enum class CreateAssetKind { None, Material, Scene, Script, ParticleEmitter, UIDocument, UIStyle };
+	enum class CreateAssetKind { None, Material, Scene, Script, ParticleEmitter, AnimationGraph, UIDocument, UIStyle };
 	static CreateAssetKind s_createAssetKind = CreateAssetKind::None;
 	static bool s_showCreateAssetPopup = false;
 	static bool s_requestCreateAssetPopup = false;
@@ -94,6 +95,7 @@ namespace
 		case AssetType::AnimationClip: return "动画片段";
 		case AssetType::Material: return "材质";
 		case AssetType::ParticleEmitter: return "粒子发射器";
+		case AssetType::AnimationGraph: return "动画状态机";
 		case AssetType::HdrEnvironment: return "HDR 环境";
 		case AssetType::UiDocument: return "UI 文档";
 		case AssetType::UiStyle: return "UI 样式";
@@ -115,7 +117,7 @@ namespace
 		static const std::vector<BrowserFilterGroup> groups = {
 			{ "图像", { AssetType::Texture, AssetType::Sprite, AssetType::AnimatedImage } },
 			{ "3D", { AssetType::StaticModel, AssetType::StaticMesh, AssetType::SkinnedModel, AssetType::SkinnedMesh,
-				AssetType::Skeleton, AssetType::AnimationClip, AssetType::Material, AssetType::ParticleEmitter, AssetType::HdrEnvironment } },
+				AssetType::Skeleton, AssetType::AnimationClip, AssetType::AnimationGraph, AssetType::Material, AssetType::ParticleEmitter, AssetType::HdrEnvironment } },
 			{ "UI", { AssetType::UiDocument, AssetType::UiStyle } },
 			{ "其他", { AssetType::Scene, AssetType::Script, AssetType::Audio, AssetType::Unknown } },
 		};
@@ -974,6 +976,11 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 					ParticleEmitterEditor::Open(meta->guid);
 					return;
 				}
+				if (isAssetFile && meta->type == AssetType::AnimationGraph)
+				{
+					AnimationGraphEditor::Open(meta->guid);
+					return;
+				}
 				if (isAssetFile && meta->type == AssetType::Sprite)
 				{
 					Sprite2DEditor::OpenSpriteEditor(meta->guid);
@@ -1224,6 +1231,8 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 				beginCreateAsset(CreateAssetKind::Material);
 			if (ImGui::MenuItem("粒子发射器"))
 				beginCreateAsset(CreateAssetKind::ParticleEmitter);
+			if (ImGui::MenuItem("动画状态机"))
+				beginCreateAsset(CreateAssetKind::AnimationGraph);
 			if (ImGui::MenuItem("场景"))
 				beginCreateAsset(CreateAssetKind::Scene);
 			if (ImGui::MenuItem("脚本"))
@@ -1267,6 +1276,7 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 		{
 		case CreateAssetKind::Material: assetTypeName = "材质"; break;
 		case CreateAssetKind::ParticleEmitter: assetTypeName = "粒子发射器"; break;
+		case CreateAssetKind::AnimationGraph: assetTypeName = "动画状态机"; break;
 		case CreateAssetKind::Scene: assetTypeName = "场景"; extension = ".scene"; break;
 		case CreateAssetKind::Script: assetTypeName = "脚本"; extension = ".lua"; break;
 		case CreateAssetKind::UIDocument: assetTypeName = "UI 文档"; extension = ".ui"; break;
@@ -1284,14 +1294,27 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 			&& fs::path(name).filename().string() == name
 			&& name.find_first_of("/\\") == std::string::npos;
 		fs::path targetPath = fs::path(s_createAssetParentPath) / (name + extension);
-		bool canCreate = validName && !fs::exists(targetPath);
+		fs::path metaTargetPath = fs::path(s_createAssetParentPath) / (name + ".meta");
+		bool canCreate = validName && !fs::exists(targetPath) && !fs::exists(metaTargetPath);
 		if (validName && fs::exists(targetPath))
 			ImGui::TextColored(ImVec4(1.f, 0.35f, 0.35f, 1.f), "同名文件已存在");
-		if (validName && s_createAssetKind != CreateAssetKind::Material && s_createAssetKind != CreateAssetKind::ParticleEmitter)
+		else if (validName && fs::exists(metaTargetPath))
+			ImGui::TextColored(ImVec4(1.f, 0.35f, 0.35f, 1.f), "同名资产 (.meta) 已存在");
+		if (validName)
 		{
-			const auto relativePath = fs::relative(targetPath, projectManager->GetProjectFolderFullPath()).string();
+			const auto projectRoot = projectManager->GetProjectFolderFullPath();
 			auto database = projectManager->GetDatabase();
-			if (database && database->GetAssetMetaByPath(relativePath))
+			bool existsInDb = false;
+			for (const auto& checkPath : { targetPath, metaTargetPath })
+			{
+				const auto relativePath = fs::relative(checkPath, projectRoot).string();
+				if (database && database->GetAssetMetaByPath(relativePath))
+				{
+					existsInDb = true;
+					break;
+				}
+			}
+			if (existsInDb)
 			{
 				canCreate = false;
 				ImGui::TextColored(ImVec4(1.f, 0.35f, 0.35f, 1.f), "资产数据库中已存在同路径资产");
@@ -1300,7 +1323,8 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 		if (!s_createAssetError.empty())
 			ImGui::TextColored(ImVec4(1.f, 0.35f, 0.35f, 1.f), "%s", s_createAssetError.c_str());
 
-		if (ImGui::Button("创建", ImVec2(120, 0)) && canCreate)
+		ImGui::BeginDisabled(!canCreate);
+		if (ImGui::Button("创建", ImVec2(120, 0)))
 		{
 			bool created = false;
 			std::vector<AssetMeta> createdMetas;
@@ -1308,13 +1332,18 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 			{
 				if (s_createAssetKind == CreateAssetKind::Material)
 				{
-					created = projectManager->ImportMaterialAsset(targetPath.string(), MaterialProperties{}, {}, &createdMetas, true);
+					created = projectManager->ImportMaterialAsset(targetPath.string(), MaterialProperties{}, {}, &createdMetas, true, false);
 				}
 				else if (s_createAssetKind == CreateAssetKind::ParticleEmitter)
 				{
 					EmitterParams defaultParams;
 					FillDefaultParticleEmitterParams(defaultParams);
-					created = projectManager->ImportParticleEmitterAsset(targetPath.string(), defaultParams, &createdMetas, true);
+					created = projectManager->ImportParticleEmitterAsset(targetPath.string(), defaultParams, &createdMetas, true, false);
+				}
+				else if (s_createAssetKind == CreateAssetKind::AnimationGraph)
+				{
+					AnimationGraph defaultGraph;
+					created = projectManager->ImportAnimationGraphAsset(targetPath.string(), defaultGraph, &createdMetas, true, false);
 				}
 				else if (s_createAssetKind == CreateAssetKind::Scene)
 				{
@@ -1402,6 +1431,7 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 				s_createAssetError = "创建资产失败。";
 			}
 		}
+		ImGui::EndDisabled();
 		ImGui::SameLine();
 		if (ImGui::Button("取消", ImVec2(120, 0)))
 		{
@@ -1592,6 +1622,7 @@ void ImguiLayout::DrawAssetBrowser(ProjectManager* projectManager)
 	}
 	DrawMaterialEditor(projectManager);
 	ParticleEmitterEditor::Draw(projectManager);
+	AnimationGraphEditor::Draw(projectManager);
 	AudioAssetEditor::Draw(projectManager);
 	Sprite2DEditor::DrawWindows(projectManager);
 	TextAssetEditor::DrawWindows(projectManager);
