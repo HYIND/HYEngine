@@ -52,8 +52,9 @@ enum class AnimEaseCurve : uint32_t
 
 enum class AnimFromPoseMode : uint32_t
 {
-	Freeze = 0,   // 冻结源姿态，按 EaseCurve 权重 crossfade
-	Inertial = 1, // 惯性化：继承末姿态与末速度，相对偏移平滑衰减
+	Freeze = 0,        // 冻结源姿态，按 EaseCurve 权重 crossfade（只采样目标一路）
+	Inertial = 1,      // 惯性化：继承末姿态与末速度，相对偏移平滑衰减（只采样目标一路）
+	StandardBlend = 2, // 标准交叉混合：源与目标同时推进，按 EaseCurve 权重插值（采样两路）
 };
 
 enum class AnimTimePolicy : uint32_t
@@ -86,7 +87,7 @@ struct HY_ENGINE_API AnimTransition
 
 	float durationMs = 200.0f;
 	AnimEaseCurve curve = AnimEaseCurve::SmoothStep;
-	AnimFromPoseMode fromPoseMode = AnimFromPoseMode::Freeze;
+	AnimFromPoseMode fromPoseMode = AnimFromPoseMode::StandardBlend;
 	AnimTimePolicy timePolicy = AnimTimePolicy::Restart;
 	bool canInterrupt = true;
 	int priority = 0; // 数值越大越优先

@@ -278,13 +278,22 @@ void AnimationController::BeginTransition(const AnimTransition& tr)
 	const uint32_t toIdx = tr.to;
 	const float dtSec = std::max(rt.lastDeltaTimeSec, 1e-4f);
 
+	AnimTransition effective = tr;
+	// StandardBlend 播到一半被新边打断时，当前输出是 A/B 两路混合，不存在单一「继续播」的源；
+	// 按 Unity 的中断回退策略压平为当前姿态快照，避免起混帧跳变。
+	if (rt.transition.active && rt.transition.fromPoseMode == AnimFromPoseMode::StandardBlend
+		&& effective.fromPoseMode == AnimFromPoseMode::StandardBlend)
+	{
+		effective.fromPoseMode = AnimFromPoseMode::Freeze;
+	}
+
 	if (toIdx < rt.localTimesSec.size())
 	{
-		if (tr.timePolicy == AnimTimePolicy::Restart)
+		if (effective.timePolicy == AnimTimePolicy::Restart)
 		{
 			rt.localTimesSec[toIdx] = 0.0f;
 		}
-		else if (tr.timePolicy == AnimTimePolicy::PhaseAlign && fromIdx < rt.localTimesSec.size() && fromIdx < g.states.size())
+		else if (effective.timePolicy == AnimTimePolicy::PhaseAlign && fromIdx < rt.localTimesSec.size() && fromIdx < g.states.size())
 		{
 			const auto* fromClip = GetClip(g.states[fromIdx].clipGuid);
 			const auto* toClip = GetClip(g.states[toIdx].clipGuid);
@@ -298,31 +307,36 @@ void AnimationController::BeginTransition(const AnimTransition& tr)
 		}
 	}
 
-	ConsumeTransitionTriggers(g, rt, tr);
+	ConsumeTransitionTriggers(g, rt, effective);
 
 	rt.transition.inertialPoseDiff.clear();
 	rt.transition.inertialRotationDiff.clear();
 	rt.transition.inertialLinearVel.clear();
 	rt.transition.inertialAngularVel.clear();
 
-	if (tr.durationMs <= 0.0f || rt.lastLocalPose.empty())
+	if (effective.durationMs <= 0.0f || rt.lastLocalPose.empty())
 	{
 		rt.transition.active = false;
 		rt.currentState = toIdx;
 		return;
 	}
 
-	// 两槽窗口核心：打断或新切时把当前画面显示的局部 TRS 压平进 fromPose
-	rt.transition.fromPose = rt.lastLocalPose;
+	// Freeze / Inertial：把当前画面显示的局部 TRS 压平进 fromPose；StandardBlend 直接采样源状态
+	if (effective.fromPoseMode == AnimFromPoseMode::StandardBlend)
+		rt.transition.fromPose.clear();
+	else
+		rt.transition.fromPose = rt.lastLocalPose;
+
 	rt.transition.active = true;
+	rt.transition.fromState = fromIdx;
 	rt.transition.toState = toIdx;
 	rt.transition.elapsedMs = 0.0f;
-	rt.transition.durationMs = tr.durationMs;
-	rt.transition.curve = tr.curve;
-	rt.transition.fromPoseMode = tr.fromPoseMode;
-	rt.transition.canInterrupt = tr.canInterrupt;
+	rt.transition.durationMs = effective.durationMs;
+	rt.transition.curve = effective.curve;
+	rt.transition.fromPoseMode = effective.fromPoseMode;
+	rt.transition.canInterrupt = effective.canInterrupt;
 
-	if (tr.fromPoseMode == AnimFromPoseMode::Inertial && skeleton)
+	if (effective.fromPoseMode == AnimFromPoseMode::Inertial && skeleton)
 	{
 		const auto& toNode = g.states[toIdx];
 		const auto* toClip = GetClip(toNode.clipGuid);
@@ -427,6 +441,14 @@ namespace
 		// 1) 推进当前状态（及过渡目标）时间
 		if (rt.transition.active && rt.transition.toState < graph.states.size())
 		{
+			// StandardBlend：源状态继续播放不冻结
+			const uint32_t fromIdx = rt.transition.fromState;
+			if (rt.transition.fromPoseMode == AnimFromPoseMode::StandardBlend
+				&& fromIdx < graph.states.size() && fromIdx != rt.transition.toState)
+			{
+				const auto& fromNode = graph.states[fromIdx];
+				AdvanceStateTime(fromNode, ctrl.GetClip(fromNode.clipGuid), dtSec, rt.localTimesSec[fromIdx]);
+			}
 			const uint32_t toIdx = rt.transition.toState;
 			const auto& toNode = graph.states[toIdx];
 			AdvanceStateTime(toNode, ctrl.GetClip(toNode.clipGuid), dtSec, rt.localTimesSec[toIdx]);
@@ -457,15 +479,27 @@ namespace
 				: 1.0f;
 
 			Animator::SampleLocalPose(toClip, *ctrl.skeleton, toTime, rt.scratchTargetPose);
+			const float w = EvalEase(rawT, rt.transition.curve);
 			if (rt.transition.fromPoseMode == AnimFromPoseMode::Inertial)
 			{
 				// 目标以 100% 权重直接播，叠加带姿态/速度差的衰减偏移
 				rt.lastLocalPose = rt.scratchTargetPose;
 				ApplyInertialOffset(rt.transition, rt.transition.elapsedMs * 0.001f, rt.lastLocalPose);
 			}
+			else if (rt.transition.fromPoseMode == AnimFromPoseMode::StandardBlend
+				&& rt.transition.fromState < graph.states.size())
+			{
+				// 源与目标同时按各自 localTime 推进，按 EaseCurve 权重交叉混合
+				const uint32_t fromIdx = rt.transition.fromState;
+				const auto& fromNode = graph.states[fromIdx];
+				const auto* fromClip = ctrl.GetClip(fromNode.clipGuid);
+				const float fromTime = StateSampleTimeSec(fromNode, fromClip, rt.localTimesSec[fromIdx]);
+				Animator::SampleLocalPose(fromClip, *ctrl.skeleton, fromTime, rt.scratchFromPose);
+				Animator::BlendLocalPoses(rt.scratchFromPose, rt.scratchTargetPose, w, rt.scratchBlendedPose);
+				rt.lastLocalPose = rt.scratchBlendedPose;
+			}
 			else
 			{
-				const float w = EvalEase(rawT, rt.transition.curve);
 				Animator::BlendLocalPoses(rt.transition.fromPose, rt.scratchTargetPose, w, rt.scratchBlendedPose);
 				rt.lastLocalPose = rt.scratchBlendedPose;
 			}

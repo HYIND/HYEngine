@@ -77,7 +77,13 @@ namespace
 
 	const char* FromPoseModeLabel(AnimFromPoseMode m)
 	{
-		return (m == AnimFromPoseMode::Inertial) ? "Inertial" : "Freeze";
+		switch (m)
+		{
+		case AnimFromPoseMode::Freeze: return "Freeze";
+		case AnimFromPoseMode::Inertial: return "Inertial";
+		case AnimFromPoseMode::StandardBlend: return "StandardBlend";
+		}
+		return "StandardBlend";
 	}
 
 	const char* TimePolicyLabel(AnimTimePolicy p)
@@ -250,7 +256,7 @@ namespace
 		tr.to = to;
 		tr.durationMs = 200.0f;
 		tr.curve = AnimEaseCurve::SmoothStep;
-		tr.fromPoseMode = AnimFromPoseMode::Freeze;
+		tr.fromPoseMode = AnimFromPoseMode::StandardBlend;
 		tr.timePolicy = AnimTimePolicy::Restart;
 		tr.canInterrupt = true;
 		s_draft.transitions.push_back(std::move(tr));
@@ -889,7 +895,7 @@ namespace
 		}
 
 		int poseModeIdx = static_cast<int>(tr.fromPoseMode);
-		if (ImGui::Combo("From Pose Mode", &poseModeIdx, "Freeze\0Inertial\0"))
+		if (ImGui::Combo("From Pose Mode", &poseModeIdx, "Freeze\0Inertial\0StandardBlend\0"))
 		{
 			tr.fromPoseMode = static_cast<AnimFromPoseMode>(poseModeIdx);
 			s_dirty = true;

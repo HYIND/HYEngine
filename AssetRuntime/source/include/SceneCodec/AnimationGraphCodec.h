@@ -29,7 +29,7 @@
 //       "exitTime": 0.9,
 //       "durationMs": 200.0,
 //       "curve": "SmoothStep",
-//       "fromPoseMode": "Freeze",
+//       "fromPoseMode": "StandardBlend",
 //       "timePolicy": "Restart",
 //       "canInterrupt": true,
 //       "priority": 0
@@ -108,14 +108,16 @@ namespace NAnimationGraphCodec
 		{
 		case AnimFromPoseMode::Freeze: return "Freeze";
 		case AnimFromPoseMode::Inertial: return "Inertial";
+		case AnimFromPoseMode::StandardBlend: return "StandardBlend";
 		}
-		return "Freeze";
+		return "StandardBlend";
 	}
 
 	inline AnimFromPoseMode FromPoseModeFromString(const std::string& s)
 	{
+		if (s == "Freeze") return AnimFromPoseMode::Freeze;
 		if (s == "Inertial") return AnimFromPoseMode::Inertial;
-		return AnimFromPoseMode::Freeze;
+		return AnimFromPoseMode::StandardBlend;
 	}
 
 	inline const char* TimePolicyToString(AnimTimePolicy p)
@@ -252,7 +254,7 @@ namespace NAnimationGraphCodec
 				tr.exitTime = jt.value("exitTime", 0.9f);
 				tr.durationMs = jt.value("durationMs", 200.0f);
 				tr.curve = EaseCurveFromString(jt.value("curve", std::string("SmoothStep")));
-				tr.fromPoseMode = FromPoseModeFromString(jt.value("fromPoseMode", std::string("Freeze")));
+				tr.fromPoseMode = FromPoseModeFromString(jt.value("fromPoseMode", std::string("StandardBlend")));
 				tr.timePolicy = TimePolicyFromString(jt.value("timePolicy", std::string("Restart")));
 				tr.canInterrupt = jt.value("canInterrupt", true);
 				tr.priority = jt.value("priority", 0);

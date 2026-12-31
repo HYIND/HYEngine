@@ -21,11 +21,12 @@ struct AnimationGraphRuntime
 	struct ActiveTransition
 	{
 		bool active = false;
+		uint32_t fromState = 0; // StandardBlend：继续播放的源状态下标
 		uint32_t toState = 0;
 		float elapsedMs = 0.0f;
 		float durationMs = 200.0f;
 		AnimEaseCurve curve = AnimEaseCurve::SmoothStep;
-		AnimFromPoseMode fromPoseMode = AnimFromPoseMode::Freeze;
+		AnimFromPoseMode fromPoseMode = AnimFromPoseMode::StandardBlend;
 		bool canInterrupt = true;
 
 		// Freeze：冻结的源局部 TRS；Inertial：打断瞬间的末姿态基准
@@ -48,9 +49,10 @@ struct AnimationGraphRuntime
 	std::vector<LocalTRS> prevLocalPose;
 	float lastDeltaTimeSec = 1.0f / 60.0f;
 	// 并行求值复用的临时缓冲，避免每帧分配
-	std::vector<LocalTRS> scratchTargetPose;
-	std::vector<LocalTRS> scratchBlendedPose;
-	std::vector<LocalTRS> scratchInertialTargetNext;
+		std::vector<LocalTRS> scratchTargetPose;
+		std::vector<LocalTRS> scratchFromPose; // StandardBlend：源状态当前帧采样缓冲
+		std::vector<LocalTRS> scratchBlendedPose;
+		std::vector<LocalTRS> scratchInertialTargetNext;
 
 	void Reset(const AnimationGraph* graph)
 	{
@@ -59,6 +61,7 @@ struct AnimationGraphRuntime
 		prevLocalPose.clear();
 		lastDeltaTimeSec = 1.0f / 60.0f;
 		scratchTargetPose.clear();
+		scratchFromPose.clear();
 		scratchBlendedPose.clear();
 		scratchInertialTargetNext.clear();
 
@@ -206,7 +209,7 @@ struct HY_ENGINE_API AnimationController : public IComponent
 		AnimEaseCurve curve = AnimEaseCurve::SmoothStep,
 		AnimTimePolicy timePolicy = AnimTimePolicy::Restart,
 		bool canInterrupt = true,
-		AnimFromPoseMode fromPoseMode = AnimFromPoseMode::Freeze
+		AnimFromPoseMode fromPoseMode = AnimFromPoseMode::StandardBlend
 	)
 	{
 		if (!graph) return false;
