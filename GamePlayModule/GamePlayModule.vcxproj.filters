@@ -68,9 +68,6 @@
     <ClInclude Include="source\include\Helper\AssetHelper.h">
       <Filter>头文件\Helper</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\Helper\DemoRifleAsset.h">
-      <Filter>头文件\Helper</Filter>
-    </ClInclude>
     <ClInclude Include="source\include\Helper\PlayerWeaponAsset.h">
       <Filter>头文件\Helper</Filter>
     </ClInclude>

@@ -2,7 +2,6 @@
 
 #include "glm/glm.hpp"
 #include "Helper/AssetHelper.h"
-#include "Helper/DemoRifleAsset.h"
 #include "Helper/VX9CarbineAsset.h"
 
 #include <memory>
@@ -42,22 +41,9 @@ namespace PlayerWeaponAsset
 		return gun;
 	}
 
-	inline PlayerWeaponModel ResolveLegacyRifle()
-	{
-		PlayerWeaponModel gun;
-		gun.model = AssetHelper::ResolveSkinnedModel(DemoRifleAsset::kSkinnedModelPath);
-		gun.skeleton = AssetHelper::ResolveSkeleton(DemoRifleAsset::kSkeletonPath);
-		gun.graph = AssetHelper::ResolveAnimationGraph(DemoRifleAsset::kAnimationGraphPath);
-		gun.muzzleLocal = DemoRifleAsset::kMuzzleLocal;
-		gun.weaponName = "Demo Rifle";
-		return gun;
-	}
-
 	inline PlayerWeaponModel ResolvePreferred()
 	{
 		PlayerWeaponModel gun = ResolveVX9();
-		if (gun.valid())
-			return gun;
-		return ResolveLegacyRifle();
+		return gun;
 	}
 }

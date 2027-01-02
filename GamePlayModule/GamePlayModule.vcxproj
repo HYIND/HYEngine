@@ -165,7 +165,6 @@
     <ClInclude Include="source\include\Components\WeaponState.h" />
     <ClInclude Include="source\include\Factory\PlayerFactory.h" />
     <ClInclude Include="source\include\Helper\AssetHelper.h" />
-    <ClInclude Include="source\include\Helper\DemoRifleAsset.h" />
     <ClInclude Include="source\include\Helper\PlayerWeaponAsset.h" />
     <ClInclude Include="source\include\Helper\VX9CarbineAsset.h" />
     <ClInclude Include="source\include\stdafx.h" />

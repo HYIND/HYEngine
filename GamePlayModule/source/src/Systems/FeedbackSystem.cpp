@@ -75,15 +75,12 @@ namespace
 		if (weapon && weapon.isValid() && weapon.hasComponent<Transform>())
 		{
 			const glm::mat4 weaponWorld = world.GetWorldMatrixNow(weapon);
-			// 枪模换了（VX9 Carbine / 旧 DemoRifle / 占位方块），枪口偏移跟着资产走
 			glm::vec3 muzzleLocal = kPlaceholderMuzzleLocal;
 			if (weapon.hasComponent<RenderSkinnedModel>())
 			{
 				const PlayerWeaponModel gun = PlayerWeaponAsset::ResolvePreferred();
 				const auto& renderModel = weapon.getComponent<RenderSkinnedModel>();
-				muzzleLocal = (gun.model && renderModel.model == gun.model)
-					? gun.muzzleLocal
-					: DemoRifleAsset::kMuzzleLocal;
+				muzzleLocal = gun.muzzleLocal;
 			}
 			gunMuzzleWorld = glm::vec3(weaponWorld * glm::vec4(muzzleLocal, 1.0f));
 		}
