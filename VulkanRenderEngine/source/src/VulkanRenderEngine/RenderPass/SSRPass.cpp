@@ -309,7 +309,8 @@ bool SSRPass::DrawTemporalAccumulate(const std::shared_ptr<VKWrapper::VKCommandB
 		.varianceClipGamma = state.option.ssrTraceParams.varianceClipGamma,
 		.debugMode = state.option.denoiseDebug.ModeFor(Scene3DRenderOption::DenoiseDebugTarget::SSR),
 		// 镜面信号：SSReflect.comp 把第一次反弹的命中距离写在 alpha 里，时域累积额外做虚像重投影
-		.signalType = static_cast<uint32_t>(TemporalAccumulate::SignalType::Specular)
+		.signalType = static_cast<uint32_t>(TemporalAccumulate::SignalType::Specular),
+		.hitDistanceSentinel = std::max(1e-3f, state.option.ssrTraceParams.tMax)
 	};
 
 	_temporalAccumulate.Execute(

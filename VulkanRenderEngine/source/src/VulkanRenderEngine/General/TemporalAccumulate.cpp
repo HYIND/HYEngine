@@ -1,9 +1,19 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/TemporalAccumulate.h"
-
+#include <cstddef>
 
 namespace
 {
+	// std140 scalar offsets in TemporalAccumulate.comp. Size alone misses a skipped scalar.
+	using TemporalParams = TemporalAccumulate::Params;
+	static_assert(sizeof(TemporalParams) == 96 && alignof(TemporalParams) == 16);
+	static_assert(offsetof(TemporalParams, antilagStrength) == 64);
+	static_assert(offsetof(TemporalParams, entityIdValid) == 68);
+	static_assert(offsetof(TemporalParams, hitEntityIdValid) == 72);
+	static_assert(offsetof(TemporalParams, entityMismatchWeight) == 76);
+	static_assert(offsetof(TemporalParams, hitDistanceSentinel) == 80);
+	static_assert(offsetof(TemporalParams, positionMismatchWeight) == 84);
+
 	// 与 Temporal/TemporalHistoryClamp.comp 的 push constant 对应
 	struct HistoryClampPushConstant
 	{
@@ -126,6 +136,7 @@ void TemporalAccumulate::Execute(
 
 	auto paramsUBO = std::make_shared<UniformBlock>(sizeof(shaderParams));
 	paramsUBO->WriteDataAsync(cmd, &shaderParams, sizeof(shaderParams));
+	paramsUBO->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::UniformRead);
 
 	outputColorImage->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Write);
 

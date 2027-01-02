@@ -99,6 +99,7 @@ void AtrousBilateralFilter::Execute(
 
 	auto paramsUBO = std::make_shared<UniformBlock>(sizeof(shaderParams));
 	paramsUBO->WriteDataAsync(cmd, &shaderParams, sizeof(shaderParams));
+	paramsUBO->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::UniformRead);
 
 	const uint32_t groupX = (imageSize.x + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X;
 	const uint32_t groupY = (imageSize.y + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y;

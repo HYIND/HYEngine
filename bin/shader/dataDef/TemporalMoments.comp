@@ -1,0 +1,10 @@
+#ifndef HY_TEMPORAL_MOMENTS
+#define HY_TEMPORAL_MOMENTS
+
+// RGBA16F stores E[L*s], E[(L*s)^2], Var[L*s], history length.
+// With the trace passes' HDR limit, the second moment peaks at 62500 < 65504.
+const float kMomentMaxLuminance = 1000.0;
+const float kMomentScale = 0.25;
+const float kVarianceToLinear = 1.0 / (kMomentScale * kMomentScale);
+
+#endif

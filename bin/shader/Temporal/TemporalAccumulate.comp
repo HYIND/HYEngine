@@ -11,6 +11,7 @@
 layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1) in; 
 
 #include "shader/dataDef/camerauboDef.comp"
+#include "shader/dataDef/TemporalMoments.comp"
 #include "shader/dataDef/GBufferPack.comp"
 
 // 时域累积（RTR / RTGI / 软件 RT / SSR / SSGI 共用）。
@@ -51,7 +52,7 @@ layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1)
 //     * 表面、虚像两种重投影都比命中距离（软判定），没通过的部分不拿另一种顶替，历史长度按通过比例连续缩短。
 //   反射里的物体自己在动：硬件光追会输出第一次反弹命中点的运动（hitMotionTexture），虚像位置跟着镜像移动；
 //   SSR / 软件光追没有这个信息，按静止处理。
-layout (binding = 0) uniform Params
+layout (std140, binding = 0) uniform Params
 {
     uint maxAccumulateCount;
     float depthThreshold;
@@ -69,6 +70,7 @@ layout (binding = 0) uniform Params
     float specularMinAccumulate;   // 镜面信号：最光滑的表面最多累积几帧（随粗糙度过渡到 maxAccumulateCount）
     float specularParallaxScale;   // 镜面信号：按视差缩短历史的灵敏度倒数，<= 0 关闭（见混合部分）
     uint hitMotionValid;           // 镜面信号：1 = hitMotionTexture 有效（命中点运动，只有硬件光追提供）
+    float antilagStrength;         // 保持与 CPU Params 布局一致，实际由裁剪 Pass 使用
     // 物体 ID（可选，通用模块不强制要求）：以下两项由 C++ 侧内部填写
     uint entityIdValid;            // 1 = currentEntityIdMap / prevEntityIdMap 都给了（表面重投影的物体身份判定）
     uint hitEntityIdValid;         // 1 = hitEntityIdMap / prevHitEntityIdMap 都给了（镜面虚像历史的物体身份判定）
@@ -183,6 +185,12 @@ void StoreWithoutHistory(ivec2 coord, vec4 color, float M1, float M2)
     imageStore(fastOutputImage, coord, vec4(color.rgb, 1.0));
 }
 
+bool ValidHitDistance(float h)
+{
+    // Allow for the FP16 round trip of tMax. Zero denotes an unsampled pixel.
+    return h > 0.0 && !isinf(h) && (hitDistanceSentinel <= 0.0 || h < hitDistanceSentinel * 0.999);
+}
+
 // 当前帧命中距离：3×3 邻域里有效值（> 0）的中位数。
 // 单像素的命中距离噪声很大：GGX 波瓣里有的样本打中近处、有的打中远处，有的没打中（= tMax，比真实距离大几个数量级），
 // 平均值会被一个没打中的样本拉偏几十倍，逐帧跳变，命中距离判定就一直不通过（站着不动也大片发黄、画面闪）。中位数不受这些离群值影响
@@ -197,8 +205,7 @@ float GetHitDistance(ivec2 coord, ivec2 size)
             float h = texelFetch(rawTexture, clamp(coord + ivec2(x, y), ivec2(0), size - 1), 0).a;
             // 排除"没打中几何体、只打到天空"的哨兵值：否则真实距离和哨兵值（差几个数量级）混进同一批样本求中位数，
             // 物体/天空交界处会在两者之间剧烈跳变（这是边缘闪烁比物体内部更严重的根因）
-            bool isSentinel = hitDistanceSentinel > 0.0 && h >= hitDistanceSentinel * 0.999;
-            if (h > 0.0 && !isSentinel)
+            if (ValidHitDistance(h))
             {
                 // 插入排序
                 int k = count;
@@ -243,6 +250,7 @@ struct HistorySample
     vec3 moments;       // M1, M2, 历史长度
     float weight;       // 通过检测的双线性权重之和（0 ~ 1）
     vec3 reason;        // 调试：拒绝原因（按第一个不通过的检测记一次）
+    float hitWeight;    // 通过检测且有真实命中距离的权重之和
     float trackHit;     // 几何检测通过的点上累积的命中距离（不受命中距离判定影响），给虚像定位用；没有为 0
     vec4 fast;          // 同样的点上的快速历史（rgb 颜色，a 帧数），按通过权重归一化
     float hitConfidence;    // 几何检测通过的点里，命中距离也通过的比例（没做命中距离判定 / 没有点通过几何检测时为 1）
@@ -255,6 +263,7 @@ HistorySample EmptyHistory(vec3 reason)
     s.moments = vec3(0.0);
     s.weight = 0.0;
     s.reason = reason;
+    s.hitWeight = 0.0;
     s.trackHit = 0.0;
     s.fast = vec4(0.0);
     s.hitConfidence = 1.0;
@@ -346,14 +355,20 @@ HistorySample ReprojectHistory(vec2 historyUV, bool checkPosition, float hitChec
                 continue;
         }
 
-        if (tapColor.a > 0.0)
+        vec4 tapMoments = texelFetch(historyMomentTexture, tap, 0);
+        if (tapMoments.w <= 0.0 || any(isnan(tapMoments)) || any(isinf(tapMoments))
+            || any(isnan(tapColor)) || any(isinf(tapColor)))
+            continue;
+
+        bool validHit = ValidHitDistance(tapColor.a);
+        if (validHit)
         {
             trackSum += tapColor.a * w;
             trackWeight += w;
         }
         geometryWeight += w;
 
-        if (hitCheck > 0.0 && tapColor.a > 0.0)
+        if (hitCheck > 0.0 && validHit)
         {
             // 命中距离：历史 alpha 是累积的命中距离，反射内容变了（物体移进 / 移出、前后移动、遮挡变化）就对不上。
             // 软判定：误差在容差内权重 1，到 2 倍容差平滑降到 0（硬阈值在命中距离有噪声时会逐帧跳变，画面闪）
@@ -367,7 +382,11 @@ HistorySample ReprojectHistory(vec2 historyUV, bool checkPosition, float hitChec
         }
 
         s.reason += vec3(0.12) * w;                         // 灰 = 通过
-        vec4 tapMoments = texelFetch(historyMomentTexture, tap, 0);
+        // Misses still contribute radiance, but never contribute to the distance average.
+        if (validHit)
+            s.hitWeight += w;
+        else if (signalType == kSignalSpecular)
+            tapColor.a = 0.0;
         s.color += tapColor * w;
         s.moments += vec3(tapMoments.xy, tapMoments.w) * w;
         if (fastHistoryValid != 0u)
@@ -397,7 +416,11 @@ void main()
     vec2 currentUV = (vec2(coord) + vec2(0.5f)) / imageSize;
     vec4 currentColor = texelFetch(rawTexture, coord, 0).rgba;
 
-    float L = GetLuminance(currentColor.rgb);
+    if (any(isnan(currentColor.rgb)) || any(isinf(currentColor.rgb)))
+        currentColor.rgb = vec3(0.0);
+    if (isnan(currentColor.a) || isinf(currentColor.a))
+        currentColor.a = 0.0;
+    float L = clamp(GetLuminance(currentColor.rgb), 0.0, kMomentMaxLuminance) * kMomentScale;
     float currentM1 = L;
     float currentM2 = L * L;
 
@@ -411,7 +434,7 @@ void main()
 
     bool specularSignal = signalType == kSignalSpecular;
 
-    // 镜面信号：命中距离取邻域平均，也作为本帧写进历史的命中距离
+    // 镜面信号：命中距离取邻域中位数，也作为本帧写进历史的命中距离
     float hitDistance = 0.0;
     if (specularSignal)
     {
@@ -577,12 +600,20 @@ void main()
     float finalAccumulateLength = min(historyLength * motionAttenuation + 1.0, maxLength);
 
     vec4 finalColor = mix(currentColor, historyColor, historyBlendFactor);
-    // 命中距离累积得快一些（最多保留 80% 历史），反射内容变化后命中距离检测能尽快对上；
-    // 这一帧没有命中距离（邻域里都没有镜面样本）时沿用历史，不往 0 衰减
-    // 上限从 0.8 调到 0.95：GetHitDistance 已经排除了"没打中几何体"的哨兵值，物体内部残留的单样本采样噪声
-    // 可以像 RGB/矩通道一样更充分地收敛；代价是反射内容真的变化时，命中距离跟上变化的速度会稍慢
     if (specularSignal)
-        finalColor.a = hitDistance > 0.0 ? mix(hitDistance, historyColor.a, min(historyBlendFactor, 0.95)) : historyColor.a;
+    {
+        // historyColor.a includes only real distances, normalized by total radiance weight.
+        float hitWeight = mix(surfaceHistory.hitWeight, virtualHistory.hitWeight, virtualAmount);
+        finalColor.a = currentColor.a;
+        if (hitWeight > 0.0)
+        {
+            float previousHit = historyColor.a * historyWeight / hitWeight;
+            if (hitDistance > 0.0)
+                finalColor.a = mix(hitDistance, previousHit, min(historyBlendFactor, 0.95));
+            else if (currentColor.a == 0.0)
+                finalColor.a = previousHit; // Unsampled. Keep an explicit sky miss at tMax.
+        }
+    }
     float finalM1 = mix(currentM1, historyM1, historyBlendFactor);
     float finalM2 = mix(currentM2, historyM2, historyBlendFactor);
 

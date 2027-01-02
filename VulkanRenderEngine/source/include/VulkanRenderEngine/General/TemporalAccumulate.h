@@ -36,7 +36,7 @@ public:
 		float specularMinAccumulate = 0.0f;		// 镜面信号：最光滑的表面最多累积几帧（粗糙度 0.05 → 0.5 过渡到 maxAccumulateCount）；<= 0 不限制（默认）
 		float specularParallaxScale = 1.0f;		// 镜面信号：按视差缩短历史，历史期间允许反射偏移几个波瓣半角；越大越不缩（拖影多），<= 0 关闭
 		uint32_t hitMotionValid = 0;			// 内部填写（有没有传 hitMotionMap），调用方不用管
-		float antilagStrength = 1.0f;			// 超出裁剪盒子时缩短历史的力度（不进 UBO，给历史裁剪 Pass 的 push constant）
+		float antilagStrength = 1.0f;			// 超出裁剪盒子时缩短历史的力度（随 Params 写入 UBO，历史裁剪 Pass 另用 push constant 读取）
 
 		// 物体 ID（可选，通用模块不强制要求）：以下两项内部填写（看调用方有没有传对应纹理），调用方不用管。
 		// 开启后对重投影历史多加一条「物体身份是否相同」的判定，缓解「同法线/同深度但其实是两个不同物体」的误判（鬼影/漏光）。
