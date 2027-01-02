@@ -38,6 +38,7 @@ struct HY_ENGINE_API RayTracingPipelineConfig :public PipelineConfig
 	RayTracingPipelineConfig& AddUnifromBuffer(uint32_t binding, uint32_t set = 0) { PipelineConfig::AddUnifromBuffer(binding, set); return *this; }
 	RayTracingPipelineConfig& AddStorageBuffer(uint32_t binding, uint32_t set = 0) { PipelineConfig::AddStorageBuffer(binding, set); return *this; }
 	RayTracingPipelineConfig& AddUnifromTexture(uint32_t binding, uint32_t set = 0) { PipelineConfig::AddUnifromTexture(binding, set); return *this; }
+	RayTracingPipelineConfig& AddUnifromTexture(const BindingPoint& point) { PipelineConfig::AddUnifromTexture(point); return *this; }
 	RayTracingPipelineConfig& AddUnifromBufferArray(uint32_t binding, uint32_t count = 1, uint32_t set = 0) { PipelineConfig::AddUnifromBufferArray(binding, count, set); return *this; }
 	RayTracingPipelineConfig& AddUnifromTextureArray(uint32_t binding, uint32_t count = 1, uint32_t set = 0) { PipelineConfig::AddUnifromTextureArray(binding, count, set); return *this; }
 	RayTracingPipelineConfig& AddUnifromVariableTextureArray(uint32_t binding, uint32_t maxCount = 1, uint32_t set = 0) { PipelineConfig::AddUnifromVariableTextureArray(binding, maxCount, set); return *this; }

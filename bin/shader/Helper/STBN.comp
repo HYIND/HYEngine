@@ -1,0 +1,20 @@
+#ifndef HY_STBN_VEC2
+#define HY_STBN_VEC2
+
+// Shared across screen-space, software BVH and hardware ray tracing.
+layout(set = 6, binding = 0) uniform sampler2DArray stbnVec2;
+
+vec2 IndirectRaySample(uvec2 pixel, uint frame, uint sampleIndex, uint bounce, uint seed)
+{
+    // One independent 2D sample per pixel per frame. Never reuse it for later
+    // bounces or additional spp. A single-layer dummy indicates a missing DDS.
+    if (bounce != 0u || sampleIndex != 0u || textureSize(stbnVec2, 0).z == 1)
+        return getRandom(seed);
+
+    ivec3 coord = ivec3(pixel & uvec2(127u), frame & 63u);
+    vec2 xi = texelFetch(stbnVec2, coord, 0).rg;
+    // Use bin centers so inverse CDFs never see exactly 0 or 1.
+    return (xi * 255.0 + 0.5) / 256.0;
+}
+
+#endif

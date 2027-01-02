@@ -51,6 +51,8 @@ layout (binding = 14) uniform sampler2D IBLBrdfLUT;
 #define OnlyIBLHelper
 #include "shader/Helper/lightingHelper.comp"
 #include "shader/ssr/SSGIGeneral.comp"
+#include "shader/Helper/STBN.comp"
+#include "shader/Helper/GGXVNDF.comp"
 #include "shader/Filter/IndirectDemodulation.comp"
 
 // 反射光线上的高度雾（和主画面同一份参数，见 ReflectionFog.comp）。
@@ -98,7 +100,7 @@ vec3 traceRay(
     vec3 fogS[Max_Bounce_limit + 1];
     int hitCount = 0;
 
-    float throughput = 1.0f;
+    vec3 toViewer = normalize(viewPos - fragPos);
     // 光路从相机算起已经走过的距离（雾的起始距离按它扣）：先是相机 → 镜面
     float pathLength = distance(viewPos, fragPos);
 
@@ -121,8 +123,11 @@ vec3 traceRay(
 
         {
             // GGX重要性采样specular
-            vec2 random = getRandom(seed);
-            ray.direction = ImportanceSampleGGX(prop.roughness, fragNormal, normalize(ray.origin - viewPos), random);
+            vec2 random = IndirectRaySample(gl_GlobalInvocationID.xy + uvec2(73u, 37u), frameIndex, sampleId, depth, seed);
+            if (!SampleGGXVNDF(fragNormal, toViewer, prop.roughness, prop.albedo, prop.metallic,
+                               random, ray.direction, contributeFacts[hitCount]))
+                break;
+            toViewer = -ray.direction;
 
             if (!traceScene(ray, imageSize, RayMarchingMaxStep, uv))
             {
@@ -140,12 +145,6 @@ vec3 traceRay(
                 float dist = distance(hitPosition, ray.origin);
                 if(dist > tMax || dist < tMin)
                     break;
-                // 计算该点向前一个点高光传递贡献
-                contributeFacts[hitCount] = CalcContribute_GGXSample(fragNormal, normalize(viewPos - ray.origin),  normalize(hitPosition - ray.origin), prop.albedo, prop.metallic, prop.roughness);
-            }
-            else 
-            {
-                contributeFacts[hitCount] = CalcContribute_GGXSample(fragNormal, normalize(viewPos - fragPos), ray.direction, prop.albedo, prop.metallic, prop.roughness);
             }
         }
 
@@ -171,16 +170,15 @@ vec3 traceRay(
             vec3 hitDiffuse = reflectHitDiffuseIndirect(hitNormal, prop);
             colors[hitCount] = (texture(colorMap, uv).rgb + hitDiffuse) * attenuation;
 
-            viewPos = ray.origin;
             fragPos = hitPosition;
             fragNormal = hitNormal;
 
             // 路径在这个命中点停下（材质不再追踪 / 达到最大次数）时，补上命中点自身的 IBL 镜面
-            // （开着 SSR 时 LightingPass 不补镜面，场景颜色里没有）；俄罗斯轮盘终止的不补（已由 throughput 补偿）
+            // （开着 SSR 时 LightingPass 不补镜面，场景颜色里没有）；俄罗斯轮盘终止的不补（下一跳单独补偿存活概率）
             if (IBLEnable && (!PropShouldTracing(prop) || depth + 1u >= maxBounce))
             {
                 vec3 unusedDiffuse, hitSpecular;
-                CalculateIBLLightingSplit(normalize(fragPos - viewPos), fragNormal, prop, IBLDiffuse, IBLPrefilter, IBLBrdfLUT, unusedDiffuse, hitSpecular);
+                CalculateIBLLightingSplit(ray.direction, fragNormal, prop, IBLDiffuse, IBLPrefilter, IBLBrdfLUT, unusedDiffuse, hitSpecular);
                 colors[hitCount] += hitSpecular * attenuation;
             }
         }
@@ -190,12 +188,13 @@ vec3 traceRay(
             colors[hitCount] = indirectColor;
         }
 
-        contributeFacts[hitCount] = contributeFacts[hitCount] / throughput;
+        // Backward accumulation multiplies all weights. Compensate each survived edge once.
+        if (depth > 0u)
+            contributeFacts[hitCount] /= RussianRouletteFactor;
         hitCount++;
 
         if (captureCube || !PropShouldTracing(prop) || (pcg_float(seed * 72789645u + 29157653u) >= RussianRouletteFactor))
             break;
-        throughput *= RussianRouletteFactor;
     }
 
     if (hitCount > 0)

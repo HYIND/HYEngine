@@ -19,6 +19,7 @@ public:
 
 public:
 	static std::shared_ptr<Texture2D> GetBlueNoise();
+	static std::shared_ptr<Texture2DArray> GetSTBNVec2();
 	static std::shared_ptr<Texture3D> GetPerlinNoise();
 
 	// 面光源 LTC 查找表(64x64,真实拟合系数,见 ltc_matrix.hpp):懒加载单例,所有用光照的 Pass 共享同一份

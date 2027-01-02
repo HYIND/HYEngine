@@ -61,7 +61,8 @@ RayTraceReflectPass::RayTraceReflectPass(const std::string& rayTraceComputerShad
 			.AddUnifromTexture(18)
 			.AddUnifromBuffer(19)		// 反射光线上的高度雾（ReflectionFog.comp，和主画面同一份参数）
 			.AddStorageImage(24)		// 第一次反弹命中点运动
-			.AddStorageImage(25);		// 第一次反弹命中物体 ID（可选，供 TemporalAccumulate 做虚像历史判定）
+			.AddStorageImage(25)		// 第一次反弹命中物体 ID（可选，供 TemporalAccumulate 做虚像历史判定）
+			.AddUnifromTexture(GeneralBindingPoint::STBNVec2);
 
 		if (config.Validate())
 			_rayTraceShader.Create(config);
@@ -147,10 +148,11 @@ void RayTraceReflectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, R
 			.tMax = std::max(0.f, state.option.rayTraceReflectParams.tMax),
 			.maxBounce = std::max((uint32_t)1, std::min(state.option.rayTraceReflectParams.maxBounceLimit, GlobalConfig::RayTrace_Max_Bounce_limit)),
 			.sampleRayCount = std::max((uint32_t)1, state.option.rayTraceReflectParams.NumSamples),
-			.frameIndex = state.renderRecord.frameIndex % 100000
+			.frameIndex = static_cast<uint32_t>(state.renderRecord.frameIndex)
 		};
 		_RayTraceParamsUBO->WriteData(&params, sizeof(RayTraceParams));
 		binding.SetUniformBlock(_RayTraceParamsUBO, 5);
+		binding.SetUniformTexture2DArray(RenderHelper::GetSTBNVec2(), vk::ImageAspectFlagBits::eColor, GeneralBindingPoint::STBNVec2);
 	}
 }
 

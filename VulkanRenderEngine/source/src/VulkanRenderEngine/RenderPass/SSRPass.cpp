@@ -1,4 +1,5 @@
 #include "vkstdafx.h"
+#include "VulkanRenderEngine/General/RenderHelper.h"
 #include "VulkanRenderEngine/RenderPass/SSRPass.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 #include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
@@ -56,7 +57,8 @@ SSRPass::SSRPass(const std::string& computerShaderPath)
 			.AddUnifromTexture(12)
 			.AddUnifromTexture(13)
 			.AddUnifromTexture(14)
-			.AddUnifromBuffer(20);		// 反射光线上的高度雾（ReflectionFog.comp，和主画面同一份参数）
+			.AddUnifromBuffer(20)		// 反射光线上的高度雾（ReflectionFog.comp，和主画面同一份参数）
+			.AddUnifromTexture(GeneralBindingPoint::STBNVec2);
 
 		if (config.Validate())
 			_ssrShader.Create(config);
@@ -150,10 +152,11 @@ void SSRPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& 
 			.SampleRayCount = state.option.ssrTraceParams.NumSamples,
 			.RayMarchingMaxStep = std::max(2u, state.option.ssrTraceParams.RayMarchingMaxStep),
 			.DistanceFactor = std::max(0.0001f, state.option.ssrTraceParams.DistanceFactor),
-			.frameIndex = state.renderRecord.frameIndex % 100000
+			.frameIndex = static_cast<uint32_t>(state.renderRecord.frameIndex)
 		};
 		_SSRParamsUBO->WriteData(&params, sizeof(SSRParams));
 		binding.SetUniformBlock(_SSRParamsUBO, 0);
+		binding.SetUniformTexture2DArray(RenderHelper::GetSTBNVec2(), vk::ImageAspectFlagBits::eColor, GeneralBindingPoint::STBNVec2);
 	}
 
 }

@@ -288,3 +288,43 @@ DDSLoadResult LoadDDSFile(const std::string& filepath, vk::Format targetFormat)
 
 	return result;
 }
+
+DDSLoadResult LoadDDSArrayFile(const std::string& filepath)
+{
+	ScratchImage image;
+	TexMetadata meta{};
+	const auto path = Tool::UTF8ToWString(filepath);
+	if (FAILED(LoadFromDDSFile(path.c_str(), DDS_FLAGS_NONE, &meta, image))
+		|| meta.dimension != TEX_DIMENSION_TEXTURE2D || meta.IsCubemap()
+		|| !meta.arraySize || meta.arraySize > UINT32_MAX || IsCompressed(meta.format)
+		|| IsPlanar(meta.format) || IsPacked(meta.format) || IsDepthStencil(meta.format))
+		return {};
+
+	DDSLoadResult result;
+	result.format = static_cast<vk::Format>(DXGIToVulkanFormat(meta.format));
+	if (result.format == vk::Format::eUndefined)
+		return {};
+
+	// DirectXTex may pad rows. Vulkan uploads below use bufferRowLength = 0.
+	const size_t bits = BitsPerPixel(meta.format);
+	if (bits == 0 || bits % 8 != 0)
+		return {};
+	const size_t rowBytes = meta.width * (bits / 8);
+	if (!rowBytes || !meta.height || rowBytes > image.GetPixelsSize() / meta.height / meta.arraySize)
+		return {};
+	result.width = static_cast<uint32_t>(meta.width);
+	result.height = static_cast<uint32_t>(meta.height);
+	result.arraySize = static_cast<uint32_t>(meta.arraySize);
+	result.data.resize(rowBytes * meta.height * meta.arraySize);
+	auto dst = result.data.data();
+	for (size_t layer = 0; layer < meta.arraySize; ++layer)
+	{
+		const auto* slice = image.GetImage(0, layer, 0);
+		if (!slice || slice->rowPitch < rowBytes || slice->slicePitch / slice->rowPitch < meta.height)
+			return {};
+		for (size_t y = 0; y < meta.height; ++y, dst += rowBytes)
+			memcpy(dst, slice->pixels + y * slice->rowPitch, rowBytes);
+	}
+	result.valid = true;
+	return result;
+}

@@ -8,6 +8,7 @@
 #include "shader/dataDef/camerauboDef.comp"
 #include "shader/Helper/lightingHelper.comp"
 #include "shader/RTCoreRayTrace/RayTraceGeneral.comp"
+#include "shader/Helper/STBN.comp"
 #include "shader/Filter/IndirectDemodulation.comp"
 
 // 纯漫反射路径追踪GI：每一跳都走余弦加权重要性采样，不再按材质分裂镜面/漫反射。
@@ -78,7 +79,7 @@ vec3 traceRay(
         bool captureCube = false;
 
         // 余弦加权重要性采样diffuse（唯一的采样方式，不再按材质随机分裂镜面/漫反射）
-        vec2 random = getRandom(seed);
+        vec2 random = IndirectRaySample(gl_LaunchIDEXT.xy, frameIndex, sampleId, depth, seed);
         ray.direction = ImportanceSampleCosine(fragNormal, random);
 
         if(!traceScene(ray, hit))

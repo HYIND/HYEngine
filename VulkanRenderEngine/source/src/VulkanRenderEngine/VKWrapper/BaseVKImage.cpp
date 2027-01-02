@@ -201,7 +201,12 @@ bool BaseVKImage::MakeSampledImmutable()
 }
 
 bool BaseVKImage::UploadData(const void* data, uint32_t mipLevel, uint32_t layer) {
-	if (!data || !m_image) {
+	return UploadLayers(data, mipLevel, layer, 1);
+}
+
+bool BaseVKImage::UploadLayers(const void* data, uint32_t mipLevel, uint32_t layer, uint32_t layerCount) {
+	if (!data || !m_image || mipLevel >= m_mipLevels || layer >= m_layerCount
+		|| layerCount == 0 || layerCount > m_layerCount - layer) {
 		return false;
 	}
 	if (IsSampledImmutable()) {
@@ -223,7 +228,7 @@ bool BaseVKImage::UploadData(const void* data, uint32_t mipLevel, uint32_t layer
 		std::max(1u, m_extent.height >> mipLevel),
 		std::max(1u, std::max(1u, m_extent.depth) >> mipLevel)
 	};
-	vk::DeviceSize dataSize = static_cast<vk::DeviceSize>(mipExtent.width) * mipExtent.height * mipExtent.depth * bytesPerPixel;
+	vk::DeviceSize dataSize = static_cast<vk::DeviceSize>(mipExtent.width) * mipExtent.height * mipExtent.depth * bytesPerPixel * layerCount;
 
 	// Staging：先从上传堆切一段。bufferOffset 要是 4 和像素大小的倍数，虚拟块的对齐只能是 2 的幂，
 	// 所以像素大小不是 2 的幂（如 RGB32F）时不走上传堆；分配不到时单独建一个
@@ -280,7 +285,7 @@ bool BaseVKImage::UploadData(const void* data, uint32_t mipLevel, uint32_t layer
 	subresourceLayers.setAspectMask(ImageLayout::GetAspectMaskForFormat(m_format));
 	subresourceLayers.setMipLevel(mipLevel);
 	subresourceLayers.setBaseArrayLayer(layer);
-	subresourceLayers.setLayerCount(1);
+	subresourceLayers.setLayerCount(layerCount);
 
 	vk::BufferImageCopy region;
 	region.setBufferOffset(srcOffset);

@@ -62,7 +62,8 @@ RTCoreRayTraceGIPass::RTCoreRayTraceGIPass(
 			.AddUnifromTexture(12)
 			.AddUnifromTexture(13)
 			.AddUnifromTexture(14)
-			.AddUnifromTexture(15);
+			.AddUnifromTexture(15)
+			.AddUnifromTexture(GeneralBindingPoint::STBNVec2);
 
 		if (config.Validate())
 			_rayTraceShader.Create(config);
@@ -145,10 +146,11 @@ void RTCoreRayTraceGIPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, 
 			.maxBounce = std::max((uint32_t)1, std::min(state.option.rayTraceGIParams.maxBounceLimit, GlobalConfig::RayTrace_Max_Bounce_limit)),
 			.sampleRayCount = std::max((uint32_t)1, state.option.rayTraceGIParams.NumSamples),
 			.GIIntensity = std::max(0.01f, state.option.rayTraceGIParams.GIIntensity),
-			.frameIndex = state.renderRecord.frameIndex % 100000
+			.frameIndex = static_cast<uint32_t>(state.renderRecord.frameIndex)
 		};
 		_RayTraceParamsUBO->WriteData(&params, sizeof(RayTraceParams));
 		binding.SetUniformBlock(_RayTraceParamsUBO, 5);
+		binding.SetUniformTexture2DArray(RenderHelper::GetSTBNVec2(), vk::ImageAspectFlagBits::eColor, GeneralBindingPoint::STBNVec2);
 	}
 
 }

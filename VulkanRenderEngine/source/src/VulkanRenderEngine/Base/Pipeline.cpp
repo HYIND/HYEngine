@@ -414,6 +414,11 @@ PipelineConfig& PipelineConfig::AddStorageBuffer(uint32_t binding, uint32_t set)
 	return AddDescriptor(binding, vk::DescriptorType::eStorageBuffer, defaultShaderStageFlags, 1, set);
 }
 
+PipelineConfig& PipelineConfig::AddUnifromTexture(const BindingPoint& point)
+{
+	return AddUnifromTexture(point.binding, point.set);
+}
+
 PipelineConfig& PipelineConfig::AddUnifromTexture(uint32_t binding, uint32_t set)
 {
 	return AddDescriptor(binding, vk::DescriptorType::eCombinedImageSampler, defaultShaderStageFlags, 1, set);
@@ -1141,6 +1146,11 @@ void BindingRecord::SetUniformTexture3D(const std::shared_ptr<Texture3D>& unifor
 	SetUniformTexture3D(uniformTex, aspect, BindingPoint{ .binding = binding, .set = set });
 }
 
+void BindingRecord::SetUniformTexture2DArray(const std::shared_ptr<Texture2DArray>& uniformTex, vk::ImageAspectFlags aspect, uint32_t binding, uint32_t set)
+{
+	SetUniformTexture2DArray(uniformTex, aspect, BindingPoint{ .binding = binding, .set = set });
+}
+
 void BindingRecord::SetStorageImage3D(const std::shared_ptr<Texture3D>& storageImage, vk::ImageAspectFlags aspect, uint32_t binding, uint32_t set)
 {
 	SetStorageImage3D(storageImage, aspect, BindingPoint{ .binding = binding, .set = set });
@@ -1151,6 +1161,14 @@ void BindingRecord::SetUniformTexture3D(const std::shared_ptr<Texture3D>& unifor
 	if (!uniformTex)
 		return;
 	BindingEntry entry{ .type = BindingEntry::DataType::UniformTex3D, .data = UniformTexture3DEntry{.texture = uniformTex, .aspect = aspect} };
+	m_bindingData[bp] = entry;
+}
+
+void BindingRecord::SetUniformTexture2DArray(const std::shared_ptr<Texture2DArray>& uniformTex, vk::ImageAspectFlags aspect, const BindingPoint& bp)
+{
+	if (!uniformTex)
+		return;
+	BindingEntry entry{ .type = BindingEntry::DataType::UniformTex2DArray, .data = UniformTexture2DArrayEntry{.texture = uniformTex, .aspect = aspect} };
 	m_bindingData[bp] = entry;
 }
 
@@ -1409,7 +1427,13 @@ void BindingRecord::BindEntry(const std::shared_ptr<VKWrapper::VKCommandBuffer>&
 	{
 		UniformTexture3DEntry* dataptr = std::get_if<UniformTexture3DEntry>(&entry.data);
 		if (!dataptr) return;
-		BindUniformTexture3D(cmdBuffer, data, bindStage, *dataptr, point.binding, point.set, batch);
+		BindSampledTexture(cmdBuffer, data, bindStage, *dataptr, point.binding, point.set, batch);
+	}
+	else if (entry.type == BindingEntry::DataType::UniformTex2DArray)
+	{
+		UniformTexture2DArrayEntry* dataptr = std::get_if<UniformTexture2DArrayEntry>(&entry.data);
+		if (!dataptr) return;
+		BindSampledTexture(cmdBuffer, data, bindStage, *dataptr, point.binding, point.set, batch);
 	}
 	else if (entry.type == BindingEntry::DataType::StorageImage3D)
 	{
@@ -1723,7 +1747,8 @@ void BindingRecord::BindAccelerationStructure(AccelerationStructureEntry& entry,
 	batch.AddAccelerationStructure(data->sets[set], binding, entry.handle);
 }
 
-void BindingRecord::BindUniformTexture3D(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmdBuffer, std::shared_ptr<Pipeline::DescriptorSetGroup>& data, ImageLayout::BindStage& bindStage, UniformTexture3DEntry& entry, uint32_t binding, uint32_t set, DescriptorWriteBatch& batch)
+template<class Entry>
+void BindingRecord::BindSampledTexture(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmdBuffer, std::shared_ptr<Pipeline::DescriptorSetGroup>& data, ImageLayout::BindStage& bindStage, Entry& entry, uint32_t binding, uint32_t set, DescriptorWriteBatch& batch)
 {
 	if (!cmdBuffer)
 		return;

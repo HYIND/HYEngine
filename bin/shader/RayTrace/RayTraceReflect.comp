@@ -18,6 +18,8 @@ layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1)
 #include "shader/dataDef/camerauboDef.comp"
 #include "shader/Helper/lightingHelper.comp"
 #include "shader/RayTrace/RayTraceGeneral.comp"
+#include "shader/Helper/STBN.comp"
+#include "shader/Helper/GGXVNDF.comp"
 
 // 反射段体积雾的光源可见性复用光栅化阴影图集，避免每个雾采样点再遍历软件 BVH。
 layout (binding = 13) uniform sampler2D atlasShadowMap;
@@ -94,7 +96,7 @@ vec3 traceRay(
     vec3 fogS[Max_Bounce_limit + 1];
     int hitCount = 0;
 
-    float throughput = 1.0f;
+    vec3 toViewer = normalize(viewPos - fragPos);
     float coneWidth = coneWidth0;
     // 光路从相机算起已经走过的距离（雾的起始距离按它扣）：先是相机 → 镜面
     float pathLength = distance(viewPos, fragPos);
@@ -119,8 +121,11 @@ vec3 traceRay(
 
         {
             // GGX重要性采样specular
-            vec2 random = getRandom(seed);
-            ray.direction = ImportanceSampleGGX(prop.roughness, fragNormal, normalize(ray.origin - viewPos), random);
+            vec2 random = IndirectRaySample(gl_GlobalInvocationID.xy + uvec2(73u, 37u), frameIndex, sampleId, depth, seed);
+            if (!SampleGGXVNDF(fragNormal, toViewer, prop.roughness, prop.albedo, prop.metallic,
+                               random, ray.direction, contributeFacts[hitCount]))
+                break;
+            toViewer = -ray.direction;
 
             if(!traceScene(ray, hit))
             {
@@ -129,9 +134,6 @@ vec3 traceRay(
                 else 
                     break;
             }
-
-            // 计算该点向前一个点高光传递贡献
-            contributeFacts[hitCount] = CalcContribute_GGXSample(fragNormal, normalize(viewPos - ray.origin), ray.direction, prop.albedo, prop.metallic, prop.roughness);
         }
 
         // 这一段的雾（打到天空时按无穷远；体积雾散射仅首跳采样）
@@ -169,7 +171,7 @@ vec3 traceRay(
             colors[hitCount] = lightingColor + emission + reflectHitDiffuseIndirect(normal, prop);
 
             // 路径在这个命中点停下（材质不再追踪 / 达到最大次数）时，补上命中点自身的 IBL 镜面；
-            // 俄罗斯轮盘终止的不补（已由 throughput 补偿）
+            // 俄罗斯轮盘终止的不补（下一跳单独补偿存活概率）
             if (IBLEnable && (!PropShouldTracing(prop) || depth + 1u >= maxBounce))
             {
                 vec3 unusedDiffuse, hitSpecular;
@@ -177,7 +179,6 @@ vec3 traceRay(
                 colors[hitCount] += hitSpecular;
             }
 
-            viewPos = ray.origin;
             fragPos = hit.position;
             fragNormal = normal;
         }
@@ -187,12 +188,13 @@ vec3 traceRay(
             colors[hitCount] = indirectColor;
         }
 
-        contributeFacts[hitCount] = contributeFacts[hitCount] / throughput;
+        // Backward accumulation multiplies all weights. Compensate each survived edge once.
+        if (depth > 0u)
+            contributeFacts[hitCount] /= RussianRouletteFactor;
         hitCount++;
 
         if (captureCube || !PropShouldTracing(prop) || (pcg_float(seed * 72789645u + 29157653u) >= RussianRouletteFactor))
             break;
-        throughput *= RussianRouletteFactor;
     }
 
     if (hitCount > 0)

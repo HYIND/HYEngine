@@ -1,4 +1,6 @@
 #include "vkstdafx.h"
+#include "VulkanRenderEngine/Base/Texture2DArray.h"
+#include <stdexcept>
 #include "VulkanRenderEngine/General/RenderHelper.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "ThreadPool.h"
@@ -445,6 +447,30 @@ static std::shared_ptr<Texture2D> MakeBlueNoise() {
 std::shared_ptr<Texture2D> RenderHelper::GetBlueNoise() {
 	static auto tex = MakeBlueNoise();
 	return tex;
+}
+
+std::shared_ptr<Texture2DArray> RenderHelper::GetSTBNVec2()
+{
+	static const auto noise = [] {
+		TextureConfig config{
+			.minFilter = vk::Filter::eNearest,
+			.magFilter = vk::Filter::eNearest,
+			.anisotropy = false,
+			.gammaCorrection = false
+		};
+		auto tex = Texture2DArray::FromDDS("noise/stbn_vec2_128x128x64_rg8.dds", config);
+		if (!tex || tex->GetWidth() != 128 || tex->GetHeight() != 128
+			|| tex->GetLayerCount() != 64 || tex->GetFormat() != vk::Format::eR8G8Unorm)
+		{
+			// Keep the descriptor valid. The shader detects a single layer and uses PCG.
+			std::cerr << "Invalid or missing STBN vec2 DDS, falling back to PCG.\n";
+			tex = std::make_shared<Texture2DArray>(1, 1, vk::Format::eR8G8Unorm, config);
+		}
+		if (tex->IsEmpty() || !tex->MakeSampledImmutable())
+			throw std::runtime_error("Failed to initialize STBN texture array");
+		return tex;
+	}();
+	return noise;
 }
 
 static std::shared_ptr<Texture2D> MakeLTCTexture(const float* data) {

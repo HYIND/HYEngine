@@ -1,4 +1,5 @@
 #include "vkstdafx.h"
+#include "VulkanRenderEngine/General/RenderHelper.h"
 #include "VulkanRenderEngine/RenderPass/SSGIPass.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 #include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
@@ -48,7 +49,8 @@ SSGIPass::SSGIPass(const std::string& computerShaderPath)
 			.AddUnifromTexture(8)
 			.AddUnifromTexture(9)
 			.AddUnifromTexture(10)
-			.AddUnifromTexture(11);
+			.AddUnifromTexture(11)
+			.AddUnifromTexture(GeneralBindingPoint::STBNVec2);
 
 		if (config.Validate())
 			_ssgiShader.Create(config);
@@ -140,10 +142,11 @@ void SSGIPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState&
 			.GIIntensity = std::max(0.01f, state.option.ssgiTraceParams.GIIntensity),
 			.AOIntensity = std::max(0.01f, state.option.ssgiTraceParams.AOIntensity),
 			.DistanceFactor = std::max(0.0001f, state.option.ssgiTraceParams.DistanceFactor),
-			.frameIndex = state.renderRecord.frameIndex % 100000
+			.frameIndex = static_cast<uint32_t>(state.renderRecord.frameIndex)
 		};
 		_SSGIParamsUBO->WriteData(&params, sizeof(SSGIParams));
 		binding.SetUniformBlock(_SSGIParamsUBO, 0);
+		binding.SetUniformTexture2DArray(RenderHelper::GetSTBNVec2(), vk::ImageAspectFlagBits::eColor, GeneralBindingPoint::STBNVec2);
 	}
 }
 

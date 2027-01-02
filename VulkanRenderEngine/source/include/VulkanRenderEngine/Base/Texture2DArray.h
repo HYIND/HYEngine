@@ -18,6 +18,9 @@ public:
 	Texture2DArray& SetWrapping(vk::SamplerAddressMode wrapU, vk::SamplerAddressMode wrapV, vk::SamplerAddressMode wrapW);
 	Texture2DArray& SetAnisotropy(bool anisotropy);
 
+	// One DDS file, native format and one mip. The vector overload still takes one file per layer.
+	static std::shared_ptr<Texture2DArray> FromDDS(const std::string& path, const TextureConfig& config = {});
+
 	bool LoadFromFile(const std::vector<std::string>& filepaths, bool autoMipMaps);
 
 public:

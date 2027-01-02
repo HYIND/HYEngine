@@ -76,6 +76,21 @@ Texture2DArray& Texture2DArray::SetAnisotropy(bool anisotropy)
 	return *this;
 }
 
+std::shared_ptr<Texture2DArray> Texture2DArray::FromDDS(const std::string& path, const TextureConfig& config)
+{
+	const auto dds = LoadDDSArrayFile(path);
+	if (!dds.valid || !ImageLayout::IsColorFormat(dds.format))
+		return {};
+	const size_t expected = size_t(dds.width) * dds.height * dds.arraySize * ImageLayout::GetFormatSize(dds.format);
+	if (expected != dds.data.size())
+		return {};
+
+	auto tex = std::make_shared<Texture2DArray>(dds.width, dds.height, dds.format, config, dds.arraySize, 1);
+	if (tex->IsEmpty() || !tex->_sampler || !tex->_image->UploadLayers(dds.data.data(), 0, 0, dds.arraySize))
+		return {};
+	return tex;
+}
+
 bool Texture2DArray::LoadFromFile(const std::vector<std::string>& filepaths, bool autoMipMaps)
 {
 

@@ -1,4 +1,5 @@
 #include "vkstdafx.h"
+#include "VulkanRenderEngine/General/RenderHelper.h"
 #include "VulkanRenderEngine/VKRenderer3D.h"
 
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"

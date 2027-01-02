@@ -1,0 +1,58 @@
+#ifndef HY_GGX_VNDF
+#define HY_GGX_VNDF
+
+// Isotropic GGX VNDF via spherical caps (Dupuy & Benyoub, 2023).
+// N and V point out of the surface. A rejected sample counts as zero radiance.
+bool SampleGGXVNDF(vec3 normal, vec3 V, float roughness, vec3 albedo, float metallic,
+                   vec2 xi, out vec3 L, out vec3 weight)
+{
+    L = vec3(0.0);
+    weight = vec3(0.0);
+    vec3 N = normalize(normal);
+    float NoV = min(dot(N, V), 1.0);
+    if (!(NoV > 0.0))
+        return false;
+
+    float r = clamp(roughness, 0.0, 1.0);
+    float alpha = r * r;
+    vec3 F0 = mix(vec3(0.02), albedo, metallic);
+    if (alpha == 0.0)
+    {
+        // Delta limit: H = N and the GGX masking term G1(V) tends to one.
+        L = reflect(-V, N);
+        weight = fresnelSchlick(F0, NoV) * GeometrySmith(NoV, NoV, r);
+        return true;
+    }
+
+    vec3 axis = abs(N.y) < 0.999 ? vec3(0, 1, 0) : vec3(1, 0, 0);
+    vec3 T = normalize(cross(axis, N));
+    vec3 B = cross(N, T);
+    vec3 stretched = vec3(alpha * vec2(dot(V, T), dot(V, B)), NoV);
+    float stretchLength = length(stretched);
+    vec3 view = stretched / stretchLength;
+
+    // Uniform solid angle on the cap z in (-view.z, 1]. Form the half
+    // vector's z directly to avoid cancellation at the lower rim.
+    float phi = 2.0 * PI * xi.x;
+    float hz = (1.0 + view.z) * (1.0 - min(xi.y, 0.99999994));
+    float z = hz - view.z;
+    vec2 disk = sqrt(max(0.0, 1.0 - z * z)) * vec2(cos(phi), sin(phi));
+    vec2 slope = alpha * (view.xy + disk);
+    vec3 H = normalize(slope.x * T + slope.y * B + hz * N);
+    float VoH = clamp(dot(V, H), 0.0, 1.0);
+    L = reflect(-V, H);
+    float NoL = min(dot(N, L), 1.0);
+    if (!(NoL > 0.0 && VoH > 0.0))
+        return false;
+
+    // p(H) = D(H) * G1_GGX(V) * VoH / NoV, p(L) = p(H) / (4 * VoH).
+    // G1_GGX(V) = 2 * NoV / (NoV + stretchLength). Cancel D analytically
+    // in BRDF * NoL / p(L) to avoid overflow at sharp specular peaks.
+    // The engine uses Schlick-Smith in the BRDF, not the sampler's exact G1.
+    float pdfOverD = 0.5 / (NoV + stretchLength);
+    float G = GeometrySmith(NoL, NoV, r);
+    weight = fresnelSchlick(F0, VoH) * (G / (4.0 * NoV * pdfOverD));
+    return true;
+}
+
+#endif

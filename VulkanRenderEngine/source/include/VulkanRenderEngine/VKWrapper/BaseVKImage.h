@@ -97,6 +97,11 @@ namespace VKWrapper {
 			uint32_t layer = 0
 		);
 
+		// Contiguous layers at one mip, uploaded in a single copy.
+		bool UploadLayers(
+			const void* data, uint32_t mipLevel, uint32_t layer, uint32_t layerCount
+		);
+
 		virtual void Release();
 
 		void GenerateMipMaps();
