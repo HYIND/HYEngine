@@ -1,10 +1,10 @@
-#include "ParticleEmitterEditor.h"
+#include "EffectEditor.h"
 
 #include "Project/ProjectManager.h"
 #include "Project/AssetDataBase.h"
 #include "Project/AssetObject.h"
 #include "PropertiesHelper.h"
-#include "ParticleEmitterPreview.h"
+#include "EffectPreview.h"
 #include "AssetThumbnails.h"
 #include "EditorApp.h"
 #include "UnsavedChangesPopup.h"
@@ -22,19 +22,28 @@ namespace
 	struct Origin
 	{
 		AssetGUID guid;
-		EmitterParams params;
+		EffectDefinition params;
 		bool valid = false;
 	};
 	Origin s_origin;
+	EffectDefinition s_draft;
+	uint64_t s_revision = 0;
+	AssetGUID s_pending;
 	bool s_dirty = false;
 	bool s_confirmClose = false;
 	std::string s_saveError;
 }
 
-void ParticleEmitterEditor::Open(const AssetGUID& guid)
+void EffectEditor::Open(const AssetGUID& guid)
 {
+	if (s_open && s_guid != guid && s_dirty)
+	{
+		s_pending = guid;
+		s_confirmClose = true;
+		return;
+	}
 	if (s_open && s_guid != guid)
-		ParticleEmitterPreview::Reset();	// 换了资产，预览世界重开
+		EffectPreview::Reset();	// 换了资产，预览世界重开
 
 	const bool isNewSession = !s_open || s_guid != guid;
 	s_guid = guid;
@@ -48,21 +57,21 @@ void ParticleEmitterEditor::Open(const AssetGUID& guid)
 	}
 }
 
-void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
+void EffectEditor::Draw(ProjectManager* projectManager)
 {
 	if (!s_open || !projectManager)
 		return;
 
 	auto database = projectManager->GetDatabase();
 	auto meta = database ? database->GetAssetMetaByGuid(s_guid) : nullptr;
-	if (!meta || meta->type != AssetType::ParticleEmitter)
+	if (!meta || meta->type != AssetType::Effect)
 	{
 		s_open = false;
 		return;
 	}
 
 	auto assetObject = projectManager->LoadAsset(meta->guid);
-	auto asset = assetObject ? std::dynamic_pointer_cast<ParticleEmitterAsset>(assetObject) : nullptr;
+	auto asset = assetObject ? std::dynamic_pointer_cast<EffectAsset>(assetObject) : nullptr;
 	if (!asset)
 	{
 		s_open = false;
@@ -73,7 +82,9 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 	if (!s_origin.valid || s_origin.guid != meta->guid)
 	{
 		s_origin.guid = meta->guid;
-		s_origin.params.CopyFrom(asset->GetEmitterParams());
+		s_origin.params = asset->GetDefinition();
+		s_draft = s_origin.params;
+		++s_revision;
 		s_origin.valid = true;
 		s_dirty = false;
 	}
@@ -82,24 +93,27 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 		{
 			if (!s_origin.valid || s_origin.guid != meta->guid)
 				return;
-			asset->SetEmitterParams(s_origin.params);
+			s_draft = s_origin.params;
+			++s_revision;
 			s_dirty = false;
 		};
 
 	auto saveEditor = [&]() -> bool
 		{
+			asset->SetDefinition(s_draft);
 			if (!projectManager->SaveAsset(meta->guid))
 			{
-				s_saveError = "粒子发射器资产保存失败";
+				asset->SetDefinition(s_origin.params);
+				s_saveError = "特效资产保存失败";
 				return false;
 			}
 			s_saveError.clear();
-			s_origin.params.CopyFrom(asset->GetEmitterParams());
+			s_origin.params = s_draft;
 			s_dirty = false;
 			// 保存后把新参数推给当前场景里已经引用这个资产的实体——和脚本热重载是同一个思路，
 			// 不用等重新拖拽才能看到效果。
 			if (auto* editorApp = EditorApp::Instance())
-				editorApp->Scene().ReloadParticleEmitterAsset(meta->guid, asset->GetEmitterParams());
+				editorApp->Scene().ReloadEffectAsset(meta->guid, asset->GetDefinition());
 			return true;
 		};
 	auto closeEditor = [&]()
@@ -107,12 +121,18 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 			s_open = false;
 			s_confirmClose = false;
 			s_origin.valid = false;
-			ParticleEmitterPreview::Reset();
+			EffectPreview::Reset();
+			if (!s_pending.empty())
+			{
+				const auto next = s_pending;
+				s_pending.clear();
+				EffectEditor::Open(next);
+			}
 		};
 
 	bool open = true;
 	ImGui::SetNextWindowSize(ImVec2(980.0f, 680.0f), ImGuiCond_FirstUseEver);
-	if (!ImGui::Begin(std::format("Particle Emitter Editor: {}###ParticleEmitterEditor", meta->name).c_str(),
+	if (!ImGui::Begin(std::format("Effect Editor: {}###EffectEditor", meta->name).c_str(),
 		&open, UnsavedChangesPopup::WithDirtyFlag(ImGuiWindowFlags_NoDocking, s_dirty)))
 	{
 		if (!open)
@@ -124,7 +144,7 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 		}
 		const bool requestClose = s_confirmClose;
 		s_confirmClose = false;
-		if (UnsavedChangesPopup::Draw("ParticleEmitterEditorUnsavedClose", meta->name, requestClose,
+		if (UnsavedChangesPopup::Draw("EffectEditorUnsavedClose", meta->name, requestClose,
 			saveEditor, [&]() { restoreOrigin(); }))
 			closeEditor();
 		ImGui::End();
@@ -134,19 +154,20 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 	// 点标题栏 X 时 ImGui 会把 open 置 false，但 Begin 本帧仍返回 true，必须在这里检测
 	if (!open)
 	{
+		s_pending.clear();
 		if (s_dirty)
 			s_confirmClose = true;
 		else
 			closeEditor();
 	}
 
-	EmitterParams params = asset->GetEmitterParams();
+	auto& params = s_draft;
 
 	const float footerHeight = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 2.f;
-	ImGui::BeginChild("ParticleEmitterEditorContent", ImVec2(0.f, -footerHeight), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	ImGui::BeginChild("EffectEditorContent", ImVec2(0.f, -footerHeight), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
 	const bool wide = ImGui::GetContentRegionAvail().x >= 620.0f;
-	if (wide && ImGui::BeginTable("ParticleEmitterEditorLayout", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+	if (wide && ImGui::BeginTable("EffectEditorLayout", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
 	{
 		ImGui::TableSetupColumn("Preview", ImGuiTableColumnFlags_WidthStretch, 0.42f);
 		ImGui::TableSetupColumn("Properties", ImGuiTableColumnFlags_WidthStretch, 0.58f);
@@ -158,14 +179,14 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 			const float side = std::floor(std::clamp(std::min(avail.x, avail.y - 80.0f), 96.0f, 512.0f));
 			if (avail.x > side)
 				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((avail.x - side) * 0.5f));
-			ParticleEmitterPreview::Draw(params, side);
+			EffectPreview::Draw(params, side, s_revision);
 		}
 		ImGui::EndChild();
 		ImGui::TableSetColumnIndex(1);
 		ImGui::BeginChild("##PropertyPane", ImVec2(0.f, 0.f));
-		if (PropertiesHelper::DrawParticleEmitterParams(params, projectManager))
+		if (PropertiesHelper::DrawEffectDefinition(params, projectManager))
 		{
-			asset->SetEmitterParams(params);
+			++s_revision;
 			s_dirty = true;
 		}
 		ImGui::EndChild();
@@ -175,11 +196,11 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 	{
 		ImGui::BeginChild("##SinglePane", ImVec2(0.f, 0.f));
 		const float side = std::floor(std::clamp(ImGui::GetContentRegionAvail().x, 96.0f, 320.0f));
-		ParticleEmitterPreview::Draw(params, side);
+		EffectPreview::Draw(params, side, s_revision);
 		ImGui::Spacing();
-		if (PropertiesHelper::DrawParticleEmitterParams(params, projectManager))
+		if (PropertiesHelper::DrawEffectDefinition(params, projectManager))
 		{
-			asset->SetEmitterParams(params);
+			++s_revision;
 			s_dirty = true;
 		}
 		ImGui::EndChild();
@@ -189,7 +210,7 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 
 	// ---- 底栏：保存 / 还原 + 未保存提示 + 资产路径 ----
 	ImGui::Separator();
-	ImGui::BeginChild("ParticleEmitterEditorFooter", ImVec2(0.f, footerHeight), ImGuiChildFlags_None);
+	ImGui::BeginChild("EffectEditorFooter", ImVec2(0.f, footerHeight), ImGuiChildFlags_None);
 	if (open)
 	{
 		if (!s_dirty)
@@ -224,7 +245,7 @@ void ParticleEmitterEditor::Draw(ProjectManager* projectManager)
 
 	const bool requestClose = s_confirmClose;
 	s_confirmClose = false;
-	if (UnsavedChangesPopup::Draw("ParticleEmitterEditorUnsavedClose", meta->name, requestClose,
+	if (UnsavedChangesPopup::Draw("EffectEditorUnsavedClose", meta->name, requestClose,
 		saveEditor, [&]() { restoreOrigin(); }))
 	{
 		closeEditor();

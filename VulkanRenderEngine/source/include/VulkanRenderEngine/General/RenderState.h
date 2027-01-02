@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EngineExport.h"
+#include "VulkanRenderEngine/Base/EffectMaterial.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/RenderItem.h"
 #include "VulkanRenderEngine/RenderOption.h"
@@ -172,8 +173,10 @@ struct alignas(16) ParticleInstance
 	alignas(16) glm::vec3 scale = glm::vec3(1.0f);							// mesh 几何（内置球 / 模型）的缩放
 	uint32_t materialIndex = 0xffffffffu;									// 材质 SSBO 下标，0xffffffff = 没有材质
 	alignas(16) glm::vec4 rotation = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);		// quat(x, y, z, w)，mesh 几何的朝向
+	EffectMaterialSample effect;
 };
-static_assert(sizeof(ParticleInstance) == 80, "ParticleInstance 必须与 shader 的 std430 布局一致");
+static_assert(offsetof(ParticleInstance, effect) == 80);
+static_assert(sizeof(ParticleInstance) == 128, "ParticleInstance 必须与 shader 的 std430 布局一致");
 
 struct SkinnedVertexBufferState
 {

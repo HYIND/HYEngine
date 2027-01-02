@@ -1,0 +1,37 @@
+// Frame selection and phase are constant within a primitive. Keep the original
+// interpolated UV for geometric masks so scrolling cannot move a disc's edge.
+layout(location = 6) flat in vec4 EffectUV;
+layout(location = 7) flat in vec4 EffectAtlas;
+layout(location = 8) flat in vec4 EffectNoise;
+
+vec2 EffectHash(vec2 p)
+{
+	vec3 v = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+	v += dot(v, v.yzx + 33.33);
+	return fract((v.xx + v.yz) * v.zy);
+}
+
+vec2 EffectValueNoise(vec2 p)
+{
+	vec2 cell = floor(p);
+	vec2 t = fract(p);
+	t = t * t * (3.0 - 2.0 * t);
+	return mix(mix(EffectHash(cell), EffectHash(cell + vec2(1, 0)), t.x),
+		mix(EffectHash(cell + vec2(0, 1)), EffectHash(cell + vec2(1, 1)), t.x), t.y);
+}
+
+vec2 EvaluateEffectUV(vec2 uv, inout vec4 color)
+{
+	vec2 local = uv * EffectUV.xy + EffectUV.zw;
+	if (EffectNoise.x > 0.0)
+	{
+		vec2 n = EffectValueNoise(local * EffectNoise.x + EffectNoise.z * vec2(0.37, -1.0));
+		local += (n * 2.0 - 1.0) * EffectNoise.y;
+		if (EffectNoise.w > 0.0)
+		{
+			float edge = mix(-0.05, 1.05, EffectNoise.w);
+			color.a *= smoothstep(edge - 0.05, edge + 0.05, n.x);
+		}
+	}
+	return local;
+}

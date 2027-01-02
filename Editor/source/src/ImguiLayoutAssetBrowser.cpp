@@ -16,7 +16,7 @@
 #include "TextAssetEditor.h"
 #include "AssetThumbnails.h"
 #include "MaterialPreview.h"
-#include "ParticleEmitterEditor.h"
+#include "EffectEditor.h"
 #include "AnimationGraphEditor.h"
 #include "AudioAssetEditor.h"
 #include "Render/Systems/RenderSystem.h"
@@ -52,7 +52,7 @@ namespace fs = std::filesystem;
 
 namespace
 {
-	enum class CreateAssetKind { None, Material, Scene, Script, ParticleEmitter, AnimationGraph, UIDocument, UIStyle };
+	enum class CreateAssetKind { None, Material, Scene, Script, Effect, AnimationGraph, UIDocument, UIStyle };
 	static CreateAssetKind s_createAssetKind = CreateAssetKind::None;
 	static bool s_showCreateAssetPopup = false;
 	static bool s_requestCreateAssetPopup = false;
@@ -94,7 +94,7 @@ namespace
 		case AssetType::Skeleton: return "骨骼";
 		case AssetType::AnimationClip: return "动画片段";
 		case AssetType::Material: return "材质";
-		case AssetType::ParticleEmitter: return "粒子发射器";
+		case AssetType::Effect: return "特效";
 		case AssetType::AnimationGraph: return "动画状态机";
 		case AssetType::HdrEnvironment: return "HDR 环境";
 		case AssetType::UiDocument: return "UI 文档";
@@ -117,7 +117,7 @@ namespace
 		static const std::vector<BrowserFilterGroup> groups = {
 			{ "图像", { AssetType::Texture, AssetType::Sprite, AssetType::AnimatedImage } },
 			{ "3D", { AssetType::StaticModel, AssetType::StaticMesh, AssetType::SkinnedModel, AssetType::SkinnedMesh,
-				AssetType::Skeleton, AssetType::AnimationClip, AssetType::AnimationGraph, AssetType::Material, AssetType::ParticleEmitter, AssetType::HdrEnvironment } },
+				AssetType::Skeleton, AssetType::AnimationClip, AssetType::AnimationGraph, AssetType::Material, AssetType::Effect, AssetType::HdrEnvironment } },
 			{ "UI", { AssetType::UiDocument, AssetType::UiStyle } },
 			{ "其他", { AssetType::Scene, AssetType::Script, AssetType::Audio, AssetType::Unknown } },
 		};
@@ -971,9 +971,9 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 					ImguiLayout::OpenMaterialEditor(meta->guid);
 					return;
 				}
-				if (isAssetFile && meta->type == AssetType::ParticleEmitter)
+				if (isAssetFile && meta->type == AssetType::Effect)
 				{
-					ParticleEmitterEditor::Open(meta->guid);
+					EffectEditor::Open(meta->guid);
 					return;
 				}
 				if (isAssetFile && meta->type == AssetType::AnimationGraph)
@@ -1229,8 +1229,8 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 				};
 			if (ImGui::MenuItem("材质"))
 				beginCreateAsset(CreateAssetKind::Material);
-			if (ImGui::MenuItem("粒子发射器"))
-				beginCreateAsset(CreateAssetKind::ParticleEmitter);
+			if (ImGui::MenuItem("特效"))
+				beginCreateAsset(CreateAssetKind::Effect);
 			if (ImGui::MenuItem("动画状态机"))
 				beginCreateAsset(CreateAssetKind::AnimationGraph);
 			if (ImGui::MenuItem("场景"))
@@ -1275,7 +1275,7 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 		switch (s_createAssetKind)
 		{
 		case CreateAssetKind::Material: assetTypeName = "材质"; break;
-		case CreateAssetKind::ParticleEmitter: assetTypeName = "粒子发射器"; break;
+		case CreateAssetKind::Effect: assetTypeName = "特效"; break;
 		case CreateAssetKind::AnimationGraph: assetTypeName = "动画状态机"; break;
 		case CreateAssetKind::Scene: assetTypeName = "场景"; extension = ".scene"; break;
 		case CreateAssetKind::Script: assetTypeName = "脚本"; extension = ".lua"; break;
@@ -1334,11 +1334,10 @@ void ImguiLayout::DrawFolderContent(ProjectManager* projectManager, const std::s
 				{
 					created = projectManager->ImportMaterialAsset(targetPath.string(), MaterialProperties{}, {}, &createdMetas, true, false);
 				}
-				else if (s_createAssetKind == CreateAssetKind::ParticleEmitter)
+				else if (s_createAssetKind == CreateAssetKind::Effect)
 				{
-					EmitterParams defaultParams;
-					FillDefaultParticleEmitterParams(defaultParams);
-					created = projectManager->ImportParticleEmitterAsset(targetPath.string(), defaultParams, &createdMetas, true, false);
+					EffectDefinition defaultParams;
+					created = projectManager->ImportEffectAsset(targetPath.string(), defaultParams, &createdMetas, true, false);
 				}
 				else if (s_createAssetKind == CreateAssetKind::AnimationGraph)
 				{
@@ -1621,7 +1620,7 @@ void ImguiLayout::DrawAssetBrowser(ProjectManager* projectManager)
 		ImGui::End();
 	}
 	DrawMaterialEditor(projectManager);
-	ParticleEmitterEditor::Draw(projectManager);
+	EffectEditor::Draw(projectManager);
 	AnimationGraphEditor::Draw(projectManager);
 	AudioAssetEditor::Draw(projectManager);
 	Sprite2DEditor::DrawWindows(projectManager);

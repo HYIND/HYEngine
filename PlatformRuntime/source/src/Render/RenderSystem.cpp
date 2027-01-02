@@ -1,6 +1,6 @@
 #include "Render/Systems/RenderSystem.h"
 #include "Components/UIView.h"
-#include "Render/Systems/ParticleSystem.h"
+#include "Render/Systems/EffectSystem.h"
 #include "CommonComponent.h"
 #include "PlatformRuntimeComponents.h"
 #include "ECSCore/World.h"
@@ -16,7 +16,7 @@
 
 using namespace Render;
 
-std::vector<std::string> RenderableBaseModule::FieldName = { "model", "light", "sprite", "animatedimage", "laserbeam", "particle", "skybox" };
+std::vector<std::string> RenderableBaseModule::FieldName = { "model", "light", "sprite", "animatedimage", "laserbeam", "particle", "effect", "skybox" };
 
 RenderableBaseModule::RenderableBaseModule(World* world) :_world(world) {}
 
@@ -85,10 +85,10 @@ bool RenderableBaseModule::SetVisiable(const Entity& entity, const std::string& 
 	{
 		comp = entity.tryGetComponent<LaserBeamEmitter>();
 	}
-	else if (field == "particle")
+	else if (field == "particle" || field == "effect")
 	{
-		// 粒子不是实体上的组件（由 ParticleSystem 按发射器存放）：控制这个发射器的粒子渲不渲染，模拟照常进行
-		auto* emitter = entity.tryGetComponent<ParticleEmitter>();
+		// 粒子不是实体上的组件（由 EffectSystem 按发射器存放）：控制这个发射器的粒子渲不渲染，模拟照常进行
+		auto* emitter = entity.tryGetComponent<EffectComponent>();
 		if (!emitter)
 			return false;
 		emitter->visible = value;
@@ -182,8 +182,7 @@ void RenderSystem::postUpdate(float deltaTime)
 
 			tasks.push_back(submit(LogicRenderSection::Model, [&, maincamera] {ProcessModel(framebuffer3D, maincamera); }));
 			tasks.push_back(submit(LogicRenderSection::Light, [&, maincamera] {ProcessLight(framebuffer3D, maincamera); }));
-			tasks.push_back(submit(LogicRenderSection::Particle, [&, maincamera] {ProcessParticle(framebuffer3D, maincamera); }));
-			tasks.push_back(submit(LogicRenderSection::LaserBeam, [&, maincamera] {ProcessLaserBeam(framebuffer3D, maincamera); }));
+			tasks.push_back(submit(LogicRenderSection::Effect, [&, maincamera] {ProcessEffects(framebuffer3D, maincamera); }));
 			tasks.push_back(submit(LogicRenderSection::Skybox, [&, maincamera] {ProcessSkybox(framebuffer3D, maincamera); }));
 			tasks.push_back(submit(LogicRenderSection::DDGIVolume, [&, maincamera] {ProcessDDGIVolume(framebuffer3D, maincamera); }));
 			tasks.push_back(submit(LogicRenderSection::SyncCamera, [&, maincamera] {SyncGLCamera(framebuffer3D, maincamera); }));
@@ -937,49 +936,21 @@ void RenderSystem::ProcessLight(std::shared_ptr<Render::Render3DFrameData> frame
 	framebuffer->Scene3D_Contexts.append_range(temp);
 }
 
-void RenderSystem::ProcessParticle(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera)
+void RenderSystem::ProcessEffects(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera)
 {
-	auto particleSystem = m_world->getSystem<ParticleSystem>();
-	if (!particleSystem)
+	auto effectSystem = m_world->getSystem<EffectSystem>();
+	if (!effectSystem)
 		return;
 
-	// 整帧粒子只读数据由 ParticleSystem::update 生成，这里只包一层交给渲染
-	auto frame = particleSystem->GetFrameData();
-	if (!frame || frame->batches.empty())
-		return;
-
-	auto renderdata = std::make_shared<VKRenderContext::ParticleBatchRenderData>();
-	renderdata->frame = std::move(frame);
-
-	auto context = std::make_shared<VKRenderContext::RenderContext>();
-	context->type = VKRenderContext::RenderContextType::ParticleBatch;
-	context->data = std::move(renderdata);
-
-	LockGuard guard(_Scene3D_SpinLock);
-	framebuffer->Scene3D_Contexts.push_back(std::move(context));
-}
-
-void RenderSystem::ProcessLaserBeam(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera)
-{
-	auto views = m_world->getViewWith<LaserBeamEmitter, Transform>();
-	std::vector<std::shared_ptr<VKRenderContext::RenderContext>> temp;
-	temp.reserve(views.size());
-	for (auto [entity, emitter, transform] : views)
+	const glm::vec3 eye(m_world->GetWorldMatrixCached(maincamera)[3]);
+	for (auto& frame : effectSystem->CollectFrames(eye))
 	{
-		if (!emitter.visible || !emitter.visible || !emitter.properties)
+		auto context = VKRenderContext::MakeEffectContext(std::move(frame));
+		if (!context)
 			continue;
-
-		auto renderdata = std::make_shared<VKRenderContext::EffectRenderData>();
-		renderdata->properties = emitter.properties;
-
-		auto context = std::make_shared<VKRenderContext::RenderContext>();
-		context->type = VKRenderContext::RenderContextType::Effect;
-		context->data = renderdata;
-
-		temp.emplace_back(std::move(context));
+		LockGuard guard(_Scene3D_SpinLock);
+		framebuffer->Scene3D_Contexts.push_back(std::move(context));
 	}
-	LockGuard guard(_Scene3D_SpinLock);
-	framebuffer->Scene3D_Contexts.append_range(temp);
 }
 
 void RenderSystem::ProcessSkybox(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera)

@@ -140,6 +140,12 @@
     <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticModel.h">
       <Filter>头文件\VulkanRenderEngine\Base</Filter>
     </ClInclude>
+    <ClInclude Include="source\include\VulkanRenderEngine\Base\EffectMaterial.h">
+      <Filter>头文件\VulkanRenderEngine\Base</Filter>
+    </ClInclude>
+    <ClInclude Include="source\include\VulkanRenderEngine\Base\EffectFrameData.h">
+      <Filter>头文件\VulkanRenderEngine\Base</Filter>
+    </ClInclude>
     <ClInclude Include="source\include\VulkanRenderEngine\Base\Particle.h">
       <Filter>头文件\VulkanRenderEngine\Base</Filter>
     </ClInclude>

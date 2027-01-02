@@ -341,24 +341,19 @@ private:
 	friend AssetStroageHelper;
 };
 
-// 粒子发射器资产：纯虚拟资产（没有物理源文件），和 MaterialAsset 一样只持有一份数据
-// （这里是 EmitterParams），编辑器/组件通过 GetEmitterParams/SetEmitterParams 读写它。
-// 组件（ParticleEmitter）引用这份资产时，是把 EmitterParams "克隆"一份进组件自己的
-// emitterParams 字段（类似实例化一次 prefab），不是每帧都读资产——这样 ParticleSystem
-// 的运行时热路径完全不用变。资产改了之后，已经引用它的实体需要重新套用（拖拽/刷新按钮）
-// 才能同步，这点和 RenderStaticModel 的贴图覆盖、材质球覆盖是同一套语义。
-class HY_ENGINE_API ParticleEmitterAsset : public AssetObject
+// Each instance copies the definition. Model and material dependencies resolve on demand.
+class HY_ENGINE_API EffectAsset : public AssetObject
 {
 public:
-	ParticleEmitterAsset();
-	virtual ~ParticleEmitterAsset() = default;
+	EffectAsset();
+	virtual ~EffectAsset() = default;
 
-	EmitterParams GetEmitterParams() const;
-	void SetEmitterParams(const EmitterParams& params);
+	EffectDefinition GetDefinition() const;
+	void SetDefinition(const EffectDefinition& params);
 
 private:
 	mutable std::mutex _mutex;
-	EmitterParams _params;
+	EffectDefinition _params;
 	friend AssetStroage;
 	friend AssetStroageHelper;
 };

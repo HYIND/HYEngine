@@ -184,7 +184,8 @@
     <ClInclude Include="source\include\Render\Components\Sprite.h" />
     <ClInclude Include="source\include\Render\Systems\AnimationSystem.h" />
     <ClInclude Include="source\include\Render\Systems\LaserBeamSystem.h" />
-    <ClInclude Include="source\include\Render\Systems\ParticleSystem.h" />
+    <ClInclude Include="source\include\Render\EffectGeometryBuilder.h" />
+    <ClInclude Include="source\include\Render\Systems\EffectSystem.h" />
     <ClInclude Include="source\include\Render\Systems\RenderSystem.h" />
   </ItemGroup>
   <ItemGroup>
@@ -212,7 +213,8 @@
     <ClCompile Include="source\src\RenderEngine\RenderFrameData.cpp" />
     <ClCompile Include="source\src\Render\AnimationSystem.cpp" />
     <ClCompile Include="source\src\Render\LaserBeamSystem.cpp" />
-    <ClCompile Include="source\src\Render\ParticleSystem.cpp" />
+    <ClCompile Include="source\src\Render\EffectGeometryBuilder.cpp" />
+    <ClCompile Include="source\src\Render\EffectSystem.cpp" />
     <ClCompile Include="source\src\Render\RenderSystem.cpp" />
     <ClCompile Include="source\src\Render\Render2DResourceSystem.cpp" />
   </ItemGroup>

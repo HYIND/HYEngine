@@ -1,6 +1,6 @@
 ﻿#include "Project/AssetObject.h"
 #include "Project/AssetStroage.h"
-#include "SceneCodec/ParticleEmitterParamsCodec.h"
+#include "SceneCodec/EffectCodec.h"
 #include "VulkanRenderEngine/General/HDRIEnvironment.h"
 #include <iostream>
 #include <format>
@@ -396,14 +396,14 @@ AnimationClipAsset::~AnimationClipAsset() { _animationClip.reset(); }
 
 std::shared_ptr<AnimationClip> AnimationClipAsset::AsAnimationClip() { return _animationClip; }
 
-ParticleEmitterAsset::ParticleEmitterAsset() { _type = AssetType::ParticleEmitter; }
+EffectAsset::EffectAsset() { _type = AssetType::Effect; }
 
-EmitterParams ParticleEmitterAsset::GetEmitterParams() const
+EffectDefinition EffectAsset::GetDefinition() const
 {
-	EmitterParams copy;
+	EffectDefinition copy;
 	{
 		std::lock_guard lock(_mutex);
-		copy.CopyFrom(_params);
+		copy = _params;
 	}
 
 	// 磁盘/编码里的渲染器槛位只存 materialGuid/modelGuid 字符串；真正的 material/model 指针在这里
@@ -421,7 +421,7 @@ EmitterParams ParticleEmitterAsset::GetEmitterParams() const
 				auto asset = storage->LoadAsset(guid);
 				return asset ? asset->AsMaterial() : nullptr;
 			};
-		NParticleEmitterParamsCodec::ResolveRendererAssets(copy, resolveModel, resolveMaterial);
+		NEffectCodec::ResolveRendererAssets(copy, resolveModel, resolveMaterial);
 	}
 
 	return copy;
@@ -519,10 +519,10 @@ void HdrEnvironmentAsset::InvalidateEnvironment()
 	_environment.reset();
 }
 
-void ParticleEmitterAsset::SetEmitterParams(const EmitterParams& params)
+void EffectAsset::SetDefinition(const EffectDefinition& params)
 {
 	std::lock_guard lock(_mutex);
-	_params.CopyFrom(params);
+	_params = params;
 }
 
 AnimationGraphAsset::AnimationGraphAsset() { _type = AssetType::AnimationGraph; }

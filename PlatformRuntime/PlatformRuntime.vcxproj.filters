@@ -162,7 +162,10 @@
     <ClInclude Include="source\include\Render\Systems\LaserBeamSystem.h">
       <Filter>头文件\Render\Systems</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\Render\Systems\ParticleSystem.h">
+    <ClInclude Include="source\include\Render\EffectGeometryBuilder.h">
+      <Filter>头文件\Render\Systems</Filter>
+    </ClInclude>
+    <ClInclude Include="source\include\Render\Systems\EffectSystem.h">
       <Filter>头文件\Render\Systems</Filter>
     </ClInclude>
     <ClInclude Include="source\include\Render\Systems\RenderSystem.h">
@@ -219,7 +222,10 @@
     <ClCompile Include="source\src\Render\LaserBeamSystem.cpp">
       <Filter>源文件\Render</Filter>
     </ClCompile>
-    <ClCompile Include="source\src\Render\ParticleSystem.cpp">
+    <ClCompile Include="source\src\Render\EffectGeometryBuilder.cpp">
+      <Filter>源文件\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="source\src\Render\EffectSystem.cpp">
       <Filter>源文件\Render</Filter>
     </ClCompile>
     <ClCompile Include="source\src\Render\RenderSystem.cpp">

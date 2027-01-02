@@ -85,13 +85,13 @@
     <ClInclude Include="source\include\MaterialPreview.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\ParticleEmitterEditor.h">
+    <ClInclude Include="source\include\EffectEditor.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="source\include\AnimationGraphEditor.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\ParticleEmitterPreview.h">
+    <ClInclude Include="source\include\EffectPreview.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="source\include\AssetImportPopup.h">
@@ -233,13 +233,13 @@
     <ClCompile Include="source\src\MaterialPreview.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="source\src\ParticleEmitterEditor.cpp">
+    <ClCompile Include="source\src\EffectEditor.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="source\src\AnimationGraphEditor.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="source\src\ParticleEmitterPreview.cpp">
+    <ClCompile Include="source\src\EffectPreview.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="source\src\AssetImportPopup.cpp">

@@ -252,7 +252,7 @@ static void RegisterAllComponents()
     PropertiesHelper::RegisterComponent<RenderStaticModel>();
     PropertiesHelper::RegisterComponent<RenderSkinnedModel>();
     PropertiesHelper::RegisterComponent<AnimationController>();
-    PropertiesHelper::RegisterComponent<ParticleEmitter>();
+    PropertiesHelper::RegisterComponent<EffectComponent>();
     PropertiesHelper::RegisterComponent<Script>();
     PropertiesHelper::RegisterComponent<UIView>();
     PropertiesHelper::RegisterComponent<TagCurrentControl>();
@@ -375,4 +375,104 @@ void PropertiesHelper::SetNextPropertyFieldWidth(float maxWidth, float fraction)
 {
     const float availableWidth = ImGui::GetContentRegionAvail().x;
     ImGui::SetNextItemWidth(std::min(maxWidth, availableWidth * fraction));
+}
+
+namespace
+{
+	template<class T, class Draw>
+	bool DrawEffectList(const char* label, std::vector<T>& list, Draw draw)
+	{
+		bool changed = false;
+		ImGui::PushID(label);
+		ImGui::SeparatorText(label);
+		if (ImGui::SmallButton("+ Add"))
+		{
+			list.emplace_back();
+			changed = true;
+		}
+		for (size_t i = 0; i < list.size(); ++i)
+		{
+			ImGui::PushID(int(i));
+			auto& item = list[i];
+			changed |= ImGui::Checkbox("##enabled", &item.enabled);
+			ImGui::SameLine();
+			const char* title = label;
+			if constexpr (std::is_same_v<T, ParticleEmitter>) title = item.name.c_str();
+			bool open = ImGui::TreeNodeEx("entry", i == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0, "%zu  %s", i + 1, title);
+			ImGui::SameLine();
+			bool up = ImGui::SmallButton("Up") && i > 0;
+			ImGui::SameLine();
+			bool down = ImGui::SmallButton("Down") && i + 1 < list.size();
+			ImGui::SameLine();
+			bool copy = ImGui::SmallButton("Copy");
+			ImGui::SameLine();
+			bool erase = ImGui::SmallButton("Delete");
+			if (open)
+			{
+				changed |= draw(item);
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+			if (erase) list.erase(list.begin() + i);
+			else if (copy) list.insert(list.begin() + i + 1, T(item));
+			else if (up) std::swap(item, list[i - 1]);
+			else if (down) std::swap(item, list[i + 1]);
+			else continue;
+			changed = true;
+			break;
+		}
+		ImGui::PopID();
+		return changed;
+	}
+}
+
+bool PropertiesHelper::DrawEffectDefinition(EffectDefinition& definition, ProjectManager* manager)
+{
+	return DrawEffectList("Emitters", definition.emitters, [&](ParticleEmitter& e) {
+		char name[256]{};
+		strncpy_s(name, e.name.c_str(), _TRUNCATE);
+		bool changed = ImGui::InputText("Name", name, sizeof(name));
+		if (changed) e.name = name;
+		changed |= ImGui::DragFloat3("Offset", &e.offset.x, .01f);
+		changed |= ImGui::DragFloat("Delay (s)", &e.delay, .01f, 0, 3600);
+		changed |= ImGui::DragFloat("Duration (s)", &e.duration, .01f, 0, 3600);
+		if (e.duration > 0) changed |= ImGui::Checkbox("Loop", &e.loop);
+		else ImGui::TextDisabled("0 = no time limit");
+		changed |= ImGui::Checkbox("Single source (follow entity)", &e.single);
+		if (!e.single && ImGui::TreeNode("Particle simulation"))
+		{
+			changed |= DrawParticleEmitterParams(e.particles);
+			ImGui::TreePop();
+		}
+		changed |= DrawEffectList("Modules", e.modules, [](EffectModule& m) {
+			int kind = int(m.kind);
+			bool edit = ImGui::Combo("Update", &kind, "Acceleration\0Drag\0Spin (rad/s)\0Scale rate\0Fade rate\0");
+			m.kind = EffectModuleKind(kind);
+			if (m.kind == EffectModuleKind::Acceleration || m.kind == EffectModuleKind::Spin)
+				edit |= ImGui::DragFloat3("Vector", &m.vector.x, .01f);
+			else edit |= ImGui::DragFloat("Rate", &m.amount, .01f, -100, 100);
+			return edit;
+		});
+		changed |= DrawEffectList("Renderers", e.renderers, [&](EffectRenderer& r) {
+			int kind = int(r.kind);
+			bool edit = ImGui::Combo("Output", &kind, "Billboard / Mesh\0Beam\0Lightning\0Helix\0Ring\0");
+			r.kind = EffectRendererKind(kind);
+			edit |= ImGui::ColorEdit3("Tint", &r.tint.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
+			if (kind)
+			{
+				if (std::holds_alternative<ParticleMeshRenderer>(r.renderer)) r.renderer = ParticleBillboardRenderer{};
+				if (r.kind != EffectRendererKind::Ring) edit |= ImGui::DragFloat3("Local end", &r.end.x, .01f);
+				edit |= ImGui::DragFloat("Width", &r.width, .005f, .001f, 100);
+				if (r.kind != EffectRendererKind::Beam)
+				{
+					edit |= ImGui::DragFloat("Radius / amplitude", &r.radius, .005f, 0, 100);
+					edit |= ImGui::DragInt("Segments", &r.segments, 1, 3, 512);
+				}
+				if (r.kind == EffectRendererKind::Coil) edit |= ImGui::DragFloat("Turns", &r.turns, .1f);
+			}
+			edit |= DrawEffectRenderer(r, manager);
+			return edit;
+		});
+		return changed;
+	});
 }

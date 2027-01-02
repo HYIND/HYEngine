@@ -5,7 +5,7 @@
 #include "VulkanRenderEngine/General/HDRIEnvironment.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
-#include "VulkanRenderEngine/Base/Particle.h"
+#include "VulkanRenderEngine/Base/EffectFrameData.h"
 #include "VulkanRenderEngine/Base/Effect.h"
 #include "VulkanRenderEngine/Base/Material.h"
 // 预览路径要用真正的 camera_compData（而不是手抄一份字节布局），这个 struct 定义在这里
@@ -129,86 +129,49 @@ EffectPass::EffectPass(
 {
 	_instanceBuffer = std::make_shared<StorageBlock>();
 
-	// ---------------- 加色管线（顺序无关，直接叠到场景色） ----------------
+	// Both vertex layouts share the same material, depth and blend contract.
+	for (bool dynamic : { false, true })
 	{
-		GraphicsPipelineConfig config;
-		config.vertexPath = vertexShaderPath;
-		config.fragmentPath = colorParticleFragmentShaderPath;
+		auto& pipelines = dynamic ? _dynamicPipelines : _staticPipelines;
+		auto create = [&](GraphicsPipeline& pipeline, const std::string& fragment, bool oit, bool material)
+			{
+				GraphicsPipelineConfig config;
+				config.vertexPath = dynamic ? "shader/effect/dynamic_mesh.vs" : vertexShaderPath;
+				config.fragmentPath = fragment;
+				if (dynamic)
+				{
+					config.AddVertexInputBindingDescription(vk::VertexInputBindingDescription()
+						.setBinding(0).setStride(sizeof(EffectVertex)).setInputRate(vk::VertexInputRate::eVertex));
+					auto attribute = [&](uint32_t location, vk::Format format, uint32_t offset)
+						{
+							config.AddVertexInputAttributeDescription(vk::VertexInputAttributeDescription()
+								.setBinding(0).setLocation(location).setFormat(format).setOffset(offset));
+						};
+					attribute(0, vk::Format::eR32G32B32Sfloat, offsetof(EffectVertex, position));
+					attribute(1, vk::Format::eR32G32Sfloat, offsetof(EffectVertex, uv));
+					attribute(2, vk::Format::eR32G32B32A32Sfloat, offsetof(EffectVertex, color));
+				}
+				else
+					AddParticleVertexInput(config);
 
-		AddParticleVertexInput(config);
-
-		config.AddColorAttachment(vk::Format::eR16G16B16A16Sfloat, MakeAdditiveBlend());
-		config.SetDepthStencilAttachmentFormat(vk::Format::eD24UnormS8Uint);
-		config.SetDepthTest(true, false, vk::CompareOp::eLess);		// 测深度但不写深度
-		config.SetCullMode(vk::CullModeFlagBits::eNone);			// 粒子双面可见
-		config.SetTopology(vk::PrimitiveTopology::eTriangleList);
-		config.AddCameraUnifromDataBinding();
-		config.AddStorageBuffer(0);
-
-		if (config.Validate())
-			_additiveColorShader.Create(config);
-	}
-
-	{
-		GraphicsPipelineConfig config;
-		config.vertexPath = vertexShaderPath;
-		config.fragmentPath = materialParticleFragmentShaderPath;
-
-		AddParticleVertexInput(config);
-
-		config.AddColorAttachment(vk::Format::eR16G16B16A16Sfloat, MakeAdditiveBlend());
-		config.SetDepthStencilAttachmentFormat(vk::Format::eD24UnormS8Uint);
-		config.SetDepthTest(true, false, vk::CompareOp::eLess);
-		config.SetCullMode(vk::CullModeFlagBits::eNone);
-		config.SetTopology(vk::PrimitiveTopology::eTriangleList);
-		config.AddCameraUnifromDataBinding();
-		config.AddStorageBuffer(0);
-		config.AddBindlessMaterialTextureBinding();					// set 2：材质 SSBO + 非 uniform 贴图数组
-
-		if (config.Validate())
-			_additiveMaterialShader.Create(config);
-	}
-
-	// ---------------- OIT 累积管线（两张附件：accum + reveal） ----------------
-	{
-		GraphicsPipelineConfig config;
-		config.vertexPath = vertexShaderPath;
-		config.fragmentPath = oitColorParticleFragmentShaderPath;
-
-		AddParticleVertexInput(config);
-
-		config.AddColorAttachment(vk::Format::eR16G16B16A16Sfloat, MakeOitAccumBlend());
-		config.AddColorAttachment(vk::Format::eR16Sfloat, MakeOitRevealBlend());
-		config.SetDepthStencilAttachmentFormat(vk::Format::eD24UnormS8Uint);
-		config.SetDepthTest(true, false, vk::CompareOp::eLess);
-		config.SetCullMode(vk::CullModeFlagBits::eNone);
-		config.SetTopology(vk::PrimitiveTopology::eTriangleList);
-		config.AddCameraUnifromDataBinding();
-		config.AddStorageBuffer(0);
-
-		if (config.Validate())
-			_oitColorShader.Create(config);
-	}
-
-	{
-		GraphicsPipelineConfig config;
-		config.vertexPath = vertexShaderPath;
-		config.fragmentPath = oitMaterialParticleFragmentShaderPath;
-
-		AddParticleVertexInput(config);
-
-		config.AddColorAttachment(vk::Format::eR16G16B16A16Sfloat, MakeOitAccumBlend());
-		config.AddColorAttachment(vk::Format::eR16Sfloat, MakeOitRevealBlend());
-		config.SetDepthStencilAttachmentFormat(vk::Format::eD24UnormS8Uint);
-		config.SetDepthTest(true, false, vk::CompareOp::eLess);
-		config.SetCullMode(vk::CullModeFlagBits::eNone);
-		config.SetTopology(vk::PrimitiveTopology::eTriangleList);
-		config.AddCameraUnifromDataBinding();
-		config.AddStorageBuffer(0);
-		config.AddBindlessMaterialTextureBinding();
-
-		if (config.Validate())
-			_oitMaterialShader.Create(config);
+				config.AddColorAttachment(vk::Format::eR16G16B16A16Sfloat, oit ? MakeOitAccumBlend() : MakeAdditiveBlend());
+				if (oit)
+					config.AddColorAttachment(vk::Format::eR16Sfloat, MakeOitRevealBlend());
+				config.SetDepthStencilAttachmentFormat(vk::Format::eD24UnormS8Uint);
+				config.SetDepthTest(true, false, vk::CompareOp::eLess);
+				config.SetCullMode(vk::CullModeFlagBits::eNone);
+				config.SetTopology(vk::PrimitiveTopology::eTriangleList);
+				config.AddCameraUnifromDataBinding();
+				config.AddStorageBuffer(0);
+				if (material)
+					config.AddBindlessMaterialTextureBinding();
+				if (config.Validate())
+					pipeline.Create(config);
+			};
+		create(pipelines.additiveColor, colorParticleFragmentShaderPath, false, false);
+		create(pipelines.additiveMaterial, materialParticleFragmentShaderPath, false, true);
+		create(pipelines.oitColor, oitColorParticleFragmentShaderPath, true, false);
+		create(pipelines.oitMaterial, oitMaterialParticleFragmentShaderPath, true, true);
 	}
 
 	// ---------------- OIT 合成管线（全屏三角形，无顶点输入） ----------------
@@ -240,7 +203,7 @@ EffectPass::~EffectPass() = default;
 
 bool EffectPass::ShouldExecute(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
-	for (auto& frame : state.objects.sceneStaticRenderData.particleFrames)
+	for (auto& frame : state.objects.sceneStaticRenderData.effectFrames)
 	{
 		if (frame && !frame->batches.empty())
 			return true;
@@ -361,6 +324,83 @@ void EffectPass::EnsureUnitMeshesRegistered()
 	_unitMeshRegistered = (_quadIndexCount > 0 && _sphereIndexCount > 0 && _cubeIndexCount > 0);
 }
 
+// Runtime and editor preview resolve the same geometry and use the same GPU layout.
+void EffectPass::ResolveSubDraws(const EffectDrawState& state, const EffectMeshRange* dynamicRange, std::vector<SubDraw>& draws)
+{
+	draws.clear();
+	switch (state.geometry)
+	{
+	case EffectGeometry::DynamicMesh:
+		if (dynamicRange)
+			draws.push_back({ dynamicRange->indexCount, dynamicRange->firstIndex, dynamicRange->vertexOffset, &state.material, dynamicRange->radius });
+		break;
+	case EffectGeometry::Sprite:
+		if (_quadIndexCount)
+			draws.push_back({ _quadIndexCount, _quadFirstIndex, _quadVertexOffset, &state.material, _quadRadius });
+		break;
+	case EffectGeometry::Cube:
+		if (_cubeIndexCount)
+			draws.push_back({ _cubeIndexCount, _cubeFirstIndex, _cubeVertexOffset, &state.material, _cubeRadius });
+		break;
+	case EffectGeometry::Sphere:
+		if (_sphereIndexCount)
+			draws.push_back({ _sphereIndexCount, _sphereFirstIndex, _sphereVertexOffset, &state.material, _sphereRadius });
+		break;
+	case EffectGeometry::Model:
+		if (!state.model)
+			break;
+		if (const ModelGeometry* geometry = GetModelGeometry(state.model))
+		{
+			const auto& meshes = state.model->GetMeshInfos();
+			for (const auto& sub : geometry->subMeshes)
+			{
+				const auto* material = sub.meshInfoIndex < meshes.size() ? &meshes[sub.meshInfoIndex].material : nullptr;
+				draws.push_back({ sub.indexCount, sub.firstIndex, sub.vertexOffset, material, geometry->localRadius });
+			}
+		}
+		break;
+	}
+}
+
+static ParticleInstance PackInstance(const EffectInstance& src, uint32_t mask, uint32_t flags, uint32_t materialIndex)
+{
+	ParticleInstance dst{};
+	dst.position = src.position;
+	dst.effect = src.effect;
+	dst.extentX = src.scale.x;
+	dst.extentY = src.scale.y;
+	dst.mask = mask;
+	dst.flags = flags;
+	dst.color = glm::vec4(src.color, src.opacity);
+	dst.scale = src.scale;
+	dst.materialIndex = materialIndex;
+	dst.rotation = glm::vec4(src.rotation.x, src.rotation.y, src.rotation.z, src.rotation.w);
+	return dst;
+}
+
+void EffectPass::DynamicBuffers::Upload(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, const EffectGeometryStream& stream)
+{
+	if (stream.Indices().empty())
+		return;
+
+	auto upload = [&](auto& buffer, auto data, BufferUsage read)
+		{
+			using Block = typename std::decay_t<decltype(buffer)>::element_type;
+			if (!buffer)
+				buffer = std::make_shared<Block>();
+			const uint64_t bytes = data.size_bytes();
+			const auto capacity = buffer->GetSize();
+			if (bytes > capacity)
+				buffer->SetSizeAsync(cmd, std::max<uint64_t>(bytes, capacity + capacity / 2), false);
+			else
+				buffer->Barrier(cmd, read, BufferUsage::TransferWrite);
+			buffer->WriteDataAsync(cmd, data.data(), bytes);
+			buffer->Barrier(cmd, BufferUsage::TransferWrite, read);
+		};
+	upload(vertices, stream.Vertices(), BufferUsage::VertexAttributeRead);
+	upload(indices, stream.Indices(), BufferUsage::IndexRead);
+}
+
 void EffectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state)
 {
 	auto& drawGroups = registry.Get<std::vector<DrawGroup>>("Groups");
@@ -393,17 +433,9 @@ void EffectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderStat
 		};
 
 	// 一个批次 = 渲染参数相同的一段连续粒子。网格区间 / 材质下标 / 剔除都按批次做，不再逐粒子分类
-	struct SubDraw
-	{
-		uint32_t indexCount = 0;
-		uint32_t firstIndex = 0;
-		int32_t vertexOffset = 0;
-		const std::shared_ptr<Material>* material = nullptr;
-		float localRadius = 0.0f;
-	};
 	struct PendingGroup
 	{
-		const ParticleRenderParticle* source = nullptr;
+		const EffectInstance* source = nullptr;
 		uint32_t count = 0;
 		uint32_t mask = 0;
 		uint32_t flags = 0;
@@ -411,53 +443,23 @@ void EffectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderStat
 		DrawGroup group;
 	};
 
+	_geometryScratch.Clear();
 	std::vector<PendingGroup> pending;
 	std::vector<SubDraw> subDraws;
-	for (auto& frame : state.objects.sceneStaticRenderData.particleFrames)
+	for (auto& frame : state.objects.sceneStaticRenderData.effectFrames)
 	{
 		if (!frame)
 			continue;
 
-		for (const ParticleRenderBatch& batch : frame->batches)
+		const auto base = _geometryScratch.Append(frame->geometry);
+		for (const EffectDrawBatch& batch : frame->batches)
 		{
-			if (batch.particleCount == 0 || batch.firstParticle + batch.particleCount > frame->particles.size())
+			if (!batch.ValidFor(frame->instances.size()))
 				continue;
 
-			const ParticleRenderInfo& renderInfo = batch.renderInfo;
-			subDraws.clear();
-			if (!renderInfo.mesh)
-			{
-				if (_quadIndexCount > 0)
-					subDraws.push_back(SubDraw{ _quadIndexCount, _quadFirstIndex, _quadVertexOffset, &renderInfo.material, _quadRadius });
-			}
-			else
-			{
-				switch (renderInfo.meshType)
-				{
-				case ParticleMeshType::Cube:
-					if (_cubeIndexCount > 0)
-						subDraws.push_back(SubDraw{ _cubeIndexCount, _cubeFirstIndex, _cubeVertexOffset, &renderInfo.material, _cubeRadius });
-					break;
-				case ParticleMeshType::Sphere:
-					if (_sphereIndexCount > 0)
-						subDraws.push_back(SubDraw{ _sphereIndexCount, _sphereFirstIndex, _sphereVertexOffset, &renderInfo.material, _sphereRadius });
-					break;
-				case ParticleMeshType::Custom:
-					if (const ModelGeometry* geometry = GetModelGeometry(renderInfo.model))
-					{
-						// 材质从模型现取：这一帧的 renderInfo 持有模型，指针在本帧内有效
-						auto& meshInfos = renderInfo.model->GetMeshInfos();
-						for (auto& subMesh : geometry->subMeshes)
-						{
-							const std::shared_ptr<Material>* material = subMesh.meshInfoIndex < meshInfos.size() ? &meshInfos[subMesh.meshInfoIndex].material : nullptr;
-							subDraws.push_back(SubDraw{ subMesh.indexCount, subMesh.firstIndex, subMesh.vertexOffset, material, geometry->localRadius });
-						}
-					}
-					break;
-				default:
-					break;
-				}
-			}
+			const EffectDrawState& renderInfo = batch.state;
+			const auto* range = frame->geometry.Find(renderInfo.dynamicMesh) ? _geometryScratch.Find(uint64_t(base) + renderInfo.dynamicMesh) : nullptr;
+			ResolveSubDraws(renderInfo, range, subDraws);
 			if (subDraws.empty())
 				continue;
 
@@ -470,14 +472,14 @@ void EffectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderStat
 			if (!state.camera.frustum.IsAABBOnFrustum(bounds))
 				continue;
 
-			const bool alphaBlend = batch.blendMode == ParticleBlendMode::AlphaBlend;
+			const bool alphaBlend = batch.state.blendMode == EffectBlendMode::AlphaBlend;
 			for (auto& subDraw : subDraws)
 			{
 				PendingGroup group;
-				group.source = frame->particles.data() + batch.firstParticle;
-				group.count = batch.particleCount;
+				group.source = frame->instances.data() + batch.firstInstance;
+				group.count = batch.instanceCount;
 				group.mask = static_cast<uint32_t>(renderInfo.mask);
-				group.flags = renderInfo.mesh ? PARTICLE_FLAG_MESH : 0u;
+				group.flags = renderInfo.geometry != EffectGeometry::Sprite ? PARTICLE_FLAG_MESH : 0u;
 
 				uint32_t materialIndex = 0;
 				const bool hasMaterial = subDraw.material && resolveMaterialIndex(*subDraw.material, materialIndex);
@@ -487,9 +489,10 @@ void EffectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderStat
 					group.flags |= PARTICLE_FLAG_MATERIAL;
 				}
 
+				group.group.dynamicMesh = renderInfo.geometry == EffectGeometry::DynamicMesh;
 				group.group.material = hasMaterial;
 				group.group.alphaBlend = alphaBlend;
-				group.group.instanceCount = batch.particleCount;
+				group.group.instanceCount = batch.instanceCount;
 				group.group.indexCount = subDraw.indexCount;
 				group.group.firstIndex = subDraw.firstIndex;
 				group.group.vertexOffset = subDraw.vertexOffset;
@@ -505,7 +508,7 @@ void EffectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderStat
 	//（材质下标是逐实例的，不同材质可以在同一次绘制里）
 	auto drawKey = [](const PendingGroup& g)
 		{
-			return std::make_tuple(g.group.alphaBlend, g.group.material, g.group.indexCount, g.group.firstIndex, g.group.vertexOffset);
+			return std::make_tuple(g.group.alphaBlend, g.group.dynamicMesh, g.group.material, g.group.indexCount, g.group.firstIndex, g.group.vertexOffset);
 		};
 	std::sort(pending.begin(), pending.end(), [&](const PendingGroup& a, const PendingGroup& b) { return drawKey(a) < drawKey(b); });
 
@@ -518,7 +521,7 @@ void EffectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderStat
 		if (!drawGroups.empty())
 		{
 			DrawGroup& last = drawGroups.back();
-			const bool sameDraw = last.alphaBlend == group.group.alphaBlend && last.material == group.group.material
+			const bool sameDraw = last.dynamicMesh == group.group.dynamicMesh && last.alphaBlend == group.group.alphaBlend && last.material == group.group.material
 				&& last.indexCount == group.group.indexCount && last.firstIndex == group.group.firstIndex && last.vertexOffset == group.group.vertexOffset
 				&& last.firstInstance + last.instanceCount == group.group.firstInstance;
 			if (sameDraw)
@@ -538,18 +541,7 @@ void EffectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderStat
 			ParticleInstance* dst = _instanceScratch.data() + group.group.firstInstance;
 			for (uint32_t i = 0; i < group.count; ++i)
 			{
-				const ParticleRenderParticle& particle = group.source[i];
-				ParticleInstance& instance = dst[i];
-				instance.position = particle.position;
-				instance.extentX = particle.scale.x;
-				instance.extentY = particle.scale.y;
-				instance.roll = 0.0f;
-				instance.mask = group.mask;
-				instance.flags = group.flags;
-				instance.color = glm::vec4(particle.color, particle.opacity);
-				instance.scale = particle.scale;
-				instance.materialIndex = group.materialIndex;
-				instance.rotation = glm::vec4(particle.rotation.x, particle.rotation.y, particle.rotation.z, particle.rotation.w);
+				dst[i] = PackInstance(group.source[i], group.mask, group.flags, group.materialIndex);
 			}
 		});
 
@@ -563,6 +555,8 @@ void EffectPass::FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderStat
 		_instanceBuffer->SetSizeAsync(cmd, grownBytes, false);
 	}
 	_instanceBuffer->WriteDataAsync(cmd, _instanceScratch.data(), requiredBytes);
+	_instanceBuffer->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::StorageRead);
+	_sceneBuffers.Upload(cmd, _geometryScratch);
 	cmd->SubmitNowAndWait();
 }
 
@@ -570,6 +564,7 @@ void EffectPass::DrawInstances(
 	const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
 	const std::vector<DrawGroup>& drawGroups,
 	const std::shared_ptr<StorageBlock>& instanceBuffer,
+	const DynamicBuffers& dynamicBuffers,
 	const std::shared_ptr<UniformBlock>& cameraCurUBO,
 	const std::shared_ptr<UniformBlock>& cameraPrevUBO,
 	vk::ImageView colorView, vk::ImageView depthView,
@@ -591,6 +586,39 @@ void EffectPass::DrawInstances(
 	auto vertexBlock = indirectManager->GetVertexBlock();
 	auto indexBlock = indirectManager->GetIndexBlock();
 
+	// A rendering scope can mix global model geometry and transient indexed geometry.
+	auto drawLayer = [&](bool oit)
+		{
+			bool bound = false;
+			bool boundDynamic = false;
+			for (const auto& group : drawGroups)
+			{
+				if (group.alphaBlend != oit)
+					continue;
+				auto& pipelines = group.dynamicMesh ? _dynamicPipelines : _staticPipelines;
+				auto& pipeline = oit
+					? (group.material ? pipelines.oitMaterial : pipelines.oitColor)
+					: (group.material ? pipelines.additiveMaterial : pipelines.additiveColor);
+				if (!pipeline.IsValid())
+					continue;
+				if (!bound || boundDynamic != group.dynamicMesh)
+				{
+					cmd->bindVertexBuffers(group.dynamicMesh ? dynamicBuffers.vertices : vertexBlock);
+					cmd->bindIndexBuffer(group.dynamicMesh ? dynamicBuffers.indices : indexBlock);
+					bound = true;
+					boundDynamic = group.dynamicMesh;
+				}
+
+				GraphicsBindingRecord binding;
+				binding.SetStorageBlock(instanceBuffer, 0);
+				binding.SetCameraUnifromData(cameraCurUBO, cameraPrevUBO);
+				if (group.material)
+					binding.SetBindlessMaterialTexture(indirectManager->GetMaterialSSBO(), BindlessTextureManager::Instance());
+				pipeline.Bind(cmd, binding);
+				cmd->drawIndexed(group.indexCount, group.instanceCount, group.firstIndex, group.vertexOffset, group.firstInstance);
+			}
+		};
+
 	DynamicViewport viewport(width, height);
 
 	// ---------------- AlphaBlend 粒子累积进 accum / reveal ----------------
@@ -608,27 +636,7 @@ void EffectPass::DrawInstances(
 
 		cmd->beginRendering(oitInfo);
 		cmd->setDynamicViewport(viewport);
-		cmd->bindVertexBuffers(vertexBlock);
-		cmd->bindIndexBuffer(indexBlock);
-
-		for (auto& group : drawGroups)
-		{
-			if (!group.alphaBlend)
-				continue;
-
-			GraphicsBindingRecord binding;
-			binding.SetStorageBlock(instanceBuffer, 0);
-			binding.SetCameraUnifromData(cameraCurUBO, cameraPrevUBO);
-			if (group.material)
-				binding.SetBindlessMaterialTexture(indirectManager->GetMaterialSSBO(), BindlessTextureManager::Instance());
-
-			if (group.material)
-				_oitMaterialShader.Bind(cmd, binding);
-			else
-				_oitColorShader.Bind(cmd, binding);
-
-			cmd->drawIndexed(group.indexCount, group.instanceCount, group.firstIndex, group.vertexOffset, group.firstInstance);
-		}
+		drawLayer(true);
 
 		cmd->endRendering();
 
@@ -663,27 +671,7 @@ void EffectPass::DrawInstances(
 		cmd->draw(3, 1, 0, 0);
 	}
 
-	cmd->bindVertexBuffers(vertexBlock);
-	cmd->bindIndexBuffer(indexBlock);
-
-	for (auto& group : drawGroups)
-	{
-		if (group.alphaBlend)
-			continue;
-
-		GraphicsBindingRecord binding;
-		binding.SetStorageBlock(instanceBuffer, 0);
-		binding.SetCameraUnifromData(cameraCurUBO, cameraPrevUBO);
-		if (group.material)
-			binding.SetBindlessMaterialTexture(indirectManager->GetMaterialSSBO(), BindlessTextureManager::Instance());
-
-		if (group.material)
-			_additiveMaterialShader.Bind(cmd, binding);
-		else
-			_additiveColorShader.Bind(cmd, binding);
-
-		cmd->drawIndexed(group.indexCount, group.instanceCount, group.firstIndex, group.vertexOffset, group.firstInstance);
-	}
+	drawLayer(false);
 
 	cmd->endRendering();
 }
@@ -713,7 +701,7 @@ void EffectPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::
 
 	// 正式渲染：颜色/深度在进这个 Pass 前已经被更早的 Pass（几何/光照/间接光等）填过内容，
 	// 这里只是叠加粒子，颜色/深度都不能清（clearColorTarget/clearDepthTarget 都传 false）
-	DrawInstances(cmd, drawGroups, _instanceBuffer, state.camera.curUBO, state.camera.prevUBO,
+	DrawInstances(cmd, drawGroups, _instanceBuffer, _sceneBuffers, state.camera.curUBO, state.camera.prevUBO,
 		targetColorBuffer->GetImageView(vk::ImageAspectFlagBits::eColor),
 		targetDepthBuffer->GetImageView(vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil),
 		state.framebuffer.width, state.framebuffer.height,
@@ -725,7 +713,7 @@ void EffectPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::
 
 // ============================================================
 //  预览专用：不进 RenderGraph，不碰正式游玩的 _instanceBuffer / drawGroups。
-//  给一份 ParticleFrameData（和运行时 ParticleSystem::GetFrameData() 拿到的结构完全一样）+
+//  给一份 EffectFrameData（和运行时 EffectSystem::GetFrameData() 拿到的结构完全一样）+
 //  一个简单摄像机 + 输出目标，同步画一帧。供粒子发射器资产编辑器的实时预览窗口调用。
 //  混合方式（Additive/OIT）和 Custom 网格几何解析都调用 DrawInstances / GetModelGeometry 复用
 //  正式渲染路径的那一份，不是另写一套简化逻辑——预览效果和游戏内严格一致。
@@ -766,8 +754,7 @@ namespace
 	}
 }
 
-bool EffectPass::RenderPreview(const ParticleFrameData& frameData, const ParticlePreviewCamera& camera, const std::shared_ptr<Texture2D>& output,
-	const ParticlePreviewEnvironment& environment, const ParticlePreviewPostProcess& postProcess)
+bool EffectPass::RenderPreview(const EffectFrameData& frameData, const ParticlePreviewCamera& camera, const std::shared_ptr<Texture2D>& output, const ParticlePreviewEnvironment& environment, const ParticlePreviewPostProcess& postProcess)
 {
 	if (!output || output->IsEmpty())
 		return false;
@@ -775,7 +762,7 @@ bool EffectPass::RenderPreview(const ParticleFrameData& frameData, const Particl
 		return false;
 
 	EnsureUnitMeshesRegistered();
-	if (!_unitMeshRegistered || !_additiveColorShader.IsValid())
+	if (!_unitMeshRegistered || !_staticPipelines.additiveColor.IsValid())
 		return false;
 
 	auto indirectManager = IndirectDrawManager::Instance();
@@ -783,93 +770,45 @@ bool EffectPass::RenderPreview(const ParticleFrameData& frameData, const Particl
 	// ---------------- 构建 DrawGroup + 实例数据：和 FrameBegin 的 subDraws 构建逻辑一致 ----------------
 	// Custom 网格走 GetModelGeometry 拿真实子网格（和正式渲染同一份几何缓存，不是退化成内置球）；
 	// 预览没有相机视锥，跳过视锥剔除，其余和正式渲染路径一致。
-	struct SubDraw
-	{
-		uint32_t indexCount = 0;
-		uint32_t firstIndex = 0;
-		int32_t vertexOffset = 0;
-		const std::shared_ptr<Material>* material = nullptr;
-	};
-
 	std::vector<DrawGroup> groups;
 	std::vector<ParticleInstance> instances;
 	groups.reserve(frameData.batches.size());
-	instances.reserve(frameData.particles.size());
+	instances.reserve(frameData.instances.size());
 
 	std::vector<SubDraw> subDraws;
-	for (const ParticleRenderBatch& batch : frameData.batches)
+	for (const EffectDrawBatch& batch : frameData.batches)
 	{
-		if (batch.particleCount == 0 || batch.firstParticle + batch.particleCount > frameData.particles.size())
+		if (!batch.ValidFor(frameData.instances.size()))
 			continue;
 
-		const ParticleRenderInfo& renderInfo = batch.renderInfo;
-		subDraws.clear();
-		if (!renderInfo.mesh)
-		{
-			if (_quadIndexCount > 0)
-				subDraws.push_back(SubDraw{ _quadIndexCount, _quadFirstIndex, _quadVertexOffset, &renderInfo.material });
-		}
-		else
-		{
-			switch (renderInfo.meshType)
-			{
-			case ParticleMeshType::Cube:
-				if (_cubeIndexCount > 0)
-					subDraws.push_back(SubDraw{ _cubeIndexCount, _cubeFirstIndex, _cubeVertexOffset, &renderInfo.material });
-				break;
-			case ParticleMeshType::Sphere:
-				if (_sphereIndexCount > 0)
-					subDraws.push_back(SubDraw{ _sphereIndexCount, _sphereFirstIndex, _sphereVertexOffset, &renderInfo.material });
-				break;
-			case ParticleMeshType::Custom:
-				if (const ModelGeometry* geometry = GetModelGeometry(renderInfo.model))
-				{
-					auto& meshInfos = renderInfo.model->GetMeshInfos();
-					for (auto& subMesh : geometry->subMeshes)
-					{
-						const std::shared_ptr<Material>* material = subMesh.meshInfoIndex < meshInfos.size() ? &meshInfos[subMesh.meshInfoIndex].material : nullptr;
-						subDraws.push_back(SubDraw{ subMesh.indexCount, subMesh.firstIndex, subMesh.vertexOffset, material });
-					}
-				}
-				break;
-			default:
-				break;
-			}
-		}
+		const EffectDrawState& renderInfo = batch.state;
+		ResolveSubDraws(renderInfo, frameData.geometry.Find(renderInfo.dynamicMesh), subDraws);
 		if (subDraws.empty())
 			continue;
 
-		const bool alphaBlend = batch.blendMode == ParticleBlendMode::AlphaBlend;
+		const bool alphaBlend = batch.state.blendMode == EffectBlendMode::AlphaBlend;
 		for (auto& subDraw : subDraws)
 		{
 			uint32_t materialIndex = 0;
 			const bool hasMaterial = subDraw.material && *subDraw.material && indirectManager->GetMaterialIndex(**subDraw.material, materialIndex);
 
 			DrawGroup group;
+			group.dynamicMesh = renderInfo.geometry == EffectGeometry::DynamicMesh;
 			group.material = hasMaterial;
 			group.alphaBlend = alphaBlend;
 			group.firstInstance = static_cast<uint32_t>(instances.size());
-			group.instanceCount = batch.particleCount;
+			group.instanceCount = batch.instanceCount;
 			group.indexCount = subDraw.indexCount;
 			group.firstIndex = subDraw.firstIndex;
 			group.vertexOffset = subDraw.vertexOffset;
 			groups.push_back(group);
 
-			for (uint32_t i = 0; i < batch.particleCount; ++i)
+			for (uint32_t i = 0; i < batch.instanceCount; ++i)
 			{
-				const ParticleRenderParticle& particle = frameData.particles[batch.firstParticle + i];
-				ParticleInstance instance{};
-				instance.position = particle.position;
-				instance.extentX = particle.scale.x;
-				instance.extentY = particle.scale.y;
-				instance.roll = 0.0f;
-				instance.mask = static_cast<uint32_t>(renderInfo.mask);
-				instance.flags = (renderInfo.mesh ? PARTICLE_FLAG_MESH : 0u) | (hasMaterial ? PARTICLE_FLAG_MATERIAL : 0u);
-				instance.color = glm::vec4(particle.color, particle.opacity);
-				instance.scale = particle.scale;
-				instance.materialIndex = hasMaterial ? materialIndex : 0xffffffffu;
-				instance.rotation = glm::vec4(particle.rotation.x, particle.rotation.y, particle.rotation.z, particle.rotation.w);
-				instances.push_back(instance);
+				const uint32_t flags = (renderInfo.geometry != EffectGeometry::Sprite ? PARTICLE_FLAG_MESH : 0u)
+					| (hasMaterial ? PARTICLE_FLAG_MATERIAL : 0u);
+				instances.push_back(PackInstance(frameData.instances[batch.firstInstance + i],
+					static_cast<uint32_t>(renderInfo.mask), flags, hasMaterial ? materialIndex : 0xffffffffu));
 			}
 		}
 	}
@@ -934,6 +873,7 @@ bool EffectPass::RenderPreview(const ParticleFrameData& frameData, const Particl
 	const uint64_t requiredBytes = uint64_t(instances.size()) * sizeof(ParticleInstance);
 	_previewInstanceBuffer->SetSizeAsync(cmd, requiredBytes, false);
 	_previewInstanceBuffer->WriteDataAsync(cmd, instances.data(), requiredBytes);
+	_previewBuffers.Upload(cmd, frameData.geometry);
 	_previewInstanceBuffer->Barrier(cmd, BufferUsage::TransferWrite, BufferUsage::StorageRead);
 
 	// 预览没有 TAA 历史概念，cur/prev 用同一份摄像机数据即可（两个着色器绑定点都要求非空 UBO）
@@ -946,7 +886,7 @@ bool EffectPass::RenderPreview(const ParticleFrameData& frameData, const Particl
 	depthTarget->TransitionLayout(cmd, nullptr, ImageLayout::BindStage::Graphics, ImageLayout::BindUsage::Write);
 
 	// 预览是独立的一帧，没有更早的 Pass 填过颜色/深度，要自己清（clearColorTarget/clearDepthTarget 都传 true）
-	DrawInstances(cmd, groups, _previewInstanceBuffer, cameraUBO, cameraUBO,
+	DrawInstances(cmd, groups, _previewInstanceBuffer, _previewBuffers, cameraUBO, cameraUBO,
 		colorTarget->GetImageView(vk::ImageAspectFlagBits::eColor),
 		depthTarget->GetImageView(vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil),
 		width, height, accumTexture, revealTexture,

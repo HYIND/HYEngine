@@ -1,8 +1,9 @@
-#include "ParticleEmitterPreview.h"
+#include "EffectPreview.h"
 
 #include "ECSCore/World.h"
 #include "CommonComponent.h"
-#include "Render/Systems/ParticleSystem.h"
+#include "Render/Systems/EffectSystem.h"
+#include "Render/EffectGeometryBuilder.h"
 #include "VulkanRenderEngine/RenderPass/EffectPass.h"
 #include "VulkanRenderEngine/General/HDRIEnvironment.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
@@ -11,6 +12,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -91,7 +93,7 @@ namespace
 	{
 		std::unique_ptr<World> world;
 		Entity emitterEntity;
-		ParticleSystem* particleSystem = nullptr;
+		EffectSystem* effectSystem = nullptr;
 		bool worldReady = false;
 
 		std::unique_ptr<EffectPass> effectPass;
@@ -103,6 +105,7 @@ namespace
 		OrbitCamera camera;
 		EmitterOrientation orientation;
 		bool playing = true;
+		uint64_t revision = 0;
 
 		// ---- HDRI 背景：-1 = 无（默认），>= 0 = environments 里的那张 ----
 		int environmentIndex = -1;
@@ -117,8 +120,6 @@ namespace
 		float bloomIntensity = 0.6f;
 		float exposure = 1.0f;
 
-		EmitterParams lastAppliedParams;	// 浅层比较用：避免每帧都整段 CopyFrom（生成器列表不短）
-		bool hasLastParams = false;
 	};
 
 	State& GetState()
@@ -133,12 +134,12 @@ namespace
 			return;
 
 		state.world = std::make_unique<World>();
-		state.world->registerSystem<ParticleSystem>(0);
-		state.particleSystem = state.world->getSystem<ParticleSystem>();
+		state.world->registerSystem<EffectSystem>(0);
+		state.effectSystem = state.world->getSystem<EffectSystem>();
 
 		state.emitterEntity = state.world->createEntity();
 		state.emitterEntity.addComponent<Transform>();
-		state.emitterEntity.addComponent<ParticleEmitter>();
+		state.emitterEntity.addComponent<EffectComponent>();
 		// World::update 对未 start() 的世界直接早退，预览世界不走场景线程，要自己打开开关
 		state.world->start();
 
@@ -257,7 +258,7 @@ namespace
 	// 这里简单地每次都整段 CopyFrom——预览世界只有一个发射器，这点拷贝开销可以忽略，不值得为它做精细比较。
 }
 
-void ParticleEmitterPreview::Draw(const EmitterParams& params, float side)
+void EffectPreview::Draw(const EffectDefinition& params, float side, uint64_t revision)
 {
 	auto& state = GetState();
 	side = std::max(side, 96.0f);
@@ -266,8 +267,14 @@ void ParticleEmitterPreview::Draw(const EmitterParams& params, float side)
 	EnsureEffectPass(state);
 	ScanEnvironments(state);
 
-	auto& emitter = state.emitterEntity.getComponent<ParticleEmitter>();
-	emitter.emitterParams.CopyFrom(params);
+	auto& emitter = state.emitterEntity.getComponent<EffectComponent>();
+	const bool refresh = state.revision != revision || emitter.revision == 0;
+	if (refresh)
+	{
+		emitter.effect = params;
+		emitter.Restart();
+		state.revision = revision;
+	}
 	emitter.enable = true;
 	emitter.visible = true;
 
@@ -276,7 +283,7 @@ void ParticleEmitterPreview::Draw(const EmitterParams& params, float side)
 	auto& transform = state.emitterEntity.getComponent<Transform>();
 	transform.rotation = glm::quat(glm::radians(glm::vec3(state.orientation.pitch, state.orientation.yaw, state.orientation.roll)));
 
-	ImGui::PushID("ParticleEmitterPreview");
+	ImGui::PushID("EffectPreview");
 	const ImVec2 p0 = ImGui::GetCursorScreenPos();
 	const ImVec2 p1(p0.x + side, p0.y + side);
 	ImGui::InvisibleButton("##canvas", ImVec2(side, side), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
@@ -288,9 +295,10 @@ void ParticleEmitterPreview::Draw(const EmitterParams& params, float side)
 	if (hovered && !active)
 		ImGui::SetItemTooltip("左键拖动：旋转视角\n滚轮：缩放\n双击：复位视角");
 
-	if (visible && state.world && state.particleSystem)
+	bool rendered = false;
+	if (visible && state.world && state.effectSystem)
 	{
-		if (state.playing)
+		if (state.playing || refresh)
 			state.world->update(ImGui::GetIO().DeltaTime * 1000.0f);
 
 		const uint32_t pixelSize = static_cast<uint32_t>(std::clamp(side, 96.0f, 512.0f));
@@ -310,14 +318,29 @@ void ParticleEmitterPreview::Draw(const EmitterParams& params, float side)
 		postProcess.bloomIntensity = state.bloomIntensity;
 		postProcess.exposure = state.exposure;
 
-		auto frameData = state.particleSystem->GetFrameData();
-		if (frameData && state.effectPass)
-			state.effectPass->RenderPreview(*frameData, camera, state.outputTexture, environment, postProcess);
+		const auto frames = state.effectSystem->CollectFrames(camera.position);
+		if (state.effectPass && frames.size() == 1)
+			rendered = state.effectPass->RenderPreview(*frames.front(), camera, state.outputTexture, environment, postProcess);
+		else if (state.effectPass)
+		{
+			EffectFrameData preview;
+			for (const auto& frame : frames)
+			{
+				const auto base = preview.geometry.Append(frame->geometry);
+				for (auto batch : frame->batches)
+				{
+					if (batch.state.geometry == EffectGeometry::DynamicMesh) batch.state.dynamicMesh += base;
+					for (uint32_t i = 0; i < batch.instanceCount; ++i)
+						preview.Submit(batch.state, frame->instances[batch.firstInstance + i]);
+				}
+			}
+			rendered = state.effectPass->RenderPreview(preview, camera, state.outputTexture, environment, postProcess);
+		}
 	}
 
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	drawList->AddRectFilled(p0, p1, IM_COL32(20, 20, 20, 255), 3.0f);
-	if (state.outputTexture)
+	if (rendered && state.outputTexture)
 	{
 		if (ImTextureID id = Sprite2DEditor::TextureCache().Get(state.outputTexture); id != 0)
 			drawList->AddImage(id, p0, p1);
@@ -334,20 +357,14 @@ void ParticleEmitterPreview::Draw(const EmitterParams& params, float side)
 		// warmup/burst 之类的"从头开始"的行为能重新走一遍。
 		state.worldReady = false;
 		state.world.reset();
-		state.particleSystem = nullptr;
+		state.effectSystem = nullptr;
 		state.playing = true;
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("复位视角"))
 		state.camera = OrbitCamera{};
-	if (!params.IsVaild())
-	{
-		ImGui::SameLine();
-		ImGui::TextColored(ImVec4(1.f, 0.55f, 0.35f, 1.f), "生成器不完整，不会发射");
-	}
-
-	// ---- 发射器朝向 ----
-	ImGui::SetNextItemWidth(side);
+	if (state.effectSystem && state.effectSystem->IsFinished(state.emitterEntity.getId()))
+		ImGui::TextDisabled("Finished");
 	bool orientationChanged = false;
 	orientationChanged |= ImGui::SliderFloat("俯仰", &state.orientation.pitch, -89.0f, 89.0f, "%.0f°");
 	ImGui::SetNextItemWidth(side);
@@ -419,12 +436,12 @@ void ParticleEmitterPreview::Draw(const EmitterParams& params, float side)
 	ImGui::PopID();
 }
 
-void ParticleEmitterPreview::Reset()
+void EffectPreview::Reset()
 {
 	auto& state = GetState();
 	state.worldReady = false;
 	state.world.reset();
-	state.particleSystem = nullptr;
+	state.effectSystem = nullptr;
 	state.playing = true;
 	state.camera = OrbitCamera{};
 	state.orientation = EmitterOrientation{};
@@ -437,7 +454,7 @@ void ParticleEmitterPreview::Reset()
 	// HDRI 的选择、Bloom 参数特意不重置：换资产时保留预览环境设置更顺手，和材质编辑器的习惯一致
 }
 
-void ParticleEmitterPreview::Shutdown()
+void EffectPreview::Shutdown()
 {
 	auto& state = GetState();
 	if (state.outputTexture)
@@ -458,7 +475,7 @@ void ParticleEmitterPreview::Shutdown()
 	state.environmentIndex = -1;
 
 	state.world.reset();
-	state.particleSystem = nullptr;
+	state.effectSystem = nullptr;
 	state.worldReady = false;
 	state.effectPass.reset();
 	state.effectPassReady = false;

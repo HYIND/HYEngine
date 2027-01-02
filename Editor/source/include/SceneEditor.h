@@ -107,10 +107,8 @@ public:
 	void ReloadScriptAssets(const std::vector<std::shared_ptr<ScriptSourceData>>& changed);
 	void ReloadUIAssets();
 
-	// 粒子发射器资产在编辑器里被改了（PropertiesHelper::DrawComponent<ParticleEmitter> 的"从资产克隆套用"
-	// 不会触发这个——那是单个实体主动套用。这个是反过来：资产编辑器保存后，把新参数推给当前场景里
-	// 所有 emitterAsset == guid 的实体，和 ReloadScriptAssets 把新 script.data 推给所有同 guid 实体是同一个思路。
-	void ReloadParticleEmitterAsset(const AssetGUID& guid, const EmitterParams& params);
+	// Restart instances bound to the saved asset.
+	void ReloadEffectAsset(const AssetGUID& guid, const EffectDefinition& params);
 
 	bool HasPendingSceneChange() { return m_runtime.HasPendingSceneChange(); }
 	bool PumpSceneChanges() {

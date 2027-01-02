@@ -55,8 +55,7 @@ enum class LogicRenderSection : uint32_t
 {
 	Model = 0,
 	Light,
-	Particle,
-	LaserBeam,
+	Effect,
 	Skybox,
 	DDGIVolume,
 	SyncCamera,
@@ -74,8 +73,7 @@ inline const char* LogicRenderSectionName(LogicRenderSection section)
 	{
 	case LogicRenderSection::Model:			return "ProcessModel";
 	case LogicRenderSection::Light:			return "ProcessLight";
-	case LogicRenderSection::Particle:		return "ProcessParticle";
-	case LogicRenderSection::LaserBeam:		return "ProcessLaserBeam";
+	case LogicRenderSection::Effect:		return "ProcessEffects";
 	case LogicRenderSection::Skybox:		return "ProcessSkybox";
 	case LogicRenderSection::DDGIVolume:	return "ProcessDDGIVolume";
 	case LogicRenderSection::SyncCamera:	return "SyncGLCamera";

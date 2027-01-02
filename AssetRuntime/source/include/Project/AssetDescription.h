@@ -126,10 +126,8 @@ private:
 	std::map<TextureType, AssetGUID> _dependencyTexture;
 };
 
-// 粒子发射器：纯虚拟资产，没有物理源文件，不需要强类型字段——EmitterParams 的编解码已经在
-// NParticleEmitterParamsCodec 里实现（借用组件编解码器），这里只是原样存一份 JSON，和
-// SceneAssetDescription 是同一个套路。
-class HY_ENGINE_API ParticleEmitterAssetDescription : public AssetDescription
+// NEffectCodec owns the serialized definition format.
+class HY_ENGINE_API EffectAssetDescription : public AssetDescription
 {
 public:
 	virtual bool LoadFromFile(const std::string& filePath) override;

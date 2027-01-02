@@ -10,7 +10,7 @@ enum class EngineSystemPriority : int
 	Script = 450,
 	Physics = 300,
 	LaserBeam = 250,
-	Particle = 200,
+	Effect = 200,
 	Audio = 0,
 	CameraFollow = -3000,
 	// -4000 是 World 内置 TransformSystem 的位置（TransformSystem::Priority），不是可注册的系统

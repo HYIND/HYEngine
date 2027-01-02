@@ -16,7 +16,7 @@
 #include "VulkanRenderEngine/RenderPass/SSAOPass.h"
 #include "VulkanRenderEngine/RenderPass/EffectPass.h"
 #include "VulkanRenderEngine/Base/Effect.h"
-#include "VulkanRenderEngine/Base/Particle.h"
+#include "VulkanRenderEngine/Base/EffectFrameData.h"
 #include "VulkanRenderEngine/RenderPass/TransparentPass.h"
 #include "VulkanRenderEngine/RenderPass/RayTraceGeneralPass.h"
 #include "VulkanRenderEngine/RenderPass/RayTraceReflectPass.h"
@@ -2379,13 +2379,13 @@ void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
 		updateMesh(state->objects.sceneSkinnedRenderData.transparentTwoSideFPItems);
 
 		// 粒子用到的材质 / 自定义模型：按批次登记（一个批次内渲染参数相同，不用逐粒子看）
-		auto updateParticleRenderInfo = [&](const ParticleRenderInfo& renderInfo)
+		auto updateEffectDrawState = [&](const EffectDrawState& renderInfo)
 			{
 				auto& material = renderInfo.material;
 				if (material && material->GetNeedUpdateIndirectDraw())
 					willUpdateMaterials.insert(material.get());
 
-				if (renderInfo.mesh && renderInfo.model)
+				if (renderInfo.geometry == EffectGeometry::Model && renderInfo.model)
 				{
 					for (auto& info : renderInfo.model->GetMeshInfos())
 					{
@@ -2398,12 +2398,12 @@ void VKRenderer3D::SetupIndirectDrawData(std::shared_ptr<RenderState>& state)
 				}
 			};
 
-		for (auto& frame : state->objects.sceneStaticRenderData.particleFrames)
+		for (auto& frame : state->objects.sceneStaticRenderData.effectFrames)
 		{
 			if (!frame)
 				continue;
 			for (auto& batch : frame->batches)
-				updateParticleRenderInfo(batch.renderInfo);
+				updateEffectDrawState(batch.state);
 		}
 	}
 

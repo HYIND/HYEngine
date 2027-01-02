@@ -8,6 +8,7 @@
 
 #include "glm/glm.hpp"
 #include "VulkanRenderEngine/Base/GraphicsPipeline.h"
+#include "VulkanRenderEngine/Base/EffectFrameData.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
 #include "VulkanRenderEngine/Base/DynamicBlock.h"
 #include "VulkanRenderEngine/Base/Texture2D.h"
@@ -74,20 +75,12 @@ public:
 	virtual void FrameBegin(RenderGraph::FrameDataRegistry& registry, RenderState& state) override;
 	virtual void Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state) override;
 
-	// ---------------- 预览专用：不进 RenderGraph ----------------
-	// 给一份 ParticleFrameData（和 ParticleSystem::GetFrameData() 拿到的完全一样）+ 一个简单摄像机 + 输出目标，
-	// 同步画一帧，和 MaterialPreviewPass::Render 的契约一样：output 是调用方建好的 RGBA8 可采样贴图
-	// （ImGui 直接画它）。内部自己建 HDR 中间目标来画，画完经过 Bloom + GlobalPostProcessPass（ACES 色调映射 +
-	// 曝光，可选叠加 HDRI 背景）写进 output，不再是简单的线性 blit。
-	// 混合方式（Additive/OIT）和 Custom 网格几何解析都调用 DrawInstances / GetModelGeometry 复用
-	// 正式渲染路径的那一份，不是另写一套简化逻辑——预览效果和游戏内严格一致。
-	// 只在编辑器主线程同步调用；内部会创建/提交命令缓冲并立即等待完成。
-	bool RenderPreview(const ParticleFrameData& frameData, const ParticlePreviewCamera& camera, const std::shared_ptr<Texture2D>& output,
-		const ParticlePreviewEnvironment& environment = {}, const ParticlePreviewPostProcess& postProcess = {});
+	bool RenderPreview(const EffectFrameData& frameData, const ParticlePreviewCamera& camera, const std::shared_ptr<Texture2D>& output, const ParticlePreviewEnvironment& environment = {}, const ParticlePreviewPostProcess& postProcess = {});
 
 private:
 	struct DrawGroup
 	{
+		bool dynamicMesh = false;
 		bool material = false;						// true = 用采样材质的片元着色器
 		bool alphaBlend = false;					// true = 走 OIT 累积，false = 直接加色
 		uint32_t firstInstance = 0;					// 本组实例在 SSBO 里的起始下标
@@ -98,10 +91,21 @@ private:
 	};
 
 private:
-	GraphicsPipeline _additiveColorShader;		// 加色 + 无材质
-	GraphicsPipeline _additiveMaterialShader;	// 加色 + 材质
-	GraphicsPipeline _oitColorShader;			// OIT 累积 + 无材质（MRT）
-	GraphicsPipeline _oitMaterialShader;		// OIT 累积 + 材质（MRT）
+	struct EffectPipelines
+	{
+		GraphicsPipeline additiveColor, additiveMaterial;
+		GraphicsPipeline oitColor, oitMaterial;
+	};
+	EffectPipelines _staticPipelines, _dynamicPipelines;
+
+	struct DynamicBuffers
+	{
+		std::shared_ptr<VertexBufferBlock> vertices;
+		std::shared_ptr<IndexBufferBlock> indices;
+		void Upload(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd, const EffectGeometryStream& stream);
+	};
+	DynamicBuffers _sceneBuffers, _previewBuffers;
+	EffectGeometryStream _geometryScratch;
 	GraphicsPipeline _oitCompositeShader;		// OIT 合成（全屏三角形）
 
 	std::shared_ptr<StorageBlock> _instanceBuffer;
@@ -112,7 +116,7 @@ private:
 	bool _unitMeshRegistered = false;
 
 	// 预览专用的实例缓冲，和正式渲染的 _instanceBuffer 是两个独立对象（预览每次画的粒子数据来自
-	// 编辑器自己模拟的 World，不是这一帧场景里真正的 ParticleSystem，不能共用同一块显存）
+	// 编辑器自己模拟的 World，不是这一帧场景里真正的 EffectSystem，不能共用同一块显存）
 	std::shared_ptr<StorageBlock> _previewInstanceBuffer;
 
 	void EnsureUnitMeshesRegistered();
@@ -130,6 +134,7 @@ private:
 		const std::shared_ptr<VKWrapper::VKCommandBuffer>& cmd,
 		const std::vector<DrawGroup>& drawGroups,
 		const std::shared_ptr<StorageBlock>& instanceBuffer,
+		const DynamicBuffers& dynamicBuffers,
 		const std::shared_ptr<UniformBlock>& cameraCurUBO,
 		const std::shared_ptr<UniformBlock>& cameraPrevUBO,
 		vk::ImageView colorView, vk::ImageView depthView,
@@ -157,6 +162,15 @@ private:
 	};
 
 	// 自定义模型的几何区间缓存（跨帧，按子网格版本失效；模型释放后的项每帧开头清掉）
+	struct SubDraw
+	{
+		uint32_t indexCount = 0;
+		uint32_t firstIndex = 0;
+		int32_t vertexOffset = 0;
+		const std::shared_ptr<Material>* material = nullptr;
+		float localRadius = 0.0f;
+	};
+	void ResolveSubDraws(const EffectDrawState& state, const EffectMeshRange* dynamicRange, std::vector<SubDraw>& draws);
 	const ModelGeometry* GetModelGeometry(const std::shared_ptr<StaticModel>& model);
 	std::unordered_map<const StaticModel*, ModelGeometry> _modelGeometries;
 

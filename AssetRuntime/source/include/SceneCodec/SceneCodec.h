@@ -1,4 +1,5 @@
 #pragma once
+struct EffectDefinition;
 
 #include "EngineExport.h"
 #include "ComponentCodec.h"
@@ -34,7 +35,8 @@ public:
 		const std::function<std::shared_ptr<Material>(const AssetGUID&)>& resolveMaterialAsset = {},
 		const std::function<std::shared_ptr<Texture2D>(const AssetGUID&)>& resolveAreaLightTextureAsset = {},
 		const std::function<std::shared_ptr<TextureCube>(const AssetGUID&)>& resolveEnvironmentCubeAsset = {},
-		const std::function<std::shared_ptr<AnimationGraph>(const AssetGUID&)>& resolveAnimationGraphAsset = {}) const;
+		const std::function<std::shared_ptr<AnimationGraph>(const AssetGUID&)>& resolveAnimationGraphAsset = {},
+	const std::function<std::shared_ptr<const EffectDefinition>(const AssetGUID&)>& resolveEffectAsset = {}) const;
 
 	const std::string& GetName() const { return _name; }
 	void SetName(const std::string& name) { _name = name; }

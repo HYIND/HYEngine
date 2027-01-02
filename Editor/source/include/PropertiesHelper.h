@@ -13,6 +13,8 @@
 
 class ProjectManager;
 struct EmitterParams;
+struct EffectDefinition;
+struct EffectRenderer;
 
 struct ComponentData
 {
@@ -58,17 +60,14 @@ public:
 	static bool ResetButton(const char* id, V& value, const V& defaultValue);
 
 	// 带资产管理器的绘制入口（public）：组件面板之外的场景也要复用这套 UI，
-	// 例如 ParticleEmitterEditor 直接编辑 .particleemitter 资产草稿。
+	// 例如 EffectEditor 直接编辑 Effect 资产草稿。
 	// 各组件的特化见 PropertiesHelper.inl；未特化的类型回退到无资产的 DrawComponent(comp)。
 	template<typename T>
 	static bool DrawComponent(T& comp, ProjectManager*) { return DrawComponent(comp); }
 
-	// 粒子发射器参数本体的编辑 UI（Emission/Appearance/Generators/Updaters），不含"Emitter Asset"绑定槛位、
-	// 不含 Enable 开关、不含"已绑资产则收起"的闸门——这些是 DrawComponent<ParticleEmitter> 自己的外壳。
-	// ParticleEmitterEditor 直接编辑资产本体时调用这个函数：资产编辑器本身就是在编辑这份参数，不需要也不该
-	// 再套一层"绑定资产"的 UI，两处的布局因此不会被混在一起，共享的只是这一份核心编辑逻辑。
-	// 返回是否有修改。
-	static bool DrawParticleEmitterParams(EmitterParams& params, ProjectManager* assetManager);
+	static bool DrawEffectDefinition(EffectDefinition&, ProjectManager*);
+	static bool DrawEffectRenderer(EffectRenderer&, ProjectManager*);
+	static bool DrawParticleEmitterParams(EmitterParams&);
 
 private:
 	static std::unordered_map<ComponentTypeID, DrawFunction>& GetCustomDrawRegistry();

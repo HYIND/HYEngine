@@ -1,7 +1,6 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
 #include "VulkanRenderEngine/Base/ComputePipeline.h"
-#include "VulkanRenderEngine/Base/Particle.h"
 #include "ThreadPool.h"
 #include "VulkanRenderEngine/General/ltc_matrix.hpp"
 

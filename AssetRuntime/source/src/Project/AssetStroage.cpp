@@ -1,7 +1,7 @@
 #include "Project/AssetDescription.h"
 #include "Project/AssetStroage.h"
 #include "Project/AssetAnalysisHelper.h"
-#include "SceneCodec/ParticleEmitterParamsCodec.h"
+#include "SceneCodec/EffectCodec.h"
 #include "SceneCodec/AnimationGraphCodec.h"
 #include "Helper/AudioTool.h"
 #include <nlohmann/json.hpp>
@@ -29,7 +29,7 @@ private:
 	static std::shared_ptr<SpriteAsset> LoadSprite(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<AnimatedImageAsset> LoadAnimatedImage(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<HdrEnvironmentAsset> LoadHdrEnvironment(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
-	static std::shared_ptr<ParticleEmitterAsset> LoadParticleEmitter(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static std::shared_ptr<EffectAsset> LoadEffect(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<AnimationGraphAsset> LoadAnimationGraph(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 
 public:
@@ -47,7 +47,7 @@ private:
 	static bool SaveSprite(std::shared_ptr<SpriteAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveAnimatedImage(std::shared_ptr<AnimatedImageAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveHdrEnvironment(std::shared_ptr<HdrEnvironmentAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
-	static bool SaveParticleEmitter(std::shared_ptr<ParticleEmitterAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static bool SaveEffect(std::shared_ptr<EffectAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static bool SaveAnimationGraph(std::shared_ptr<AnimationGraphAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 };
 
@@ -403,8 +403,8 @@ std::shared_ptr<AssetObject> AssetStroageHelper::LoadAsset(AssetMeta& meta, std:
 		return LoadAnimatedImage(meta, pathProvider);
 	case AssetType::HdrEnvironment:
 		return LoadHdrEnvironment(meta, pathProvider);
-	case AssetType::ParticleEmitter:
-		return LoadParticleEmitter(meta, pathProvider);
+	case AssetType::Effect:
+		return LoadEffect(meta, pathProvider);
 	case AssetType::AnimationGraph:
 		return LoadAnimationGraph(meta, pathProvider);
 	default:
@@ -621,19 +621,18 @@ std::shared_ptr<HdrEnvironmentAsset> AssetStroageHelper::LoadHdrEnvironment(Asse
 	return asset;
 }
 
-std::shared_ptr<ParticleEmitterAsset> AssetStroageHelper::LoadParticleEmitter(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+std::shared_ptr<EffectAsset> AssetStroageHelper::LoadEffect(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
 {
-	auto asset = std::make_shared<ParticleEmitterAsset>();
 	if (!pathProvider)
-		return asset;
+		return nullptr;
 
-	ParticleEmitterAssetDescription desc;
+	EffectAssetDescription desc;
 	if (!desc.LoadFromFile(pathProvider->GetFullPath(meta.path)))
-		return asset;
+		return nullptr;
 
-	EmitterParams params;
-	if (NParticleEmitterParamsCodec::Decode(desc.GetJsonData(), params))
-		asset->_params = params;
+	auto asset = std::make_shared<EffectAsset>();
+	if (!NEffectCodec::Decode(desc.GetJsonData(), asset->_params))
+		return nullptr;
 
 	return asset;
 }
@@ -742,8 +741,8 @@ bool AssetStroageHelper::SaveAsset(std::shared_ptr<AssetObject> asset, AssetMeta
 		return SaveAnimatedImage(std::static_pointer_cast<AnimatedImageAsset>(asset), meta, pathProvider);
 	case AssetType::HdrEnvironment:
 		return SaveHdrEnvironment(std::static_pointer_cast<HdrEnvironmentAsset>(asset), meta, pathProvider);
-	case AssetType::ParticleEmitter:
-		return SaveParticleEmitter(std::static_pointer_cast<ParticleEmitterAsset>(asset), meta, pathProvider);
+	case AssetType::Effect:
+		return SaveEffect(std::static_pointer_cast<EffectAsset>(asset), meta, pathProvider);
 	case AssetType::AnimationGraph:
 		return SaveAnimationGraph(std::static_pointer_cast<AnimationGraphAsset>(asset), meta, pathProvider);
 	default:
@@ -805,7 +804,7 @@ bool AssetStroageHelper::SaveHdrEnvironment(std::shared_ptr<HdrEnvironmentAsset>
 	return desc.SaveToFile(fullMetaPath);
 }
 
-bool AssetStroageHelper::SaveParticleEmitter(std::shared_ptr<ParticleEmitterAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+bool AssetStroageHelper::SaveEffect(std::shared_ptr<EffectAsset> asset, AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
 {
 	if (!asset || !pathProvider)
 		return false;
@@ -814,8 +813,8 @@ bool AssetStroageHelper::SaveParticleEmitter(std::shared_ptr<ParticleEmitterAsse
 	if (fullMetaPath.empty())
 		return false;
 
-	ParticleEmitterAssetDescription description;
-	description.SetJsonData(NParticleEmitterParamsCodec::Encode(asset->GetEmitterParams()));
+	EffectAssetDescription description;
+	description.SetJsonData(NEffectCodec::Encode(asset->GetDefinition()));
 	return description.SaveToFile(fullMetaPath);
 }
 

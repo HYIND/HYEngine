@@ -9,7 +9,7 @@
 #include "Sprite2DEditor.h"
 #include "AssetThumbnails.h"
 #include "MaterialPreview.h"
-#include "ParticleEmitterPreview.h"
+#include "EffectPreview.h"
 #include "IconManager.h"
 
 
@@ -668,7 +668,7 @@ int ImGuiMain()
 	// 材质编辑器的实时预览：放掉输出贴图（描述符集同样在 TextureCache().Clear 里还回去）
 	MaterialPreview::Shutdown();
 	// 粒子发射器编辑器的实时预览：和材质预览一样的时机，放掉预览世界和输出贴图
-	ParticleEmitterPreview::Shutdown();
+	EffectPreview::Shutdown();
 	// 引擎先收尾：停掉帧循环 / 流水线 / 场景线程，释放渲染器和资产，执行完延迟销毁
 	editorApp->Shutdown();
 	err = vkDeviceWaitIdle(g_Device);

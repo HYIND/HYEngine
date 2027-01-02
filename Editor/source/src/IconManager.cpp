@@ -111,7 +111,7 @@ ImTextureID IconManager::GetIconByAssetType(AssetType type) const
 	else if (type == AssetType::AnimationClip) {
 		return GetIcon("animationclip");
 	}
-	else if (type == AssetType::ParticleEmitter) {
+	else if (type == AssetType::Effect) {
 		return GetIcon("particleemitter");
 	}
 

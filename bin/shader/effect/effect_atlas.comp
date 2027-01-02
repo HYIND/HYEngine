@@ -1,0 +1,37 @@
+// The atlas uses a top-to-bottom row-major grid in texture UV space.
+// Sample mip 0 inside texel centers: lower mips of an unpadded sheet mix cells.
+vec4 SampleEffectCell(uint index, vec2 uv, float frame)
+{
+	vec2 grid = EffectAtlas.xy;
+	vec2 cell = vec2(mod(frame, grid.x), floor(frame / grid.x));
+	vec2 size = vec2(textureSize(materialTextures[nonuniformEXT(index)], 0));
+	vec2 lo = floor(cell * size / grid) + 0.5;
+	vec2 hi = floor((cell + 1.0) * size / grid) - 0.5;
+	vec2 coord = mix(lo, max(lo, hi), fract(uv)) / size;
+	return textureLod(materialTextures[nonuniformEXT(index)], coord, 0.0);
+}
+
+vec4 SampleEffectFrame(MaterialData m, vec2 uv, float frame)
+{
+	vec4 base = vec4(1.0);
+	if (m.texture_albedo_count > 0u)
+		base = SampleEffectCell(m.texture_albedo, uv, frame);
+	if (m.texture_opacity_count > 0u)
+		base.a = SampleEffectCell(m.texture_opacity, uv, frame).r;
+	return base * vec4(m.albedo, m.opacity);
+}
+
+vec4 SampleEffectMaterial(MaterialData m, vec2 uv)
+{
+	if (EffectAtlas.x == 1.0 && EffectAtlas.y == 1.0)
+		return vec4(calculateAlbedo(m, uv), calculateOpacity(m, uv));
+
+	vec2 local = applyMaterialUV(m, uv);
+	vec4 result = SampleEffectFrame(m, local, floor(EffectAtlas.z));
+	float blend = fract(EffectAtlas.z);
+	if (blend > 0.0)
+		result = mix(result, SampleEffectFrame(m, local, EffectAtlas.w), blend);
+	if (m.alphamode == 1u)
+		result.a = result.a > m.maskthreshold ? 1.0 : 0.0;
+	return result;
+}

@@ -6,7 +6,7 @@
 #include "Render/Components/RenderSkinnedModel.h"
 #include "Render/Components/AnimationController.h"
 #include "Render/Components/ParticleEmitter.h"
-#include "SceneCodec/ParticleEmitterParamsCodec.h"
+#include "SceneCodec/EffectCodec.h"
 #include "Components/RenderLight.h"
 #include "Render/Components/AreaLightTextureRuntime.h"
 #include "Render/Components/SkyBox.h"
@@ -159,7 +159,8 @@ bool SceneCodec::Deserialize(
 	const std::function<std::shared_ptr<Material>(const AssetGUID&)>& resolveMaterialAsset,
 	const std::function<std::shared_ptr<Texture2D>(const AssetGUID&)>& resolveAreaLightTextureAsset,
 	const std::function<std::shared_ptr<TextureCube>(const AssetGUID&)>& resolveEnvironmentCubeAsset,
-	const std::function<std::shared_ptr<AnimationGraph>(const AssetGUID&)>& resolveAnimationGraphAsset) const
+	const std::function<std::shared_ptr<AnimationGraph>(const AssetGUID&)>& resolveAnimationGraphAsset,
+	const std::function<std::shared_ptr<const EffectDefinition>(const AssetGUID&)>& resolveEffectAsset) const
 {
 	const auto& codecs = GetComponentCodecs();
 	std::vector<Entity> entityHandles;
@@ -364,13 +365,21 @@ bool SceneCodec::Deserialize(
 		// 粒子发射器：材质和模型也是独立资产，按 GUID 解析后替换掉解码期只存了 GUID 的槽位。
 		for (Entity entity : entityHandles)
 		{
-			auto* emitter = entity.tryGetComponent<ParticleEmitter>();
+			auto* emitter = entity.tryGetComponent<EffectComponent>();
 			if (!emitter)
 				continue;
 
-			// 和粒子发射器资产的解析共用同一份逻辑（NParticleEmitterParamsCodec::ResolveRendererAssets），
+			// 和粒子发射器资产的解析共用同一份逻辑（NEffectCodec::ResolveRendererAssets），
 			// 不在两处分别维护同一段 GUID 换指针的代码。
-			NParticleEmitterParamsCodec::ResolveRendererAssets(emitter->emitterParams, resolveModelAsset, resolveMaterialAsset);
+			if (resolveEffectAsset && !emitter->effectAsset.empty())
+			{
+				if (auto definition = resolveEffectAsset(emitter->effectAsset))
+				{
+					emitter->effect = *definition;
+					continue;
+				}
+			}
+			NEffectCodec::ResolveRendererAssets(emitter->effect, resolveModelAsset, resolveMaterialAsset);
 		}
 
 		// 面光源纹理:只在打开场景这一刻一次性加载原图、生成 512 拷贝、生成 mip(resolveAreaLightTextureAsset 的实现里做)。

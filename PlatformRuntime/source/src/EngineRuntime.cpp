@@ -952,7 +952,16 @@ bool EngineRuntime::OpenSceneInternal(const std::shared_ptr<SceneCodec>& scene, 
 			return asset ? asset->AsAnimationGraph() : nullptr;
 			};
 
-		if (!scene->Deserialize(world, resolveScriptAsset, resolveModelAsset, resolveSkinnedModelAsset, resolveSkeletonAsset, resolveAnimationClipAsset, resolveMaterialAsset, resolveAreaLightTextureAsset, resolveEnvironmentCubeAsset, resolveAnimationGraphAsset))
+		auto resolveEffectAsset = [project](const AssetGUID& guid) -> std::shared_ptr<const EffectDefinition> {
+			auto database = project ? project->GetDatabase() : nullptr;
+			auto meta = database ? database->GetAssetMetaByGuid(guid) : nullptr;
+			if (!meta || meta->type != AssetType::Effect)
+				return nullptr;
+			auto asset = std::dynamic_pointer_cast<EffectAsset>(project->LoadAsset(guid));
+			return asset ? std::make_shared<EffectDefinition>(asset->GetDefinition()) : nullptr;
+			};
+
+		if (!scene->Deserialize(world, resolveScriptAsset, resolveModelAsset, resolveSkinnedModelAsset, resolveSkeletonAsset, resolveAnimationClipAsset, resolveMaterialAsset, resolveAreaLightTextureAsset, resolveEnvironmentCubeAsset, resolveAnimationGraphAsset, resolveEffectAsset))
 			return false;
 
 		ApplySceneRenderOption(*scene);
@@ -1429,7 +1438,7 @@ void EngineRuntime::RegisterBaseSystems(World& world)
 			});
 	}
 	world.registerSystem<AnimationSystem>(ToSystemPriority(EngineSystemPriority::Animation));
-	world.registerSystem<ParticleSystem>(ToSystemPriority(EngineSystemPriority::Particle));
+	world.registerSystem<EffectSystem>(ToSystemPriority(EngineSystemPriority::Effect));
 	world.registerSystem<LaserBeamSystem>(ToSystemPriority(EngineSystemPriority::LaserBeam));
 
 	world.registerSystem<UIViewSystem>(ToSystemPriority(EngineSystemPriority::Render) + 100);

@@ -72,7 +72,7 @@
     <ClInclude Include="source\include\SceneCodec\BuiltInCodecs.h">
       <Filter>头文件\SceneCodec</Filter>
     </ClInclude>
-    <ClInclude Include="source\include\SceneCodec\ParticleEmitterParamsCodec.h">
+    <ClInclude Include="source\include\SceneCodec\EffectCodec.h">
       <Filter>头文件\SceneCodec</Filter>
     </ClInclude>
     <ClInclude Include="source\include\SceneCodec\AnimationGraphCodec.h">
@@ -116,7 +116,7 @@
     <ClCompile Include="source\src\SceneCodec\BuiltInCodecs.cpp">
       <Filter>源文件\SceneCodec</Filter>
     </ClCompile>
-    <ClCompile Include="source\src\SceneCodec\ParticleEmitterParamsCodec.cpp">
+    <ClCompile Include="source\src\SceneCodec\EffectCodec.cpp">
       <Filter>源文件\SceneCodec</Filter>
     </ClCompile>
     <ClCompile Include="source\src\UI\UiDocumentParser.cpp">

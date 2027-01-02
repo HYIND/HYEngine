@@ -976,19 +976,20 @@ void SceneEditor::ReloadScriptAssets(const std::vector<std::shared_ptr<ScriptSou
     _world->SubmitCommand(apply);
 }
 
-void SceneEditor::ReloadParticleEmitterAsset(const AssetGUID& guid, const EmitterParams& params)
+void SceneEditor::ReloadEffectAsset(const AssetGUID& guid, const EffectDefinition& params)
 {
     if (!_world || guid.empty())
         return;
 
     // 和 ReloadScriptAssets 同一个思路：资产编辑器保存后，把新参数"克隆"推给所有引用这个资产的实体。
-    // emitterParams 是按值存在组件里的（不是 shared_ptr），所以这里是整段拷贝，不是换指针；
-    // 已经发射出去的粒子不受影响，之后新发射的粒子按新参数走。
     auto apply = [guid, params](World& world) {
-        for (auto [entity, emitter] : world.getViewWith<ParticleEmitter>())
+        for (auto [entity, emitter] : world.getViewWith<EffectComponent>())
         {
-            if (emitter.emitterAsset == guid)
-                emitter.emitterParams.CopyFrom(params);
+            if (emitter.effectAsset == guid)
+            {
+                emitter.effect = params;
+                emitter.Restart();
+            }
         }
         };
 

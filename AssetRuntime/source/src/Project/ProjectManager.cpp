@@ -1,7 +1,7 @@
 #include "Project/AssetAnalysisHelper.h"
 #include "Project/ProjectManager.h"
 #include "UI/UiDocumentParser.h"
-#include "SceneCodec/ParticleEmitterParamsCodec.h"
+#include "SceneCodec/EffectCodec.h"
 #include "SceneCodec/AnimationGraphCodec.h"
 #include "Helper/Tools.h"
 #include <nlohmann/json.hpp>
@@ -32,7 +32,7 @@ static const std::map<AssetType, std::string> metaPerfix = {
 	{ AssetType::AnimationClip,"AnimationClip" },
 	{ AssetType::Sprite,"Sprite" },
 	{ AssetType::AnimatedImage,"AnimImage" },
-	{ AssetType::ParticleEmitter,"ParticleEmitter" },
+	{ AssetType::Effect,"Effect" },
 	{ AssetType::HdrEnvironment,"Hdr" },
 	{ AssetType::AnimationGraph,"AnimationGraph" }
 };
@@ -808,18 +808,18 @@ bool ProjectManager::ImportMaterialAsset(const std::string& destPathStr, const M
 	return true;
 }
 
-bool ProjectManager::ImportParticleEmitterAsset(const std::string& destPathStr, const EmitterParams& params, std::vector<AssetMeta>* out, bool autoSave, bool withMetaPrefix)
+bool ProjectManager::ImportEffectAsset(const std::string& destPathStr, const EffectDefinition& params, std::vector<AssetMeta>* out, bool autoSave, bool withMetaPrefix)
 {
 	if (!m_isOpen) return false;
 	if (!Tool::IsSubDirectory(destPathStr, m_projectPath)) return false;
 
 	fs::path assetPath = fs::relative(fs::path(destPathStr), fs::path(m_projectPath));
 
-	AssetMeta meta = CreateAssetMeta(AssetType::ParticleEmitter, assetPath.string(), withMetaPrefix);
+	AssetMeta meta = CreateAssetMeta(AssetType::Effect, assetPath.string(), withMetaPrefix);
 	if (meta.path.empty()) return false;
 
-	ParticleEmitterAssetDescription desc;
-	desc.SetJsonData(NParticleEmitterParamsCodec::Encode(params));
+	EffectAssetDescription desc;
+	desc.SetJsonData(NEffectCodec::Encode(params));
 	if (!desc.SaveToFile(GetProjectAssetFullPath(meta.path)))
 		return false;
 

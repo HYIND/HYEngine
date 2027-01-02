@@ -433,19 +433,19 @@ void MaterialAssetDescription::SetTexture(TextureType type, const AssetGUID& gui
 
 void MaterialAssetDescription::SetTexture(const std::map<TextureType, AssetGUID>& map) { _dependencyTexture = map; }
 
-bool ParticleEmitterAssetDescription::LoadFromFile(const std::string& filePath)
+bool EffectAssetDescription::LoadFromFile(const std::string& filePath)
 {
 	return LoadJsonFile(filePath, _json);
 }
 
-bool ParticleEmitterAssetDescription::SaveToFile(const std::string& filePath)
+bool EffectAssetDescription::SaveToFile(const std::string& filePath)
 {
 	return SaveJsonFile(filePath, _json);
 }
 
-nlohmann::json ParticleEmitterAssetDescription::GetJsonData() const { return _json; }
+nlohmann::json EffectAssetDescription::GetJsonData() const { return _json; }
 
-void ParticleEmitterAssetDescription::SetJsonData(const Json& j) { _json = j; }
+void EffectAssetDescription::SetJsonData(const Json& j) { _json = j; }
 
 bool AnimationGraphAssetDescription::LoadFromFile(const std::string& filePath)
 {

@@ -1,7 +1,7 @@
 #ifndef PARTICLE_COMMON_COMP
 #define PARTICLE_COMMON_COMP
 
-// 逐粒子实例数据（80 字节，与 C++ 的 ParticleInstance 逐字段对应）：
+// 逐粒子实例数据（128 字节，与 C++ 的 ParticleInstance 逐字段对应）：
 //  position   世界空间中心
 //  extentX    billboard 全宽
 //  extentY    billboard 全高
@@ -24,6 +24,9 @@ struct ParticleInstance
 	vec3 scale;
 	uint materialIndex;
 	vec4 rotation;
+	vec4 effectUV;
+	vec4 effectAtlas;
+	vec4 effectNoise;
 };
 
 const uint PARTICLE_MASK_NONE = 0u;

@@ -14,7 +14,7 @@
 #include "Render/Components/RenderStaticModel.h"
 #include "Render/Components/RenderSkinnedModel.h"
 #include "Render/Components/ParticleEmitter.h"
-#include "Render/Systems/ParticleSystem.h"
+#include "Render/Systems/EffectSystem.h"
 
 #include "VulkanRenderEngine/Base/StaticModel.h"
 #include "VulkanRenderEngine/Base/Material.h"
@@ -33,8 +33,6 @@ namespace
 	constexpr float kTracerLifetime = 0.04f;
 
 	// 发射器实体只需存活到 burst 在连续两帧各喷一次（粒子在发射器删除后继续模拟到自然死亡）。
-	// 注意引擎 ComputeEmitCount 的 burst 判定是 `burstCountAccumulator <= burstCount`，
-	// 所以 burstCount = 1 会连续两帧各喷一次 burstAmount。
 	// 枪口发射器要活到枪口粒子最长寿命（0.13s）之后：存活期间由 FeedbackSystem 每帧贴到枪口、
 	// 把已发射粒子一起搬移；发射器先删的话粒子会脱离跟随留在世界旧位置。
 	constexpr float kMuzzleEmitterLifetime = 0.20f;
@@ -145,21 +143,21 @@ namespace
 		transform.rotation = glm::identity<glm::quat>();
 		transform.scale = glm::vec3(1.0f);
 
-		auto& emitter = emitterEntity.addComponent<ParticleEmitter>();
+		auto& emitter = emitterEntity.addComponent<EffectComponent>();
 		emitter.enable = true;
 		emitter.visible = true;
 
-		EmitterParams& params = emitter.emitterParams;
+		EmitterParams& params = emitter.effect.emitters.front().particles;
 		params.emitRate = 0.0f; // 只靠 burst 喷发，不持续冒粒子
-		params.burstCount = 1;
+		params.burstCount = 2; // Preserve the two-frame flash and spark bursts.
 		params.burstInterval = 0.0f;
-		params.blendMode = ParticleBlendMode::Additive;
+		emitter.effect.emitters.front().renderers.front().blendMode = ParticleBlendMode::Additive;
 
 		ParticleBillboardRenderer renderer;
 		renderer.facing = ParticleFacing::CameraPlane;
 		renderer.mask = ParticleMask::SoftDisc;
 		renderer.material = nullptr;
-		params.renderer = renderer;
+		emitter.effect.emitters.front().renderers.front().renderer = renderer;
 
 		// IsVaild() 要求的生成器先补齐，调用方再覆盖需要的项
 		params.posGenerator = std::make_shared<PointGenerator>();
@@ -237,7 +235,7 @@ void FeedbackSystem::updateMuzzleFollowers()
 		}
 	}
 
-	auto* particleSystem = m_world->getSystem<ParticleSystem>();
+	auto* effectSystem = m_world->getSystem<EffectSystem>();
 	bool movedAny = false;
 
 	for (auto it = m_muzzleFollowers.begin(); it != m_muzzleFollowers.end();)
@@ -262,9 +260,9 @@ void FeedbackSystem::updateMuzzleFollowers()
 			emitterTransform->position = nextPosition;
 			const glm::vec3 delta = nextPosition - it->lastPosition;
 			it->lastPosition = nextPosition;
-			if (particleSystem && glm::length2(delta) > 1e-12f)
+			if (effectSystem && glm::length2(delta) > 1e-12f)
 			{
-				if (particleSystem->TransformEmitterParticles(it->emitter.getId(), glm::translate(glm::mat4(1.0f), delta)))
+				if (effectSystem->TransformEmitterParticles(it->emitter.getId(), glm::translate(glm::mat4(1.0f), delta)))
 					movedAny = true;
 			}
 		}
@@ -272,8 +270,8 @@ void FeedbackSystem::updateMuzzleFollowers()
 	}
 
 	// 本帧 update 生成的粒子帧快照还是搬运前的位置，搬完后重建一次供本帧渲染
-	if (movedAny && particleSystem)
-		particleSystem->RebuildFrameData();
+	if (movedAny && effectSystem)
+		effectSystem->RebuildFrameData();
 }
 
 void FeedbackSystem::spawnMuzzleFlash(const glm::vec3& position, const glm::vec3& dir, float sizeScale, float distanceScale, Entity weapon)
@@ -288,7 +286,7 @@ void FeedbackSystem::spawnMuzzleFlash(const glm::vec3& position, const glm::vec3
 	//    纯加色自发光，不会像点光源那样把脚下/近处地面照亮。
 	{
 		Entity flash = CreateBillboardBurstEmitter(*m_world, position + dir * forwardOffset);
-		EmitterParams& params = flash.getComponent<ParticleEmitter>().emitterParams;
+		EmitterParams& params = flash.getComponent<EffectComponent>().effect.emitters.front().particles;
 		params.maxParticles = 8;
 		params.burstAmount = 1;
 		params.scaleGenerator = std::make_shared<RandomScaleGenerator>(
@@ -312,7 +310,7 @@ void FeedbackSystem::spawnMuzzleFlash(const glm::vec3& position, const glm::vec3
 	// 2) 枪口焰/火星：沿枪管方向的窄锥喷出亮小片（两帧 × 4），带轻微下坠并缩小淡出。
 	{
 		Entity sparks = CreateBillboardBurstEmitter(*m_world, position + dir * (forwardOffset * 1.3f));
-		EmitterParams& params = sparks.getComponent<ParticleEmitter>().emitterParams;
+		EmitterParams& params = sparks.getComponent<EffectComponent>().effect.emitters.front().particles;
 		params.maxParticles = 12;
 		params.burstAmount = 4;
 		params.scaleGenerator = std::make_shared<RandomScaleGenerator>(
@@ -344,7 +342,7 @@ void FeedbackSystem::spawnHitBurst(const glm::vec3& point, const glm::vec3& norm
 	// 中心闪光
 	{
 		Entity flash = CreateBillboardBurstEmitter(*m_world, origin);
-		EmitterParams& params = flash.getComponent<ParticleEmitter>().emitterParams;
+		EmitterParams& params = flash.getComponent<EffectComponent>().effect.emitters.front().particles;
 		params.maxParticles = 8;
 		params.burstAmount = 1;
 		params.scaleGenerator = std::make_shared<RandomScaleGenerator>(
@@ -366,7 +364,7 @@ void FeedbackSystem::spawnHitBurst(const glm::vec3& point, const glm::vec3& norm
 	// 飞散火花：两帧 × 6 = 12 片
 	{
 		Entity sparks = CreateBillboardBurstEmitter(*m_world, origin);
-		EmitterParams& params = sparks.getComponent<ParticleEmitter>().emitterParams;
+		EmitterParams& params = sparks.getComponent<EffectComponent>().effect.emitters.front().particles;
 		params.maxParticles = 20;
 		params.burstAmount = 6;
 		params.scaleGenerator = std::make_shared<RandomScaleGenerator>(

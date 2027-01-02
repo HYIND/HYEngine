@@ -19,7 +19,7 @@ struct IRotationUpdater;
 struct IAccelerationUpdater;
 struct IAccelerationUpdater;
 
-// 一个粒子的状态，由 ParticleSystem 按发射器、按值连续存放（std::vector<ParticleState>）。
+// 一个粒子的状态，由 EffectSystem 按发射器、按值连续存放（std::vector<ParticleState>）。
 // updater 仍按粒子各 Clone 一份（发射后再改发射器参数，已发射的粒子不受影响）
 struct HY_ENGINE_API ParticleState
 {
@@ -34,10 +34,6 @@ struct HY_ENGINE_API ParticleState
 
 	float lifeTime = 0.f;
 	float maxLifeTime = 0.f;
-
-	// 发射时从发射器拷一份
-	ParticleBlendMode blendMode = ParticleBlendMode::Additive;
-	ParticleRenderInfo renderInfo;
 
 	std::shared_ptr<IOpacityUpdater> opacityUpdater;
 	std::shared_ptr<IBaseColorUpdater> baseColorUpdater;
@@ -539,38 +535,38 @@ struct ParticleMeshRenderer
 
 using ParticleRenderer = std::variant<ParticleBillboardRenderer, ParticleMeshRenderer>;
 
-inline ParticleRenderInfo MakeParticleRenderInfo(const ParticleBillboardRenderer& renderer)
+inline EffectDrawState MakeEffectDrawState(const ParticleBillboardRenderer& renderer)
 {
-	ParticleRenderInfo info;
-	info.mesh = false;
+	EffectDrawState info;
+	info.geometry = EffectGeometry::Sprite;
 	info.facing = renderer.facing;
 	info.mask = renderer.mask;
 	info.material = renderer.material;
 	return info;
 }
 
-inline ParticleRenderInfo MakeParticleRenderInfo(const ParticleMeshRenderer& renderer)
+inline EffectDrawState MakeEffectDrawState(const ParticleMeshRenderer& renderer)
 {
-	ParticleRenderInfo info;
-	info.mesh = true;
+	EffectDrawState info;
 	info.mask = ParticleMask::None;
-	info.meshType = renderer.meshType;
 
 	if (renderer.meshType == ParticleMeshType::Custom)
 	{
+		info.geometry = EffectGeometry::Model;
 		info.model = renderer.model;
 	}
 	else
 	{
+		info.geometry = renderer.meshType == ParticleMeshType::Cube ? EffectGeometry::Cube : EffectGeometry::Sphere;
 		info.material = renderer.material;
 	}
 
 	return info;
 }
 
-inline ParticleRenderInfo MakeParticleRenderInfo(const ParticleRenderer& renderer)
+inline EffectDrawState MakeEffectDrawState(const ParticleRenderer& renderer)
 {
-	return std::visit([](const auto& r) { return MakeParticleRenderInfo(r); }, renderer);
+	return std::visit([](const auto& r) { return MakeEffectDrawState(r); }, renderer);
 }
 
 template <typename T>
@@ -626,9 +622,6 @@ struct EmitterParams
 	// ===== 预热 =====
 	float warmupTime = 0.0f;             // 预热时间（秒），让粒子系统提前发射
 
-	ParticleBlendMode blendMode = ParticleBlendMode::Additive;
-	ParticleRenderer renderer = ParticleBillboardRenderer{};
-
 	EmitterParams() = default;
 	EmitterParams(const EmitterParams& other) { CopyFrom(other); }
 	EmitterParams& operator=(const EmitterParams& other)
@@ -667,8 +660,6 @@ struct EmitterParams
 		burstInterval = other.burstInterval;
 		warmupTime = other.warmupTime;
 
-		blendMode = other.blendMode;
-		renderer = other.renderer;
 	}
 
 	bool IsVaild() const { return scaleGenerator && colorGenerator && lifeTimeGenerator && opacityGenerator && posGenerator && dirGenerator && speedGenerator && rotGenerator; }
@@ -699,45 +690,66 @@ struct EmitterState
 	float timeAccumulator = 0.f;
 };
 
-struct HY_ENGINE_API ParticleEmitter :public IComponent
+enum class EffectModuleKind { Acceleration, Drag, Spin, Scale, Fade };
+struct EffectModule
 {
-	bool enable = true;
-	bool visible = true;		// 运行时开关（不保存）：false 时这个发射器的粒子照常模拟但不渲染（Lua set_visible(e, "particle", v)）
-	// 粒子发射器资产的引用（可空）：拖拽资产到这个组件时，会把资产当时的 EmitterParams
-	// "克隆"一份覆盖到下面的 emitterParams 里（类似实例化一次 prefab）。
-	// 之后编辑 emitterParams 不会反过来改资产；资产改了也不会自动同步到这里，
-	// 需要重新拖拽/点刷新按钮套用——和模型/材质槛位现在的覆盖语义一致。
-	// 为空表示这个发射器完全自定义，不挂任何资产（兼容旧场景）。
-	AssetGUID emitterAsset;
-	EmitterParams emitterParams;
-	EmitterState emitterState;
-
-	ParticleEmitter() {};
-
-	ParticleEmitter(const ParticleEmitter& other)
-		: enable(other.enable), visible(other.visible), emitterAsset(other.emitterAsset), emitterParams(other.emitterParams), emitterState(other.emitterState) {}
-
-	ParticleEmitter& operator=(const ParticleEmitter& other)
-	{
-		if (this != &other)
-		{
-			enable = other.enable;
-			visible = other.visible;
-			emitterAsset = other.emitterAsset;
-			emitterParams = other.emitterParams;
-			emitterState = other.emitterState;
-		}
-		return *this;
-	}
-
-	virtual void OnRemove(const Entity& e) {
-		emitterAsset.clear();
-		emitterParams = EmitterParams();
-		emitterState = EmitterState();
-	}
+	EffectModuleKind kind = EffectModuleKind::Acceleration;
+	bool enabled = true;
+	glm::vec3 vector{ 0, -9.8f, 0 };
+	float amount = 1;
 };
 
-HY_DECLARE_ECS_TYPE(ParticleEmitter, "hy.engine.component.ParticleEmitter");
+enum class EffectRendererKind { Instance, Beam, Bolt, Coil, Ring };
+struct EffectRenderer
+{
+	EffectRendererKind kind = EffectRendererKind::Instance;
+	bool enabled = true;
+	ParticleBlendMode blendMode = ParticleBlendMode::Additive;
+	ParticleRenderer renderer = ParticleBillboardRenderer{};
+	EffectMaterialParams effectMaterial;
+	glm::vec3 end{ 0, 0, 3 };
+	glm::vec3 tint{ 1 };
+	float width = 0.1f;
+	float radius = 0.25f;
+	float turns = 3;
+	int segments = 48;
+};
+
+struct ParticleEmitter
+{
+	std::string name = "Particles";
+	bool enabled = true;
+	bool loop = false;
+	bool single = false; // One stationary source following the owner, without particle spawning.
+	glm::vec3 offset{ 0 };
+	float delay = 0;
+	float duration = 0; // zero keeps emitting
+	EmitterParams particles;
+	std::vector<EffectModule> modules;
+	std::vector<EffectRenderer> renderers{ EffectRenderer{} };
+	ParticleEmitter() { FillDefaultParticleEmitterParams(particles); }
+};
+
+struct EffectDefinition
+{
+	std::vector<ParticleEmitter> emitters{ ParticleEmitter{} };
+};
+
+struct HY_ENGINE_API EffectComponent : public IComponent
+{
+	bool enable = true;
+	bool visible = true;
+	AssetGUID effectAsset;
+	EffectDefinition effect;
+	uint64_t revision = 0;
+	void Restart() { ++revision; }
+	void Play() { enable = true; Restart(); }
+	void Stop() { enable = false; }
+	void OnRemove(const Entity&) override { effectAsset.clear(); effect.emitters.clear(); Restart(); }
+};
+
+// Keep the persistent type ID for existing scenes.
+HY_DECLARE_ECS_TYPE(EffectComponent, "hy.engine.component.ParticleEmitter");
 
 inline void ParticleState::InitUpdater()
 {

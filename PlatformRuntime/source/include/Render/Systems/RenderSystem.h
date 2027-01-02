@@ -87,8 +87,7 @@ private:
     void ProcessStaticModel(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera);
     void ProcessSkinnedModel(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera);
     void ProcessLight(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera);
-    void ProcessParticle(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera);
-    void ProcessLaserBeam(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera);
+    void ProcessEffects(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera);
 
 private:
     void ProcessSkybox(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera);

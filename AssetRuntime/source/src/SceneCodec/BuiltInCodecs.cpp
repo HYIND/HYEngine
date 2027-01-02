@@ -1,3 +1,4 @@
+#include "SceneCodec/EffectCodec.h"
 #include "SceneCodec/BuiltInCodecs.h"
 #include "SceneCodec/ComponentCodec.h"
 #include "CommonComponent.h"
@@ -997,6 +998,45 @@ namespace
         return renderer;
     }
 
+    Json EncodeEffectMaterial(const EffectMaterialParams& p)
+    {
+        return Json{
+            { "uvScale", EncodeVec2(p.uvScale) }, { "uvOffset", EncodeVec2(p.uvOffset) },
+            { "uvSpeed", EncodeVec2(p.uvSpeed) }, { "intensity", p.intensity },
+            { "columns", p.columns }, { "rows", p.rows }, { "frameCount", p.frameCount },
+            { "fps", p.fps }, { "loop", p.loop }, { "interpolate", p.interpolate },
+            { "noiseScale", p.noiseScale }, { "distortion", p.distortion }, { "noiseSpeed", p.noiseSpeed },
+            { "dissolveStart", p.dissolveStart }, { "dissolveEnd", p.dissolveEnd }
+        };
+    }
+
+    bool DecodeEffectMaterial(const Json& j, EffectMaterialParams& p)
+    {
+        if (!j.is_object())
+            return false;
+        auto readUV = [&](const char* key, glm::vec2& v) {
+            return !j.contains(key) || (DecodeVec2(j[key], v) && std::isfinite(v.x) && std::isfinite(v.y));
+        };
+        auto readBool = [&](const char* key, bool& v) {
+            if (!j.contains(key)) return true;
+            if (!j[key].is_boolean()) return false;
+            v = j[key].get<bool>();
+            return true;
+        };
+        auto scalar = [&](const char* key, float& v) { return !j.contains(key) || ReadFloat(j, key, v); };
+        auto integer = [&](const char* key, int& v) { return !j.contains(key) || ReadInt(j, key, v); };
+        return readUV("uvScale", p.uvScale) && readUV("uvOffset", p.uvOffset) && readUV("uvSpeed", p.uvSpeed)
+            && scalar("intensity", p.intensity) && p.intensity >= 0
+            && integer("columns", p.columns) && p.columns >= 1 && p.columns <= 256
+            && integer("rows", p.rows) && p.rows >= 1 && p.rows <= 256
+            && integer("frameCount", p.frameCount) && p.frameCount >= 0 && p.frameCount <= p.columns * p.rows
+            && scalar("fps", p.fps) && p.fps >= 0 && readBool("loop", p.loop) && readBool("interpolate", p.interpolate)
+            && scalar("noiseScale", p.noiseScale) && p.noiseScale > 0
+            && scalar("distortion", p.distortion) && scalar("noiseSpeed", p.noiseSpeed)
+            && scalar("dissolveStart", p.dissolveStart) && p.dissolveStart >= 0 && p.dissolveStart <= 1
+            && scalar("dissolveEnd", p.dissolveEnd) && p.dissolveEnd >= 0 && p.dissolveEnd <= 1;
+    }
+
     const char* GetParticleBlendModeName(ParticleBlendMode blendMode)
     {
         switch (blendMode)
@@ -1018,6 +1058,153 @@ namespace
         return true;
     }
 }
+
+static Json EncodeSimulation(const EmitterParams& p)
+{
+    return Json{
+        { "emitRate", p.emitRate },
+        { "emitRateJitter", p.emitRateJitter },
+        { "maxParticles", p.maxParticles },
+        { "burstAmount", p.burstAmount },
+        { "burstCount", p.burstCount },
+        { "burstInterval", p.burstInterval },
+        { "warmupTime", p.warmupTime },
+        { "scaleGenerator", EncodeScaleGenerator(p.scaleGenerator) },
+        { "colorGenerator", EncodeColorGenerator(p.colorGenerator) },
+        { "lifeTimeGenerator", EncodeLifeTimeGenerator(p.lifeTimeGenerator) },
+        { "opacityGenerator", EncodeOpacityGenerator(p.opacityGenerator) },
+        { "positionGenerator", EncodePositionGenerator(p.posGenerator) },
+        { "directionGenerator", EncodeDirectionGenerator(p.dirGenerator) },
+        { "speedGenerator", EncodeSpeedGenerator(p.speedGenerator) },
+        { "rotationGenerator", EncodeRotationGenerator(p.rotGenerator) },
+        { "positionOffsetGenerator", EncodePositionOffsetGenerator(p.posOffsetGenerator) },
+        { "opacityUpdater", EncodeOpacityUpdater(p.opacityUpdater) },
+        { "baseColorUpdater", EncodeBaseColorUpdater(p.baseColorUpdater) },
+        { "scaleUpdater", EncodeScaleUpdater(p.scaleUpdater) },
+        { "rotationUpdater", EncodeRotationUpdater(p.rotationUpdater) },
+        { "localAccelerationUpdater", EncodeAccelerationUpdater(p.localAccelerationUpdater) },
+        { "worldAccelerationUpdater", EncodeAccelerationUpdater(p.worldAccelerationUpdater) }
+    };
+}
+
+static void DecodeSimulation(const Json& data, EmitterParams& p)
+{
+    ReadFloat(data, "emitRate", p.emitRate);
+    ReadFloat(data, "emitRateJitter", p.emitRateJitter);
+    // 旧场景没有这个字段：保持默认值 10000
+    ReadInt(data, "maxParticles", p.maxParticles);
+    p.maxParticles = std::max(p.maxParticles, 0);
+    ReadInt(data, "burstAmount", p.burstAmount);
+    ReadInt(data, "burstCount", p.burstCount);
+    ReadFloat(data, "burstInterval", p.burstInterval);
+    ReadFloat(data, "warmupTime", p.warmupTime);
+
+    p.scaleGenerator = DecodeScaleGenerator(data.value("scaleGenerator", Json()));
+    p.colorGenerator = DecodeColorGenerator(data.value("colorGenerator", Json()));
+    p.lifeTimeGenerator = DecodeLifeTimeGenerator(data.value("lifeTimeGenerator", Json()));
+    p.opacityGenerator = DecodeOpacityGenerator(data.value("opacityGenerator", Json()));
+    p.posGenerator = DecodePositionGenerator(data.value("positionGenerator", Json()));
+    p.dirGenerator = DecodeDirectionGenerator(data.value("directionGenerator", Json()));
+    p.speedGenerator = DecodeSpeedGenerator(data.value("speedGenerator", Json()));
+    p.rotGenerator = DecodeRotationGenerator(data.value("rotationGenerator", Json()));
+    p.posOffsetGenerator = DecodePositionOffsetGenerator(data.value("positionOffsetGenerator", Json()));
+    p.opacityUpdater = DecodeOpacityUpdater(data.value("opacityUpdater", Json()));
+    p.baseColorUpdater = DecodeBaseColorUpdater(data.value("baseColorUpdater", Json()));
+    p.scaleUpdater = DecodeScaleUpdater(data.value("scaleUpdater", Json()));
+    p.rotationUpdater = DecodeRotationUpdater(data.value("rotationUpdater", Json()));
+    p.localAccelerationUpdater = DecodeAccelerationUpdater(data.value("localAccelerationUpdater", Json()));
+    p.worldAccelerationUpdater = DecodeAccelerationUpdater(data.value("worldAccelerationUpdater", Json()));
+
+}
+
+Json NEffectCodec::Encode(const EffectDefinition& definition)
+{
+    Json emitters = Json::array();
+    for (const auto& e : definition.emitters)
+    {
+        Json modules = Json::array(), renderers = Json::array();
+        for (const auto& m : e.modules)
+            modules.push_back({ {"kind", int(m.kind)}, {"enabled", m.enabled},
+                {"vector", EncodeVec3(m.vector)}, {"amount", m.amount} });
+        for (const auto& r : e.renderers)
+            renderers.push_back({ {"kind", int(r.kind)}, {"enabled", r.enabled},
+                {"renderer", EncodeParticleRenderer(r.renderer)}, {"effectMaterial", EncodeEffectMaterial(r.effectMaterial)},
+                {"blendMode", GetParticleBlendModeName(r.blendMode)}, {"end", EncodeVec3(r.end)},
+                {"tint", EncodeVec3(r.tint)}, {"width", r.width}, {"radius", r.radius},
+                {"turns", r.turns}, {"segments", r.segments} });
+        emitters.push_back({ {"name", e.name}, {"enabled", e.enabled}, {"loop", e.loop}, {"single", e.single},
+            {"delay", e.delay}, {"duration", e.duration}, {"offset", EncodeVec3(e.offset)},
+            {"simulation", EncodeSimulation(e.particles)}, {"modules", modules}, {"renderers", renderers} });
+    }
+    return Json{ {"version", 1}, {"emitters", emitters} };
+}
+
+static bool DecodeOutput(const Json& data, EffectRenderer& p)
+{
+    if (!data.is_object()) return false;
+    const int kind = data.value("kind", 0);
+    if (kind < 0 || kind > int(EffectRendererKind::Ring)) return false;
+    p.kind = EffectRendererKind(kind);
+    p.enabled = data.value("enabled", true);
+    p.renderer = DecodeParticleRenderer(data.value("renderer", Json()));
+    if (data.contains("effectMaterial") && !DecodeEffectMaterial(data["effectMaterial"], p.effectMaterial)) return false;
+    if (data.contains("blendMode") && !DecodeParticleBlendMode(data["blendMode"], p.blendMode)) return false;
+    ReadVec3(data, "end", p.end);
+    ReadVec3(data, "tint", p.tint);
+    ReadFloat(data, "width", p.width);
+    ReadFloat(data, "radius", p.radius);
+    ReadFloat(data, "turns", p.turns);
+    ReadInt(data, "segments", p.segments);
+    return true;
+}
+
+bool NEffectCodec::Decode(const Json& data, EffectDefinition& out)
+try
+{
+    if (!data.is_object()) return false;
+    EffectDefinition result;
+    if (!data.contains("emitters"))
+    {
+        if (!data.contains("emitRate") && !data.contains("positionGenerator") && !data.contains("renderer")) return false;
+        auto& e = result.emitters.front();
+        DecodeSimulation(data, e.particles);
+        if (!DecodeOutput(data, e.renderers.front())) return false;
+    }
+    else
+    {
+        if (data.value("version", 1) != 1 || !data["emitters"].is_array()) return false;
+        result.emitters.clear();
+        for (const auto& item : data["emitters"])
+        {
+            if (!item.at("simulation").is_object() || !item.at("modules").is_array() || !item.at("renderers").is_array()) return false;
+            auto& e = result.emitters.emplace_back();
+            e.name = item.value("name", e.name);
+            e.enabled = item.value("enabled", true);
+            e.loop = item.value("loop", false);
+            e.single = item.value("single", false);
+            e.delay = item.value("delay", 0.f);
+            e.duration = item.value("duration", 0.f);
+            ReadVec3(item, "offset", e.offset);
+            DecodeSimulation(item.at("simulation"), e.particles);
+            for (const auto& node : item.at("modules"))
+            {
+                const int kind = node.value("kind", -1);
+                if (kind < 0 || kind > int(EffectModuleKind::Fade)) return false;
+                auto& m = e.modules.emplace_back();
+                m.kind = EffectModuleKind(kind);
+                m.enabled = node.value("enabled", true);
+                m.amount = node.value("amount", 1.f);
+                ReadVec3(node, "vector", m.vector);
+            }
+            e.renderers.clear();
+            for (const auto& node : item.at("renderers"))
+                if (!DecodeOutput(node, e.renderers.emplace_back())) return false;
+        }
+    }
+    out = std::move(result);
+    return true;
+}
+catch (const Json::exception&) { return false; }
 
 std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCodecs()
 {
@@ -2291,98 +2478,26 @@ std::vector<NComponentCodec::ComponentCodec> NBuiltInCodecs::GenerateBuiltInCode
         }
     ));
 
-    result.push_back(GenerateComponentCodec<ParticleEmitter>(
-        "engine.particle_emitter",
-        "Particle Emitter",
-        // Encode
-        [](const ParticleEmitter& emitter) {
-            const auto& p = emitter.emitterParams;
-
-            return Json{
-                { "enable", emitter.enable },
-                { "emitterAsset", emitter.emitterAsset },
-                { "renderer", EncodeParticleRenderer(p.renderer) },
-                { "blendMode", GetParticleBlendModeName(p.blendMode) },
-                { "emitRate", p.emitRate },
-                { "emitRateJitter", p.emitRateJitter },
-                { "maxParticles", p.maxParticles },
-                { "burstAmount", p.burstAmount },
-                { "burstCount", p.burstCount },
-                { "burstInterval", p.burstInterval },
-                { "warmupTime", p.warmupTime },
-                { "scaleGenerator", EncodeScaleGenerator(p.scaleGenerator) },
-                { "colorGenerator", EncodeColorGenerator(p.colorGenerator) },
-                { "lifeTimeGenerator", EncodeLifeTimeGenerator(p.lifeTimeGenerator) },
-                { "opacityGenerator", EncodeOpacityGenerator(p.opacityGenerator) },
-                { "positionGenerator", EncodePositionGenerator(p.posGenerator) },
-                { "directionGenerator", EncodeDirectionGenerator(p.dirGenerator) },
-                { "speedGenerator", EncodeSpeedGenerator(p.speedGenerator) },
-                { "rotationGenerator", EncodeRotationGenerator(p.rotGenerator) },
-                { "positionOffsetGenerator", EncodePositionOffsetGenerator(p.posOffsetGenerator) },
-                { "opacityUpdater", EncodeOpacityUpdater(p.opacityUpdater) },
-                { "baseColorUpdater", EncodeBaseColorUpdater(p.baseColorUpdater) },
-                { "scaleUpdater", EncodeScaleUpdater(p.scaleUpdater) },
-                { "rotationUpdater", EncodeRotationUpdater(p.rotationUpdater) },
-                { "localAccelerationUpdater", EncodeAccelerationUpdater(p.localAccelerationUpdater) },
-                { "worldAccelerationUpdater", EncodeAccelerationUpdater(p.worldAccelerationUpdater) }
-            };
+    result.push_back(GenerateComponentCodec<EffectComponent>(
+        "engine.particle_emitter", // Existing scene identifier.
+        "Effect",
+        [](const EffectComponent& component) {
+            return Json{ {"enable", component.enable}, {"effectAsset", component.effectAsset},
+                {"effect", NEffectCodec::Encode(component.effect)} };
         },
-        // Decode
-        [](ParticleEmitter& emitter, const Json& data) -> bool {
-            if (!data.is_object())
-                return false;
-            if (data.contains("enable") && !data["enable"].is_boolean())
-                return false;
-
-            ParticleEmitter decoded;
-            decoded.enable = data.value("enable", true);
-            decoded.emitterAsset = data.value("emitterAsset", std::string{});
-
-            auto& p = decoded.emitterParams;
-            p.renderer = DecodeParticleRenderer(data.value("renderer", Json()));
-            if (data.contains("blendMode") && !DecodeParticleBlendMode(data["blendMode"], p.blendMode))
-                return false;
-
-            ReadFloat(data, "emitRate", p.emitRate);
-            ReadFloat(data, "emitRateJitter", p.emitRateJitter);
-            // 旧场景没有这个字段：保持默认值 10000
-            ReadInt(data, "maxParticles", p.maxParticles);
-            p.maxParticles = std::max(p.maxParticles, 0);
-            ReadInt(data, "burstAmount", p.burstAmount);
-            ReadInt(data, "burstCount", p.burstCount);
-            ReadFloat(data, "burstInterval", p.burstInterval);
-            ReadFloat(data, "warmupTime", p.warmupTime);
-
-            p.scaleGenerator = DecodeScaleGenerator(data.value("scaleGenerator", Json()));
-            p.colorGenerator = DecodeColorGenerator(data.value("colorGenerator", Json()));
-            p.lifeTimeGenerator = DecodeLifeTimeGenerator(data.value("lifeTimeGenerator", Json()));
-            p.opacityGenerator = DecodeOpacityGenerator(data.value("opacityGenerator", Json()));
-            p.posGenerator = DecodePositionGenerator(data.value("positionGenerator", Json()));
-            p.dirGenerator = DecodeDirectionGenerator(data.value("directionGenerator", Json()));
-            p.speedGenerator = DecodeSpeedGenerator(data.value("speedGenerator", Json()));
-            p.rotGenerator = DecodeRotationGenerator(data.value("rotationGenerator", Json()));
-            p.posOffsetGenerator = DecodePositionOffsetGenerator(data.value("positionOffsetGenerator", Json()));
-            p.opacityUpdater = DecodeOpacityUpdater(data.value("opacityUpdater", Json()));
-            p.baseColorUpdater = DecodeBaseColorUpdater(data.value("baseColorUpdater", Json()));
-            p.scaleUpdater = DecodeScaleUpdater(data.value("scaleUpdater", Json()));
-            p.rotationUpdater = DecodeRotationUpdater(data.value("rotationUpdater", Json()));
-            p.localAccelerationUpdater = DecodeAccelerationUpdater(data.value("localAccelerationUpdater", Json()));
-            p.worldAccelerationUpdater = DecodeAccelerationUpdater(data.value("worldAccelerationUpdater", Json()));
-
-            emitter = std::move(decoded);
+        [](EffectComponent& component, const Json& data) {
+            if (!data.is_object() || (data.contains("enable") && !data["enable"].is_boolean())) return false;
+            const auto key = data.contains("effectAsset") ? "effectAsset" : "emitterAsset";
+            if (data.contains(key) && !data[key].is_string()) return false;
+            if (!NEffectCodec::Decode(data.contains("effect") ? data.at("effect") : data, component.effect)) return false;
+            component.enable = data.value("enable", true);
+            component.effectAsset = data.value(key, std::string{});
+            component.Restart();
             return true;
         },
         {}, {}, {}, 1,
         std::vector<ComponentProperty>{
-            MakeComponentProperty<ParticleEmitter, bool>("enable", "Enable", &ParticleEmitter::enable, EditorPropertyKind::Boolean)
-        },
-        // 编辑器里 Add Component 时给一套能立刻出画面的默认参数（否则 IsVaild() 为 false 什么都看不到）。
-        ComponentEditorBehavior{
-            .add = [](Entity entity) {
-                ParticleEmitter emitter;
-                FillDefaultParticleEmitterParams(emitter.emitterParams);
-                entity.addComponent<ParticleEmitter>(std::move(emitter));
-            }
+            MakeComponentProperty<EffectComponent, bool>("enable", "Enable", &EffectComponent::enable, EditorPropertyKind::Boolean)
         }
     ));
 

@@ -7,9 +7,12 @@
 #include "shader/dataDef/MaterialTextureDef.comp"
 #include "shader/effect/particle_common.comp"
 
+#include "shader/effect/effect_uv.comp"
+#include "shader/effect/effect_atlas.comp"
+
 layout(location = 0) in vec2 FragUV;
 layout(location = 1) in vec3 FragWorldPos;
-layout(location = 2) flat in vec4 FragColor;
+layout(location = 2) in vec4 FragColor;
 layout(location = 3) flat in uint FragMask;
 layout(location = 4) flat in uint FragMaterialIndex;
 layout(location = 5) flat in uint FragFlags;
@@ -31,9 +34,10 @@ void main()
 	if (!ApplyParticleMask(FragMask, FragUV, color))
 		discard;
 
-	MaterialData material = materials[FragMaterialIndex];
-	vec3 albedo = calculateAlbedo(material, FragUV) * color.rgb;
-	float alpha = clamp(calculateOpacity(material, FragUV) * color.a, 0.0, 1.0);
+	vec2 uv = EvaluateEffectUV(FragUV, color);
+	vec4 sampleColor = SampleEffectMaterial(materials[FragMaterialIndex], uv);
+	vec3 albedo = sampleColor.rgb * color.rgb;
+	float alpha = clamp(sampleColor.a * color.a, 0.0, 1.0);
 	if (alpha <= 0.0)
 		discard;
 

@@ -49,10 +49,10 @@ struct AnimationGraphRuntime
 	std::vector<LocalTRS> prevLocalPose;
 	float lastDeltaTimeSec = 1.0f / 60.0f;
 	// 并行求值复用的临时缓冲，避免每帧分配
-		std::vector<LocalTRS> scratchTargetPose;
-		std::vector<LocalTRS> scratchFromPose; // StandardBlend：源状态当前帧采样缓冲
-		std::vector<LocalTRS> scratchBlendedPose;
-		std::vector<LocalTRS> scratchInertialTargetNext;
+	std::vector<LocalTRS> scratchTargetPose;
+	std::vector<LocalTRS> scratchFromPose; // StandardBlend：源状态当前帧采样缓冲
+	std::vector<LocalTRS> scratchBlendedPose;
+	std::vector<LocalTRS> scratchInertialTargetNext;
 
 	void Reset(const AnimationGraph* graph)
 	{

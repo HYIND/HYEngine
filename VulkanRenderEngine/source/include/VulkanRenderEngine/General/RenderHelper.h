@@ -9,8 +9,6 @@
 #include "VulkanRenderEngine/VKWrapper/VKCommandBuffer.h"
 
 
-struct BaseParticleProperties;
-
 class HY_ENGINE_API RenderHelper
 {
 public:

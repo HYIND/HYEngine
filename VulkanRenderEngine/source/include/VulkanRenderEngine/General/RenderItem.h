@@ -53,8 +53,7 @@ namespace VKRenderObjectData
 		// Sorted 半透明：HZB 视锥 + 遮挡剔除后的候选，元素指向上面两个 transparent*Items 之一
 		std::vector<StaticMeshItemRef> sortedTransparentCullItems;
 
-		std::vector<std::shared_ptr<BaseEffectProperties>> effectItems;
-		std::vector<std::shared_ptr<const ParticleFrameData>> particleFrames;
+		std::vector<std::shared_ptr<const EffectFrameData>> effectFrames;
 	};
 
 	struct SceneSkinnedRenderData

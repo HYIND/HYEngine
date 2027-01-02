@@ -157,6 +157,8 @@
     <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticMesh.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticMeshLOD.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\StaticModel.h" />
+    <ClInclude Include="source\include\VulkanRenderEngine\Base\EffectMaterial.h" />
+    <ClInclude Include="source\include\VulkanRenderEngine\Base\EffectFrameData.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\Particle.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\Pipeline.h" />
     <ClInclude Include="source\include\VulkanRenderEngine\Base\RayTracingPipeline.h" />

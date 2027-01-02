@@ -12,7 +12,7 @@ class StaticModel;
 struct WeaponShootEvent;
 
 // 射击反馈：监听 WeaponShootEvent，生成枪口粒子闪光、弹道拖尾和命中粒子火花。
-// 枪口与命中都用引擎 ParticleEmitter（加色柔边 billboard，纯自发光）：不产生瞬时点光源，
+// 枪口与命中都用引擎 EffectComponent（加色柔边 billboard，纯自发光）：不产生瞬时点光源，
 // 低头看地面不会被点光照亮；敌人和场景命中共用同一套粒子爆发效果。
 class FeedbackSystem : public System
 {

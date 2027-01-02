@@ -166,7 +166,7 @@ void AssetImportPopup::DrawPopup(ProjectManager* projectManager)
 		int currentItem = static_cast<int>(m_importAssetType);
 		// 下标就是 AssetType 的值
 		const char* items[] = { "未知", "贴图", "音频", "材质", "网格体","模型", "场景", "脚本", "UI 文档", "UI 样式",
-			"蒙皮网格", "蒙皮模型", "骨骼", "动画片段", "精灵", "动图", "粒子发射器", "HDR 环境" };
+			"蒙皮网格", "蒙皮模型", "骨骼", "动画片段", "精灵", "动图", "特效", "HDR 环境" };
 		if (ImGui::Combo("资产类型", &currentItem, items, IM_ARRAYSIZE(items)))
 			m_importAssetType = static_cast<AssetType>(currentItem);
 

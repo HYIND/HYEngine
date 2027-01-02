@@ -6,8 +6,7 @@
 #include "VulkanRenderEngine/Base/Animator.h"
 #include "VulkanRenderEngine/Base/StaticModel.h"
 #include "VulkanRenderEngine/Base/SkinnedModel.h"
-#include "VulkanRenderEngine/Base/Effect.h"
-#include "VulkanRenderEngine/Base/Particle.h"
+#include "VulkanRenderEngine/Base/EffectFrameData.h"
 #include "Helper/TripleBuffer.h"
 #include "CommonData/RenderOverlay.h"
 
@@ -39,15 +38,10 @@ namespace VKRenderContext
 		uint32_t entityId = UINT32_MAX;	// 所属实体（编辑器调试用：只对选中的灯显示阴影调试）
 	};
 
+	// 每个特效生产者提交一份只读帧快照
 	struct EffectRenderData :public BaseRenderData
 	{
-		std::shared_ptr<BaseEffectProperties> properties;
-	};
-
-	// 粒子系统一帧的全部粒子（一个 RenderContext 带过去，不再每个粒子一份）
-	struct ParticleBatchRenderData :public BaseRenderData
-	{
-		std::shared_ptr<const ParticleFrameData> frame;
+		std::shared_ptr<const EffectFrameData> frame;
 	};
 
 	struct StaticModelRenderData :public ModelRenderData
@@ -107,8 +101,7 @@ namespace VKRenderContext
 		PointLight,
 		SpotLight,
 		AreaLight,
-		Effect,
-		ParticleBatch	// ParticleBatchRenderData
+		Effect
 	};
 
 	struct RenderContext
@@ -116,4 +109,17 @@ namespace VKRenderContext
 		RenderContextType type;
 		std::shared_ptr<BaseRenderData> data;
 	};
+
+	inline std::shared_ptr<RenderContext> MakeEffectContext(std::shared_ptr<const EffectFrameData> frame)
+	{
+		if (!frame || frame->batches.empty())
+			return nullptr;
+
+		auto data = std::make_shared<EffectRenderData>();
+		data->frame = std::move(frame);
+		auto context = std::make_shared<RenderContext>();
+		context->type = RenderContextType::Effect;
+		context->data = std::move(data);
+		return context;
+	}
 }

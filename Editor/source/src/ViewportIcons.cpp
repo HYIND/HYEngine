@@ -92,7 +92,7 @@ namespace
 		}
 		if (entity.hasComponent<CameraComponent>()) { kind = IconKind::Camera; return true; }
 		if (entity.hasComponent<DDGIVolumeComponent>()) { kind = IconKind::DDGIVolume; return true; }
-		if (entity.hasComponent<ParticleEmitter>() || entity.hasComponent<LaserBeamEmitter>()) { kind = IconKind::Effect; return true; }
+		if (entity.hasComponent<EffectComponent>() || entity.hasComponent<LaserBeamEmitter>()) { kind = IconKind::Effect; return true; }
 		if (entity.hasComponent<AudioSource>()) { kind = IconKind::Audio; return true; }
 		if (entity.hasComponent<RenderStaticModel>() || entity.hasComponent<RenderSkinnedModel>()
 			|| entity.hasComponent<Sprite>() || entity.hasComponent<AnimatedImagePlayer>()
