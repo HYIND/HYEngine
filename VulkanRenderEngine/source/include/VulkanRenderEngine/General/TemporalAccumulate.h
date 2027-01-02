@@ -71,7 +71,6 @@ public:
 		const std::shared_ptr<Texture2D>& depthMap,
 		const std::shared_ptr<Texture2D>& motionVectorMap,
 		const std::shared_ptr<Texture2D>& prevPositionMap,
-		const std::shared_ptr<Texture2D>& prevNormalMap,
 		const std::shared_ptr<Texture2D>& prevDepthMap,
 		const std::shared_ptr<Texture2D>& outputColorImage,
 		const std::shared_ptr<Texture2D>& outputMomentImage,

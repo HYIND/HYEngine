@@ -119,8 +119,6 @@ private:
 		std::shared_ptr<Texture2D> atlasShadowMap;
 		std::shared_ptr<Texture2D> gMotionVector;
 
-		std::shared_ptr<Texture2D> gPrevPosition;
-		std::shared_ptr<Texture2D> gPrevNormal;
 		std::shared_ptr<Texture2D> gPrevDepthStencil;
 
 		// 输出（Combine 读）

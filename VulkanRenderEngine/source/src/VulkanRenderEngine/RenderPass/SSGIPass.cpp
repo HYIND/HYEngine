@@ -81,13 +81,12 @@ void SSGIPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::Fr
 	data.hzbDepthMap = ctx.GetInput(7);
 	data.ssaoTexture = ctx.GetInput(8);
 	data.gPrevPosition = ctx.GetPersitent(2);
-	data.gPrevNormal = ctx.GetPersitent(3);
-	data.gPrevDepthStencil = ctx.GetPersitent(4);
+	data.gPrevDepthStencil = ctx.GetPersitent(3);
 
 	data.gDepthStencil = ctx.GetFrameLocal(0);
 
 	// Temp 0 ~ 4：纯漫反射GI（追踪 / 时域颜色 / 时域矩 / 空域乒乓 / 空域结果）；镜面反射交给SSR/RTR，这里不再有specular通道
-	// Persistent 0 ~ 1：漫反射历史（颜色 / 矩），2 ~ 4：上一帧 G-Buffer
+	// Persistent 0 ~ 1：漫反射历史（颜色 / 矩），2 ~ 3：上一帧位置和深度
 	auto bindSignal = [&](IndirectSignalDenoiser::Textures& tex, uint32_t tempBase, uint32_t persistentBase) {
 		tex.origin = ctx.GetTemp(tempBase + 0);
 		tex.temporalColor = ctx.GetTemp(tempBase + 1);
@@ -243,7 +242,6 @@ bool SSGIPass::DrawDenoise(const std::shared_ptr<VKWrapper::VKCommandBuffer>& cm
 		.depth = data.gDepthStencil,
 		.motionVector = data.gMotionVector,
 		.prevPosition = data.gPrevPosition,
-		.prevNormal = data.gPrevNormal,
 		.prevDepth = data.gPrevDepthStencil,
 		.metallicRoughness = data.gMetallicRoughness
 	};

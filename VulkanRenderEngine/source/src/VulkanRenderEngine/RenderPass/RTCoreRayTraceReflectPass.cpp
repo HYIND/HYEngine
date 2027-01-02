@@ -120,11 +120,10 @@ void RTCoreRayTraceReflectPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx
 	data.temporalAccumulateHistoryColorTexture = ctx.GetPersitent(0);
 	data.temporalAccumulateHistoryMomentTexture = ctx.GetPersitent(1);
 	data.gPrevPosition = ctx.GetPersitent(2);
-	data.gPrevNormal = ctx.GetPersitent(3);
-	data.gPrevDepthStencil = ctx.GetPersitent(4);
-	data.hitEntityIdHistory = ctx.GetPersitent(5);	// 与 hitEntityId 配对
+	data.gPrevDepthStencil = ctx.GetPersitent(3);
+	data.hitEntityIdHistory = ctx.GetPersitent(4);	// 与 hitEntityId 配对
 	data.entityId = ctx.GetInput(7);			// 可选：没开编辑器实体 ID 功能时为空
-	data.prevEntityId = ctx.GetPersitent(6);	// 与 entityId 配对
+	data.prevEntityId = ctx.GetPersitent(5);	// 与 entityId 配对
 
 	data.outPutTexture = ctx.GetOutput(0);
 
@@ -348,7 +347,6 @@ bool RTCoreRayTraceReflectPass::DrawTemporalAccumulate(const std::shared_ptr<VKW
 		data.gDepthStencil,
 		data.gMotionVector,
 		data.gPrevPosition,
-		data.gPrevNormal,
 		data.gPrevDepthStencil,
 		target,
 		moment,

@@ -77,7 +77,6 @@ void TemporalAccumulate::Execute(
 	const std::shared_ptr<Texture2D>& depthMap,
 	const std::shared_ptr<Texture2D>& motionVectorMap,
 	const std::shared_ptr<Texture2D>& prevPositionMap,
-	const std::shared_ptr<Texture2D>& prevNormalMap,
 	const std::shared_ptr<Texture2D>& prevDepthMap,
 	const std::shared_ptr<Texture2D>& outputColorImage,
 	const std::shared_ptr<Texture2D>& outputMomentImage,
@@ -182,7 +181,8 @@ void TemporalAccumulate::Execute(
 	binding.SetUniformTexture(depthMap, vk::ImageAspectFlagBits::eDepth, 8);
 	binding.SetUniformTexture(motionVectorMap, vk::ImageAspectFlagBits::eColor, 9);
 	binding.SetUniformTexture(prevPositionMap, vk::ImageAspectFlagBits::eColor, 10);
-	binding.SetUniformTexture(prevNormalMap, vk::ImageAspectFlagBits::eColor, 11);
+	// Binding 11 is reserved. Reuse the existing dummy source instead of keeping a history image.
+	binding.SetUniformTexture(normalMap, vk::ImageAspectFlagBits::eColor, 11);
 	binding.SetUniformTexture(prevDepthMap, vk::ImageAspectFlagBits::eDepth, 12);
 	binding.SetStorageImage(debugTarget, vk::ImageAspectFlagBits::eColor, 13);
 	// 非镜面信号不读 binding 14，没给就拿法线图占位

@@ -214,7 +214,6 @@ private:
 	std::unique_ptr<GlobalPostProcessPass> _previewPostProcessPass;
 	bool _previewPostProcessPipelinesReady = false;
 
-	std::shared_ptr<Texture2D> _previewBrightBuffer;
 	std::vector<std::shared_ptr<Texture2D>> _previewBloomMipBuffers;
 	uint32_t _previewBloomWidth = 0;
 	uint32_t _previewBloomHeight = 0;
@@ -222,6 +221,6 @@ private:
 	std::shared_ptr<Texture2D> _previewNeutralLocalExposureMap;	// 1x1，R 通道 0（exp2(0)=1，等于不做局部曝光调整）
 
 	void EnsurePreviewPostProcessPipelinesReady();
-	// 按输出分辨率（重新）建亮部缓冲 + bloom mip 链；分辨率不变就跳过
+	// 按输出分辨率（重新）建 bloom mip 链（第 0 级存亮部）；分辨率不变就跳过
 	void EnsurePreviewBloomTargets(uint32_t width, uint32_t height);
 };

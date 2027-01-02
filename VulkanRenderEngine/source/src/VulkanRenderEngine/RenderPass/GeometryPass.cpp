@@ -1,6 +1,8 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/RenderPass/GeometryPass.h"
 #include "VulkanRenderEngine/General/RenderHelper.h"
+#include "VulkanRenderEngine/General/IndirectLightingPolicy.h"
+#include "VulkanRenderEngine/RenderPass/VolumeCalculatePass.h"
 #include "VulkanRenderEngine/General/IndirectDrawManager.h"
 #include "VulkanRenderEngine/GlobalConfig.h"
 
@@ -69,6 +71,15 @@ bool GeometryPass::HasEntityIdOutput()
 	return GlobalConfig::EditorViewportFeatures;
 }
 
+vk::Format GeometryPass::GetNormalFormat()
+{
+	if constexpr (!GlobalConfig::OctahedralGBufferNormals)
+		return vk::Format::eR16G16B16A16Sfloat;
+	static const vk::Format format = PickGBufferFormat(vk::Format::eR16G16Unorm,
+		PickGBufferFormat(vk::Format::eR16G16Sfloat, vk::Format::eR16G16B16A16Sfloat));
+	return format;
+}
+
 vk::Format GeometryPass::GetMotionVectorFormat()
 {
 	static const vk::Format format = PickGBufferFormat(vk::Format::eR16G16Sfloat, vk::Format::eR16G16B16A16Sfloat);
@@ -100,9 +111,9 @@ GeometryPass::GeometryPass(
 		config.AddVertexInputBindingDescription(StaticMesh::GetVertexInputBindingDescription());
 
 		config.AddColorAttachment(vk::Format::eR32G32B32A32Sfloat);
-		config.AddColorAttachment(vk::Format::eR16G16B16A16Sfloat);
+		config.AddColorAttachment(GetNormalFormat());
 		config.AddColorAttachment(vk::Format::eR8G8B8A8Unorm);
-		config.AddColorAttachment(vk::Format::eR16G16B16A16Sfloat);
+		config.AddColorAttachment(GetMaterialFormat());
 		config.AddColorAttachment(GetMotionVectorFormat());		// gMotionVector
 		config.AddColorAttachment(GetEmissionFormat());			// gEmission
 		if (_hasEntityId)
@@ -132,9 +143,9 @@ GeometryPass::GeometryPass(
 		config.AddVertexInputBindingDescription(StaticMesh::GetVertexInputBindingDescription());
 
 		config.AddColorAttachment(vk::Format::eR32G32B32A32Sfloat);
-		config.AddColorAttachment(vk::Format::eR16G16B16A16Sfloat);
+		config.AddColorAttachment(GetNormalFormat());
 		config.AddColorAttachment(vk::Format::eR8G8B8A8Unorm);
-		config.AddColorAttachment(vk::Format::eR16G16B16A16Sfloat);
+		config.AddColorAttachment(GetMaterialFormat());
 		config.AddColorAttachment(GetMotionVectorFormat());		// gMotionVector
 		config.AddColorAttachment(GetEmissionFormat());			// gEmission
 		if (_hasEntityId)
@@ -856,35 +867,37 @@ void GeometryPass::RenderSceneGeometryPassStatic(RenderGraph::FrameDataRegistry&
 
 void GBufferHistoryCopyPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state)
 {
-	auto gPosition = ctx.GetInput(0);
-	auto gNormal = ctx.GetInput(1);
-	auto gMotionVector = ctx.GetInput(2);
-	auto gEntityId = ctx.GetInput(3);	// 可选：没开编辑器实体 ID 功能、或节点没声明这个 Input 时为空
-	auto gDepthStencil = ctx.GetFrameLocal(0);
-
-	auto gPositionHistory = ctx.GetPersitent(0);
-	auto gNormalHistory = ctx.GetPersitent(1);
-	auto gDepthStencilHistory = ctx.GetPersitent(2);
-	auto gEntityIdHistory = ctx.GetPersitent(3);	// 与 gEntityId 配对，没声明时为空
-
-	// TAA 当前帧 G-Buffer 导出（每 flight 一份）：世界坐标（深度消隐用）、深度、运动矢量
-	auto taaGPosition = ctx.GetExternal(0);
-	auto taaGDepthStencil = ctx.GetExternal(1);
-	auto taaGMotionVector = ctx.GetExternal(2);
+	const auto policy = GetIndirectLightingPolicy(state);
+	const bool trace = policy.RunsRTGI() || policy.RunsRTR();
+	const bool denoise = trace || policy.RunsSSGI() || policy.RunsSSR();
+	const bool depthHistory = denoise || VolumePassFlags::FromState(state).scatterFiltered;
+	const bool taa = state.option.antiAliasingMode == Scene3DRenderOption::AntiAliasingMode::TAA;
+	if (!depthHistory && !taa) return;
 
 	auto cmd = cmdCtx.GetCmd();
-	if (!cmd)
-		return;
+	if (!cmd) return;
 
-	Texture2D::CopyTextureAsync(cmd, gPosition, gPositionHistory);
-	Texture2D::CopyTextureAsync(cmd, gNormal, gNormalHistory);
-	Texture2D::CopyTextureAsync(cmd, gDepthStencil, gDepthStencilHistory);
-	if (gEntityId && gEntityIdHistory)
-		Texture2D::CopyTextureAsync(cmd, gEntityId, gEntityIdHistory);
+	auto position = ctx.GetInput(0);
+	auto depth = ctx.GetFrameLocal(0);
+	if (denoise)
+		Texture2D::CopyTextureAsync(cmd, position, ctx.GetPersitent(0));
+	if (depthHistory)
+		Texture2D::CopyTextureAsync(cmd, depth, ctx.GetPersitent(1));
+	if (trace)
+	{
+		auto entityId = ctx.GetInput(2);
+		auto previousId = ctx.GetPersitent(2);
+		if (entityId && previousId)
+			Texture2D::CopyTextureAsync(cmd, entityId, previousId);
+	}
 
-	Texture2D::CopyTextureAsync(cmd, gPosition, taaGPosition);
-	Texture2D::CopyTextureAsync(cmd, gDepthStencil, taaGDepthStencil);
-	Texture2D::CopyTextureAsync(cmd, gMotionVector, taaGMotionVector);
+	// These belong to the flight. Postprocessing may overlap the next frame's graph.
+	if (taa)
+	{
+		Texture2D::CopyTextureAsync(cmd, position, ctx.GetExternal(0));
+		Texture2D::CopyTextureAsync(cmd, depth, ctx.GetExternal(1));
+		Texture2D::CopyTextureAsync(cmd, ctx.GetInput(1), ctx.GetExternal(2));
+	}
 
 	if (cmd->IsRecording())
 		cmd->SubmitToQueue();

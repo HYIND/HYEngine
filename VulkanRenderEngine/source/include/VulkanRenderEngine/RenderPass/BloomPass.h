@@ -11,7 +11,10 @@ public:
 		const std::string& bloomDownSampleShaderPath,
 		const std::string& bloomUpSampleShaderPath
 	);
-	void Draw(std::shared_ptr<Texture2D>& brightColorBuffer, std::vector<std::shared_ptr<Texture2D>>& bloomMipBuffers);
+	static vk::Format GetFormat();
+	static void ConfigureStorage(PipelineConfig& config);
+	// Level 0 already contains the extracted highlights. Upsampling adds to it in place.
+	void Draw(const std::vector<std::shared_ptr<Texture2D>>& bloomMipBuffers);
 
 private:
 	uint32_t _width;

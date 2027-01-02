@@ -16,7 +16,6 @@ public:
 		std::shared_ptr<Texture2D> depth;
 		std::shared_ptr<Texture2D> motionVector;
 		std::shared_ptr<Texture2D> prevPosition;
-		std::shared_ptr<Texture2D> prevNormal;
 		std::shared_ptr<Texture2D> prevDepth;
 		std::shared_ptr<Texture2D> metallicRoughness;	// 镜面信号的虚像重投影读粗糙度
 		std::shared_ptr<Texture2D> entityId;		// 可选：当前帧表面物体 ID（R32_UINT，全分辨率 gEntityId）；不给就不做该项判定
@@ -82,7 +81,6 @@ public:
 			gbuffer.depth,
 			gbuffer.motionVector,
 			gbuffer.prevPosition,
-			gbuffer.prevNormal,
 			gbuffer.prevDepth,
 			textures.temporalColor,
 			textures.temporalMoment,

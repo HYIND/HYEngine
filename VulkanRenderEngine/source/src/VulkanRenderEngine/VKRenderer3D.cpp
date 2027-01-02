@@ -245,8 +245,9 @@ void VKRenderer3D::InitRenderTarget()
 		.gammaCorrection = false
 	};
 
-	// TAA 历史单份跨帧持久，不按 flight 分份；与 RenderTargetData 同尺寸同格式
+	// 后处理串行复用 TAA 颜色双缓冲，当前帧几何导出仍按 flight 独立。
 	_taaHistoryColor = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
+	_taaWriteColor = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
 	_taaPrevGDepthStencil = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eD24UnormS8Uint, gBufferConfig);
 	_taaHistoryValid = false;
 
@@ -267,8 +268,6 @@ void VKRenderer3D::InitRenderTarget()
 		renderTarget->firstPersonColorBuffer = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
 
 		renderTarget->combinColorBuffer = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
-		renderTarget->combinBrightColorBuffer = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
-		renderTarget->taaResolvedColor = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR16G16B16A16Sfloat, config);
 		renderTarget->taaGPosition = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eR32G32B32A32Sfloat, gBufferConfig);
 		renderTarget->taaGDepthStencil = std::make_shared<Texture2D>(scr_width, scr_height, vk::Format::eD24UnormS8Uint, gBufferConfig);
 		renderTarget->taaGMotionVector = std::make_shared<Texture2D>(scr_width, scr_height, GeometryPass::GetMotionVectorFormat(), gBufferConfig);
@@ -282,7 +281,7 @@ void VKRenderer3D::InitRenderTarget()
 		{
 			uint32_t currW = std::max(1u, scr_width >> level);
 			uint32_t currH = std::max(1u, scr_height >> level);
-			renderTarget->bloomMipBuffers.push_back(std::make_shared<Texture2D>(currW, currH, vk::Format::eR16G16B16A16Sfloat, config));
+			renderTarget->bloomMipBuffers.push_back(std::make_shared<Texture2D>(currW, currH, BloomPass::GetFormat(), config));
 		}
 
 		// 编辑器选中遮罩：只用 texelFetch 读，过滤方式无所谓
@@ -913,13 +912,13 @@ void VKRenderer3D::InitSceneRenderGraph()
 	auto hzbMinDepthMap = resbuilder.CreateTexture(width, height, vk::Format::eD32Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "HZBMinDepthMap", P.hzbMaxLevel);
 
 	auto gPosition = resbuilder.CreateTexture(width, height, vk::Format::eR32G32B32A32Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gPosition");
-	auto gNormal = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gNormal");
+	auto gNormal = resbuilder.CreateTexture(width, height, GeometryPass::GetNormalFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gNormal");
 	auto gDepthStencil = resbuilder.CreateTexture(width, height, vk::Format::eD24UnormS8Uint, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gDepthStencil");
 	// 运动矢量只用 .xy、自发光只用 .rgb：格式由 GeometryPass 统一决定（管线的附件格式必须一致），设备不支持时回退 RGBA16F
 	auto gMotionVector = resbuilder.CreateTexture(width, height, GeometryPass::GetMotionVectorFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gMotionVector");
 
 	auto gAlbedoOpacity = resbuilder.CreateTexture(width, height, vk::Format::eR8G8B8A8Unorm, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gAlbedoOpacity");
-	auto gMetallicRoughness = resbuilder.CreateTexture(width, height, vk::Format::eR16G16B16A16Sfloat, vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gMetallicRoughness");
+	auto gMetallicRoughness = resbuilder.CreateTexture(width, height, GeometryPass::GetMaterialFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gMetallicRoughness");
 	auto gEmission = resbuilder.CreateTexture(width, height, GeometryPass::GetEmissionFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "gEmission");
 
 	// 编辑器：实体 ID 缓冲（GeometryPass 的第 7 个输出，存 entityId + 1，0 = 没有物体），给拾取读回。
@@ -972,7 +971,6 @@ void VKRenderer3D::InitSceneRenderGraph()
 	// 上一帧的 G-Buffer（持久资源）：RTR / RTGI / SSR / SSGI / VolumeLut 声明成 Persistent 直接读（追加在各自 Persistent 列表末尾），
 	// 都读完之后由 gBufferHistoryCopyNode 把本帧的结果拷进来，给下一帧用
 	auto gPositionHistory = resbuilder.CreateTexture(gPosition, "gPositionHistory");
-	auto gNormalHistory = resbuilder.CreateTexture(gNormal, "gNormalHistory");
 	auto gDepthStencilHistory = resbuilder.CreateTexture(gDepthStencil, "gDepthStencilHistory");
 	// 表面物体 ID 的历史（可选，只有 gEntityId 存在时才建）：RTGI / RTR 的时域降噪用它做「物体身份是否相同」的判定
 	std::optional<RenderGraph::RenderGraphResource> gEntityIdHistory;
@@ -1017,7 +1015,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 	// 体积：Lut 只依赖几何 / SSAO / 阴影 / 大气预计算，和光照那一段并行；Combine 在不透明完成后合成
 	auto volumeLutNode = _sceneRenderGraph->AddNode("volumeLutNode");
 	auto volumeCombineNode = _sceneRenderGraph->AddNode("volumeCombineNode");
-	// G-Buffer 历史：读历史的节点都执行完后，把本帧的 gPosition / gNormal / gDepthStencil 拷进历史
+	// G-Buffer 历史：读历史的节点都执行完后，按需把本帧的 gPosition / gDepthStencil 拷进历史
 	auto gBufferHistoryCopyNode = _sceneRenderGraph->AddNode("gBufferHistoryCopyNode");
 	// 后处理
 	using RenderGraphResource = RenderGraph::RenderGraphResource;
@@ -1133,11 +1131,10 @@ void VKRenderer3D::InitSceneRenderGraph()
 		.Persistent(
 			ResourceData{ rtLowRes("rayTraceReflect_historyColorTexture"), computeReadLayout },
 			ResourceData{ rtLowRes("rayTraceReflect_historyMomentTexture"), computeReadLayout },
-			// 上一帧的 G-Buffer（Persistent 2 ~ 4）
+			// 上一帧的位置和深度（Persistent 2 ~ 3）
 			ResourceData{ gPositionHistory, computeReadLayout },
-			ResourceData{ gNormalHistory, computeReadLayout },
 			ResourceData{ gDepthStencilHistory, computeReadLayout },
-			// Persistent 5：命中物体 ID 的历史（与 Temp 6 配对，本 Pass 自己手动拷贝，不走 IndirectSignalDenoiser）
+			// Persistent 4：命中物体 ID 的历史（与 Temp 6 配对，本 Pass 自己手动拷贝，不走 IndirectSignalDenoiser）
 			ResourceData{ resbuilder.CreateTexture(rtLowResWidth, rtLowResHeight, GeometryPass::GetEntityIdFormat(), vk::Filter::eNearest, vk::SamplerAddressMode::eClampToEdge, "rayTraceReflect_HitEntityIdHistory"), computeReadLayout }
 		)
 		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, lightingShadowDepthNode, geometryNode, rayTraceGeneralNode)
@@ -1146,7 +1143,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 	if (gEntityId)
 	{
 		rayTraceReflectNode->Input(ResourceData{ *gEntityId, computeReadLayout });					// Input 7：当前帧表面物体 ID
-		rayTraceReflectNode->Persistent(ResourceData{ *gEntityIdHistory, computeReadLayout });			// Persistent 6：上一帧表面物体 ID
+		rayTraceReflectNode->Persistent(ResourceData{ *gEntityIdHistory, computeReadLayout });			// Persistent 5：上一帧表面物体 ID
 	}
 
 	rayTraceGINode->SetRenderPass(P.rayTraceGI)
@@ -1167,9 +1164,8 @@ void VKRenderer3D::InitSceneRenderGraph()
 		.Persistent(
 			ResourceData{ rtLowRes("rayTraceGI_historyColorTexture"), computeReadLayout },
 			ResourceData{ rtLowRes("rayTraceGI_historyMomentTexture"), computeReadLayout },
-			// 上一帧的 G-Buffer（Persistent 2 ~ 4）
+			// 上一帧的位置和深度（Persistent 2 ~ 3）
 			ResourceData{ gPositionHistory, computeReadLayout },
-			ResourceData{ gNormalHistory, computeReadLayout },
 			ResourceData{ gDepthStencilHistory, computeReadLayout }
 		)
 		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, lightingShadowDepthNode, geometryNode, rayTraceGeneralNode)
@@ -1178,7 +1174,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 	if (gEntityId)
 	{
 		rayTraceGINode->Input(ResourceData{ *gEntityId, computeReadLayout });					// Input 7：当前帧表面物体 ID
-		rayTraceGINode->Persistent(ResourceData{ *gEntityIdHistory, computeReadLayout });		// Persistent 5：上一帧表面物体 ID
+		rayTraceGINode->Persistent(ResourceData{ *gEntityIdHistory, computeReadLayout });		// Persistent 4：上一帧表面物体 ID
 	}
 
 	ssrNode->SetRenderPass(P.ssr)
@@ -1200,9 +1196,8 @@ void VKRenderer3D::InitSceneRenderGraph()
 		.Persistent(
 			ResourceData{ ssLowRes("ssrPass_historyColorTexture"), computeReadLayout },
 			ResourceData{ ssLowRes("ssrPass_historyMomentTexture"), computeReadLayout },
-			// 上一帧的 G-Buffer（Persistent 2 ~ 4）
+			// 上一帧的位置和深度（Persistent 2 ~ 3）
 			ResourceData{ gPositionHistory, computeReadLayout },
-			ResourceData{ gNormalHistory, computeReadLayout },
 			ResourceData{ gDepthStencilHistory, computeReadLayout }
 		)
 		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, geometryNode, lightingWithGINode)
@@ -1230,9 +1225,8 @@ void VKRenderer3D::InitSceneRenderGraph()
 		.Persistent(
 			ResourceData{ ssLowRes("ssgiPass_historyColorTexture"), computeReadLayout },
 			ResourceData{ ssLowRes("ssgiPass_historyMomentTexture"), computeReadLayout },
-			// 上一帧的 G-Buffer（Persistent 2 ~ 4）
+			// 上一帧的位置和深度（Persistent 2 ~ 3）
 			ResourceData{ gPositionHistory, computeReadLayout },
-			ResourceData{ gNormalHistory, computeReadLayout },
 			ResourceData{ gDepthStencilHistory, computeReadLayout }
 		)
 		.After(atmospherePreCalculateNode, skyboxPreCalculateNode, iblPreCalculateNode, geometryNode, lightingWithGINode)
@@ -1361,9 +1355,7 @@ void VKRenderer3D::InitSceneRenderGraph()
 			.Temp(ResourceData{ resbuilder.CreateTexture(scatterColorRes, "volumeLutNode_TAAScatterColorTexture"), computeReadLayout })
 			.Persistent(
 				ResourceData{ resbuilder.CreateTexture(scatterColorRes, "volumeLutNode_HistoryScatterColorTexture"), computeReadLayout },
-				// 上一帧的 G-Buffer（Persistent 1 ~ 3）
-				ResourceData{ gPositionHistory, computeReadLayout },
-				ResourceData{ gNormalHistory, computeReadLayout },
+				// 散射只需上一帧深度（Persistent 1）
 				ResourceData{ gDepthStencilHistory, computeReadLayout }
 			)
 			.FrameLocal(ResourceData{ gDepthStencil, computeReadLayout })
@@ -1384,16 +1376,14 @@ void VKRenderer3D::InitSceneRenderGraph()
 			.Before(transprantFence);
 	}
 
-	// 把本帧的 gPosition / gNormal / gDepthStencil 拷进历史，同时导出 TAA 需要的当前帧 G-Buffer
+	// 按需把本帧的 gPosition / gDepthStencil 拷进历史，同时导出 TAA 需要的当前帧 G-Buffer
 	gBufferHistoryCopyNode->SetRenderPass(P.gBufferHistoryCopy)
 		.Input(
 			ResourceData{ gPosition, transferReadLayout },
-			ResourceData{ gNormal, transferReadLayout },
 			ResourceData{ gMotionVector, transferReadLayout }
 		)
 		.Persistent(
 			ResourceData{ gPositionHistory, transferWriteLayout },
-			ResourceData{ gNormalHistory, transferWriteLayout },
 			ResourceData{ gDepthStencilHistory, transferWriteLayout }
 		)
 		.External(
@@ -1405,8 +1395,8 @@ void VKRenderer3D::InitSceneRenderGraph()
 		.FrameLocal(ResourceData{ gDepthStencil, transferReadLayout });
 	if (gEntityId)
 	{
-		gBufferHistoryCopyNode->Input(ResourceData{ *gEntityId, transferReadLayout });				// Input 3
-		gBufferHistoryCopyNode->Persistent(ResourceData{ *gEntityIdHistory, transferWriteLayout });	// Persistent 3
+		gBufferHistoryCopyNode->Input(ResourceData{ *gEntityId, transferReadLayout });				// Input 2
+		gBufferHistoryCopyNode->Persistent(ResourceData{ *gEntityIdHistory, transferWriteLayout });	// Persistent 2
 	}
 
 	transparentNode->SetRenderPass(P.transparent)
@@ -1607,17 +1597,19 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 		}
 		else
 		{
+			const bool taaEnabled = state->option.antiAliasingMode == Scene3DRenderOption::AntiAliasingMode::TAA
+				&& _taaFilter && _taaHistoryColor && _taaWriteColor && _taaPrevGDepthStencil;
+			const bool bloom = state->option.flags.bloomOn;
+			const bool extractAfterTaa = bloom && taaEnabled && _brightExtractPass;
 			{
 				RenderProfileScope scope(profile, RenderProfileStep::Combin);
-				_combinPass->Draw(renderTarget->combinColorBuffer, renderTarget->combinBrightColorBuffer,
-					{ renderTarget->sceneColorBuffer ,renderTarget->firstPersonColorBuffer }, state->option.bloomParams.threshold);
+				_combinPass->Draw(renderTarget->combinColorBuffer, renderTarget->bloomMipBuffers.front(),
+					{ renderTarget->sceneColorBuffer ,renderTarget->firstPersonColorBuffer }, state->option.bloomParams.threshold, bloom && !extractAfterTaa);
 			}
 
 			// 主画面 TAA：Combin 之后、AutoExposure 之前的线性 HDR 空间累积。
 			// 历史颜色与上一帧 G-Buffer 单份跨帧持久，与 _cameraCache 的「上一帧」语义对应。
 			std::shared_ptr<Texture2D> hdrColor = renderTarget->combinColorBuffer;
-			const bool taaEnabled = state->option.antiAliasingMode == Scene3DRenderOption::AntiAliasingMode::TAA
-				&& _taaFilter && _taaHistoryColor && _taaPrevGDepthStencil;
 			if (taaEnabled)
 			{
 				auto cmd = VKCONTEXT->GetCommandBuffer();
@@ -1639,21 +1631,21 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 						renderTarget->combinColorBuffer, _taaHistoryColor,
 						renderTarget->taaGPosition, renderTarget->taaGDepthStencil,
 						renderTarget->taaGMotionVector, _taaPrevGDepthStencil,
-						renderTarget->taaResolvedColor,
+						_taaWriteColor,
 						params,
 						state->camera.curUBO, state->camera.prevUBO
 					);
-					Texture2D::CopyTextureAsync(cmd, renderTarget->taaResolvedColor, _taaHistoryColor);
+					_taaWriteColor->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
 				}
 				else
 				{
 					// 首帧/Resize/切模式：直接以当前帧作为历史，跳过滤波
-					Texture2D::CopyTextureAsync(cmd, renderTarget->combinColorBuffer, renderTarget->taaResolvedColor);
-					Texture2D::CopyTextureAsync(cmd, renderTarget->combinColorBuffer, _taaHistoryColor);
+					Texture2D::CopyTextureAsync(cmd, renderTarget->combinColorBuffer, _taaWriteColor);
 				}
 				Texture2D::CopyTextureAsync(cmd, renderTarget->taaGDepthStencil, _taaPrevGDepthStencil);
 				cmd->SubmitNowAndWait();
-				hdrColor = renderTarget->taaResolvedColor;
+				_taaHistoryColor.swap(_taaWriteColor);
+				hdrColor = _taaHistoryColor;
 				_taaHistoryValid = true;
 			}
 			else
@@ -1663,9 +1655,9 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 
 			// 主流顺序是 TAA → Bloom：TAA 模式下亮部提取改读解算后的颜色，
 			// 原来亮部来自每帧带 jitter 的 Combin 原始输出，高亮 / 霓虹边缘的辉光会逐帧抖。
-			if (taaEnabled && _brightExtractPass)
+			if (extractAfterTaa)
 			{
-				_brightExtractPass->Draw(renderTarget->combinColorBuffer, renderTarget->combinBrightColorBuffer,
+				_brightExtractPass->Draw(renderTarget->combinColorBuffer, renderTarget->bloomMipBuffers.front(),
 					{ hdrColor }, state->option.bloomParams.threshold);
 			}
 
@@ -1685,7 +1677,7 @@ void VKRenderer3D::Execute(FrameJob& job, uint32_t stageIndex)
 			if (option.flags.bloomOn)
 			{
 				RenderProfileScope scope(profile, RenderProfileStep::Bloom);
-				_globalBloomPass->Draw(renderTarget->combinBrightColorBuffer, renderTarget->bloomMipBuffers);
+				_globalBloomPass->Draw(renderTarget->bloomMipBuffers);
 			}
 
 			{

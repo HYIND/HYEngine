@@ -35,7 +35,6 @@ private:
 		std::shared_ptr<Texture2D> gMotionVector;
 
 		std::shared_ptr<Texture2D> gPrevPosition;
-		std::shared_ptr<Texture2D> gPrevNormal;
 		std::shared_ptr<Texture2D> gPrevDepthStencil;
 
 		std::shared_ptr<Texture2D> originTexture;

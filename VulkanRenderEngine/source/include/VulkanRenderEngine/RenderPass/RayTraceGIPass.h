@@ -36,7 +36,6 @@ private:
 		std::shared_ptr<Texture2D> gMotionVector;
 
 		std::shared_ptr<Texture2D> gPrevPosition;
-		std::shared_ptr<Texture2D> gPrevNormal;
 		std::shared_ptr<Texture2D> gPrevDepthStencil;
 		std::shared_ptr<Texture2D> entityId;		// 可选：当前帧表面物体 ID（没开编辑器实体 ID 功能时为空）
 		std::shared_ptr<Texture2D> prevEntityId;	// 可选：上一帧表面物体 ID（与 entityId 同时有才生效）

@@ -396,7 +396,10 @@ void VolumeLutPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGrap
 	FrameRenderData data;
 	data.flags = VolumePassFlags::FromState(state);
 	if (!data.flags.Any())
+	{
+		SetTAAEnable(false);
 		return;
+	}
 
 	data.gPosition = ctx.GetInput(0);
 	data.gNormal = ctx.GetInput(1);
@@ -411,9 +414,7 @@ void VolumeLutPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGrap
 
 	data.taaScatterColor = ctx.GetTemp(0);
 	data.taaHistoryScatterColor = ctx.GetPersitent(0);
-	data.gPrevPosition = ctx.GetPersitent(1);
-	data.gPrevNormal = ctx.GetPersitent(2);
-	data.gPrevDepthStencil = ctx.GetPersitent(3);
+	data.gPrevDepthStencil = ctx.GetPersitent(1);
 
 	auto cmd = cmdCtx.GetCmd();
 

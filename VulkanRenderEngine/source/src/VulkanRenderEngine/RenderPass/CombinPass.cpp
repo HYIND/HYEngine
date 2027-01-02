@@ -1,5 +1,6 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/RenderPass/CombinPass.h"
+#include "VulkanRenderEngine/RenderPass/BloomPass.h"
 
 
 
@@ -8,6 +9,7 @@ CombinPass::CombinPass(const std::string& computerShaderPath, bool skipColorOutp
 {
 
 	ComputePipelineConfig config;
+	BloomPass::ConfigureStorage(config);
 	config.AddDefineMacro("COMBIN_MODE", 0);
 	if (skipColorOutput)
 		config.AddDefineMacro("SkipColorOutput", 1);
@@ -25,7 +27,7 @@ CombinPass::CombinPass(const std::string& computerShaderPath, bool skipColorOutp
 		_shader.Create(config);
 }
 
-void CombinPass::Draw(std::shared_ptr<Texture2D>& destColorTexture, std::shared_ptr<Texture2D>& destBrightTexture, const std::vector<std::shared_ptr<Texture2D>>& colorBuffers, float bloomThreshold)
+void CombinPass::Draw(std::shared_ptr<Texture2D>& destColorTexture, std::shared_ptr<Texture2D>& destBrightTexture, const std::vector<std::shared_ptr<Texture2D>>& colorBuffers, float bloomThreshold, bool writeBright)
 {
 	if (
 		!destColorTexture
@@ -50,7 +52,7 @@ void CombinPass::Draw(std::shared_ptr<Texture2D>& destColorTexture, std::shared_
 	_binding.SetUniformTextureArray(colorBuffers, vk::ImageAspectFlagBits::eColor, 2);
 
 	struct PushConstants { uint32_t inputMapCount; float bloomThreshold; };
-	PushConstants pushConstants{ std::min(Max_Color_Buffer_Count, (uint32_t)colorBuffers.size()), std::max(0.0f, bloomThreshold) };
+	PushConstants pushConstants{ std::min(Max_Color_Buffer_Count, (uint32_t)colorBuffers.size()), writeBright ? std::max(0.0f, bloomThreshold) : -1.0f };
 
 	_shader.Bind(cmd, _binding);
 	_shader.SetPushConstants(cmd, &pushConstants, sizeof(pushConstants));

@@ -100,8 +100,7 @@ void SSRPass::Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::Fra
 	data.temporalAccumulateHistoryColorTexture = ctx.GetPersitent(0);
 	data.temporalAccumulateHistoryMomentTexture = ctx.GetPersitent(1);
 	data.gPrevPosition = ctx.GetPersitent(2);
-	data.gPrevNormal = ctx.GetPersitent(3);
-	data.gPrevDepthStencil = ctx.GetPersitent(4);
+	data.gPrevDepthStencil = ctx.GetPersitent(3);
 
 	data.outPutTexture = ctx.GetOutput(0);
 
@@ -321,7 +320,6 @@ bool SSRPass::DrawTemporalAccumulate(const std::shared_ptr<VKWrapper::VKCommandB
 		data.gDepthStencil,
 		data.gMotionVector,
 		data.gPrevPosition,
-		data.gPrevNormal,
 		data.gPrevDepthStencil,
 		target,
 		moment,

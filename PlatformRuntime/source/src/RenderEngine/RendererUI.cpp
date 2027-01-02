@@ -1034,7 +1034,12 @@ void RendererUI::DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame, 
 		ImGuiWindowFlags_NoScrollWithMouse |
 		ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-	if (!ImGui::Begin("##EngineUIRoot", nullptr, windowFlags))
+	// NoDecoration 不会清零 WindowBorderSize。Begin 按边框计算 InnerClipRect，
+	// 默认 1 px 边框会裁掉全屏遮罩的最外圈，露出已经画好的 2D / 3D。
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+	const bool rootVisible = ImGui::Begin("##EngineUIRoot", nullptr, windowFlags);
+	ImGui::PopStyleVar();
+	if (!rootVisible)
 	{
 		ImGui::End();
 		return;

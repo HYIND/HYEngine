@@ -5,6 +5,9 @@
 
 namespace GlobalConfig
 {
+	// Set false and rebuild to compare against uncompressed XYZ normals (RGBA16F).
+	inline constexpr bool OctahedralGBufferNormals = true;
+
 	inline constexpr uint32_t Mesh_Max_Bone_Influence = 2 * 4;
 
 	inline constexpr uint32_t Mesh_BVH_Leaf_TriCount = 6;

@@ -1,5 +1,27 @@
 #include "vkstdafx.h"
 #include "VulkanRenderEngine/RenderPass/BloomPass.h"
+#include "VulkanRenderEngine/VKContext.h"
+
+vk::Format BloomPass::GetFormat()
+{
+	// Highlights are non-negative RGB. Both extraction and mip filters use storage images.
+	static const auto format = [] {
+		const auto device = VKCONTEXT->GetDevice()->GetPhysicalDevice();
+		const auto packed = vk::Format::eB10G11R11UfloatPack32;
+		const auto features = device.getFormatProperties(packed).optimalTilingFeatures;
+		const auto required = vk::FormatFeatureFlagBits::eStorageImage
+			| vk::FormatFeatureFlagBits::eSampledImage | vk::FormatFeatureFlagBits::eSampledImageFilterLinear;
+		return device.getFeatures().shaderStorageImageExtendedFormats && (features & required) == required
+			? packed : vk::Format::eR16G16B16A16Sfloat;
+	}();
+	return format;
+}
+
+void BloomPass::ConfigureStorage(PipelineConfig& config)
+{
+	config.AddDefineMacro("BLOOM_FORMAT", std::string(GetFormat() == vk::Format::eB10G11R11UfloatPack32
+		? "r11f_g11f_b10f" : "rgba16f"));
+}
 
 std::array<float, 5> s_weight = {
 	1.f / 16.f,
@@ -57,6 +79,7 @@ BloomPass::BloomPass(
 
 	{
 		ComputePipelineConfig config;
+		ConfigureStorage(config);
 		config.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
 		config.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
 		config.computePath = bloomDownSampleShaderPath;
@@ -78,6 +101,7 @@ BloomPass::BloomPass(
 	{
 
 		ComputePipelineConfig config;
+		ConfigureStorage(config);
 		config.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
 		config.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
 		config.computePath = bloomUpSampleShaderPath;
@@ -93,15 +117,12 @@ BloomPass::BloomPass(
 
 }
 
-void BloomPass::Draw(std::shared_ptr<Texture2D>& brightColorBuffer, std::vector<std::shared_ptr<Texture2D>>& bloomMipBuffers)
+void BloomPass::Draw(const std::vector<std::shared_ptr<Texture2D>>& bloomMipBuffers)
 {
-	if (!brightColorBuffer || brightColorBuffer->IsEmpty() || bloomMipBuffers.empty())
-		return;
+	if (bloomMipBuffers.size() < 2) return;
 
 	auto cmd = VKCONTEXT->GetCommandBuffer();
-
-	if (!Texture2D::CopyTextureAsync(cmd, brightColorBuffer, bloomMipBuffers[0]))
-		return;
+	bloomMipBuffers.front()->Barrier(cmd, nullptr, ImageLayout::BindStage::Compute, ImageLayout::BindUsage::Read);
 
 	Params params;
 	auto paramsUBO = std::make_shared<UniformBlock>(sizeof(params));
@@ -111,7 +132,6 @@ void BloomPass::Draw(std::shared_ptr<Texture2D>& brightColorBuffer, std::vector<
 	ComputeBindingRecord binding;
 	binding.SetUniformBlock(paramsUBO, 0);
 
-	auto size = bloomMipBuffers[0]->GetSize();
 	for (uint32_t level = 1; level < bloomMipBuffers.size(); level++) {
 
 		uint32_t prevLevel = level - 1;

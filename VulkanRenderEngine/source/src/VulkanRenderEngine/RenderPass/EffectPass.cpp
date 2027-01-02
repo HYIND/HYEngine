@@ -903,58 +903,38 @@ bool EffectPass::RenderPreview(const EffectFrameData& frameData, const ParticleP
 				drawCmd->drawIndexed(_previewSkyTriangle.indexCount, 1, 0, 0, 0);
 			}) : std::function<void(const std::shared_ptr<VKWrapper::VKCommandBuffer>&)>{});
 
-	// Bloom 提取（亮度阈值化到 _previewBrightBuffer）：colorTarget 刚结束动态渲染，这里的 Bind 会自动把它
-	// 从颜色附件布局转到可采样布局（Pipeline::Bind 内部做的，不用手动转），同一个 cmd 里接着记录即可。
-	// 不管用户有没有勾 Bloom 开关都照常跑一遍（只在最终合成时用强度把它"调不见"，见下面的 effectiveBloomIntensity）——
-	// 不这么做的话，关掉 Bloom 的那些帧里 _previewBloomMipBuffers 永远不会被写入任何内容，万一 GPU 分配到的是
-	// 脏显存（位模式恰好是 NaN/Inf），之后哪怕只是极小概率被采样到，也会在预览里炸出花屏；统一跑一遍计算、
-	// 用零强度屏蔽视觉贡献，比判断“反正不会被采样”更稳妥。
-	if (_previewBloomExtractShader.IsValid())
+	// 与主画面共用 Bloom 格式。直接写第 0 级，上采样时原地累加。
+	const bool useBloom = postProcess.bloomOn && _previewBloomPass && _previewBloomExtractShader.IsValid();
+	if (useBloom)
 	{
 		EnsurePreviewBloomTargets(width, height);
-		if (_previewBrightBuffer && !_previewBloomMipBuffers.empty())
-		{
-			ComputeBindingRecord bloomBinding;
-			bloomBinding.SetStorageImage(_previewBrightBuffer, vk::ImageAspectFlagBits::eColor, 0);
-			bloomBinding.SetUniformTexture(colorTarget, vk::ImageAspectFlagBits::eColor, 1);
-			_previewBloomExtractShader.Bind(cmd, bloomBinding);
-			const float threshold = std::max(postProcess.bloomThreshold, 0.0f);
-			_previewBloomExtractShader.SetPushConstants(cmd, &threshold, sizeof(threshold));
-			cmd->dispatch((width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X,
-				(height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
-		}
-	}
-	else
-	{
-		// 提取用的 compute shader 没编译成功（IsValid() 为假）：仍然要保证 bloomMipBuffers[0] 是张有效贴图
-		// （GlobalPostProcessPass::Draw 的硬性要求）。这个分支只在着色器编译失败时才会走到——极端情况下
-		// （用户当时还开着 Bloom）下面仍可能把这张从未写入的贴图喂给上下采样，属于已知的边界缺口，
-		// 不在本次修复范围内；日常不会触发，因为同一份 shader 文件已经过语法核对。
-		EnsurePreviewBloomTargets(width, height);
+		ComputeBindingRecord bloomBinding;
+		bloomBinding.SetStorageImage(_previewBloomMipBuffers.front(), vk::ImageAspectFlagBits::eColor, 0);
+		bloomBinding.SetUniformTexture(colorTarget, vk::ImageAspectFlagBits::eColor, 1);
+		_previewBloomExtractShader.Bind(cmd, bloomBinding);
+		const float threshold = std::max(postProcess.bloomThreshold, 0.0f);
+		_previewBloomExtractShader.SetPushConstants(cmd, &threshold, sizeof(threshold));
+		cmd->dispatch((width + GlobalConfig::Global_WorkSize_X - 1) / GlobalConfig::Global_WorkSize_X,
+			(height + GlobalConfig::Global_WorkSize_Y - 1) / GlobalConfig::Global_WorkSize_Y, 1);
 	}
 
 	cmd->End();
 	cmd->SubmitNowAndWait();
 
-	// ---------------- Bloom 上下采样 + 后处理（色调映射/曝光/Gamma）----------------
-	// BloomPass::Draw / GlobalPostProcessPass::Draw 都是自带 cmd、同步提交等待的独立调用（和游戏里
-	// VKRenderer3D 调用它们的方式一致），不需要也不能塞进上面那个 cmd 里
-	// 同样不看 postProcess.bloomOn：始终跑完上下采样，让 mip 链里永远是“真实算出来的”数据，视觉上的开关
-	// 交给下面调用 GlobalPostProcessPass::Draw 时的 effectiveBloomIntensity 控制。
-	if (_previewBrightBuffer && !_previewBloomMipBuffers.empty() && _previewBloomPass)
-		_previewBloomPass->Draw(_previewBrightBuffer, _previewBloomMipBuffers);
-
-	if (_previewBloomMipBuffers.empty() || !_previewNeutralLocalExposureMap || !_previewPostProcessPass)
+	if (!_previewNeutralLocalExposureMap || !_previewPostProcessPass)
 		return false;
 
-	// bloom_on 固定传 true：保证 GlobalPostProcessPass 每次都把 binding 2（bloomMap）写进描述符集，不留
-	// "这个槛位从没被写过"的状态；用户真正的开关意图通过强度传零来实现，视觉上等价于没开 Bloom。
-	const float effectiveBloomIntensity = postProcess.bloomOn ? postProcess.bloomIntensity : 0.0f;
+	if (useBloom)
+		_previewBloomPass->Draw(_previewBloomMipBuffers);
+
+	// 关闭 Bloom 或提取管线不可用时，用全零的中性曝光纹理占位，避免采样未初始化的 mip。
+	const auto& bloomMap = useBloom ? _previewBloomMipBuffers.front() : _previewNeutralLocalExposureMap;
+	const float effectiveBloomIntensity = useBloom ? postProcess.bloomIntensity : 0.0f;
 
 	// 输出直接是调用方给的 RGBA8 贴图：GlobalPostProcessPass 把结果当 storage image 写进去
 	// （和游戏里 job.finalColor 是同一种用法），不再需要单独的 blit
 	_previewPostProcessPass->Draw(
-		output, colorTarget, _previewBloomMipBuffers[0], _previewNeutralLocalExposureMap,
+		output, colorTarget, bloomMap, _previewNeutralLocalExposureMap,
 		/*bloom_on*/ true, /*gamma_on*/ true, /*flipY*/ false,
 		effectiveBloomIntensity, postProcess.exposure, /*gammaValue*/ 2.2f);
 
@@ -1022,6 +1002,7 @@ void EffectPass::EnsurePreviewPostProcessPipelinesReady()
 		ComputePipelineConfig config;
 		config.AddDefineMacro("work_size_x", GlobalConfig::Global_WorkSize_X);
 		config.AddDefineMacro("work_size_y", GlobalConfig::Global_WorkSize_Y);
+		BloomPass::ConfigureStorage(config);
 		config.computePath = "shader/Preview/particle_preview_bloom_extract.comp";
 		config.AddStorageImage(0).AddUnifromTexture(1).AddPushConstant(sizeof(float));
 		if (config.Validate())
@@ -1045,7 +1026,7 @@ void EffectPass::EnsurePreviewPostProcessPipelinesReady()
 
 void EffectPass::EnsurePreviewBloomTargets(uint32_t width, uint32_t height)
 {
-	if (_previewBrightBuffer && _previewBloomWidth == width && _previewBloomHeight == height && !_previewBloomMipBuffers.empty())
+	if (_previewBloomWidth == width && _previewBloomHeight == height && !_previewBloomMipBuffers.empty())
 		return;
 
 	TextureConfig config;
@@ -1053,8 +1034,6 @@ void EffectPass::EnsurePreviewBloomTargets(uint32_t width, uint32_t height)
 	config.magFilter = vk::Filter::eLinear;
 	config.wrapU = vk::SamplerAddressMode::eClampToEdge;
 	config.wrapV = vk::SamplerAddressMode::eClampToEdge;
-
-	_previewBrightBuffer = std::make_shared<Texture2D>(width, height, vk::Format::eR16G16B16A16Sfloat, config, 1, true);
 
 	// 和 VKRenderer3D::InitRenderTarget 的 bloom 链级数算法一致：每级减半，最后一级长边不小于 16，最多 6 级、至少 1 级
 	const uint32_t bloomMaxDim = std::max(width, height);
@@ -1067,7 +1046,7 @@ void EffectPass::EnsurePreviewBloomTargets(uint32_t width, uint32_t height)
 	{
 		const uint32_t currW = std::max(1u, width >> level);
 		const uint32_t currH = std::max(1u, height >> level);
-		_previewBloomMipBuffers.push_back(std::make_shared<Texture2D>(currW, currH, vk::Format::eR16G16B16A16Sfloat, config, 1, true));
+		_previewBloomMipBuffers.push_back(std::make_shared<Texture2D>(currW, currH, BloomPass::GetFormat(), config, 1, true));
 	}
 
 	_previewBloomWidth = width;

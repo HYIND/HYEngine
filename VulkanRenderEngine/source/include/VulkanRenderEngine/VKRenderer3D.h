@@ -111,9 +111,7 @@ private:
 	struct RenderTargetData {
 		std::shared_ptr<Texture2D> sceneColorBuffer;
 		std::shared_ptr<Texture2D> firstPersonColorBuffer;
-		std::shared_ptr<Texture2D> combinColorBuffer, combinBrightColorBuffer;
-		// TAA 开启时：combinColorBuffer 经 TAAFilter 解析到这张线性 HDR 图，再喂给 AutoExposure / GlobalPostProcess
-		std::shared_ptr<Texture2D> taaResolvedColor;
+		std::shared_ptr<Texture2D> combinColorBuffer;
 		// TAA 用的当前帧 G-Buffer 外部导出（由 gBufferHistoryCopyNode 拷出，每 flight 一份）
 		std::shared_ptr<Texture2D> taaGPosition, taaGDepthStencil, taaGMotionVector;
 		// FXAA / SMAA 开启时 GlobalPostProcess 先写到这张 LDR 中间图，抗锯齿 pass 再读它写最终画面（FXAA Low / High、SMAA 共用同一张）。
@@ -174,7 +172,8 @@ private:
 	bool _cameraCacheValid = false;
 
 	// 主画面 TAA 历史（单份跨帧持久，与 _cameraCache 的「上一帧」语义对应，不按 flight 分份）
-	std::shared_ptr<Texture2D> _taaHistoryColor;
+	// 只有串行后处理段访问这两张颜色图，解算完成后交换读写角色。
+	std::shared_ptr<Texture2D> _taaHistoryColor, _taaWriteColor;
 	std::shared_ptr<Texture2D> _taaPrevGDepthStencil;
 	bool _taaHistoryValid = false;
 

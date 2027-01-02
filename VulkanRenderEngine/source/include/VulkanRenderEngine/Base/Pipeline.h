@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EngineExport.h"
+#include "VulkanRenderEngine/GlobalConfig.h"
 #include "vkstdafx.h"
 #include "VulkanRenderEngine\VKCore\VulkanDevice.h"
 #include "VulkanRenderEngine\VKWrapper\WrapperGeneral.h"
@@ -39,7 +40,9 @@ struct HY_ENGINE_API PipelineConfig {
 	vk::ShaderStageFlags defaultShaderStageFlags;
 
 	// ---------- 从源码编译时可选的动态宏定义 ----------
-	std::map<std::string, std::string> defines;
+	std::map<std::string, std::string> defines = {
+		{ "HY_OCT_NORMALS", GlobalConfig::OctahedralGBufferNormals ? "1" : "0" }
+	};
 
 	template <StringConvertable T>
 	void AddDefineMacro(const std::string& name, const T& value) { AddDefineMacro(name, std::to_string(value)); }

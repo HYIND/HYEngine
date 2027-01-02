@@ -21,11 +21,14 @@ public:
 	virtual void Execute(RenderGraph::PassFrameCmdContext& cmdCtx, RenderGraph::FrameDataRegistry& registry, const RenderGraph::PassFrameContext& ctx, RenderState& state);
 	virtual void FrameEnd(RenderGraph::FrameDataRegistry& registry, RenderState& state);
 
-	// G-buffer 里两张按实际用到的通道数选的格式。建纹理（VKRenderer3D）和建管线（本类）必须用同一个值，所以统一从这里取。
+	// G-buffer 按通道和设备支持选择格式。建纹理（VKRenderer3D）和建管线（本类）必须用同一个值，所以统一从这里取。
 	// 设备不支持时回退 RGBA16F。除了颜色附件 + 采样，还要求 storage：VmaImage 会给非 sRGB 的颜色格式自动加 storage 用途，
 	// 格式不支持 storage 时建纹理本身就会失败。结果第一次查询后缓存（设备不变）。
 	//   运动矢量：只用 .xy → R16G16_SFLOAT（每通道精度与 RGBA16F 相同，无损）
 	//   自发光：只用 .rgb，非负 → B10G11R11_UFLOAT（6/6/5 位尾数，最大约 65000）
+	// 着色法线使用八面体编码。材质图存金属度、粗糙度、AO、归一化 IOR。
+	static vk::Format GetNormalFormat();
+	static constexpr vk::Format GetMaterialFormat() { return vk::Format::eR8G8B8A8Unorm; }
 	static vk::Format GetMotionVectorFormat();
 	static vk::Format GetEmissionFormat();
 
@@ -75,11 +78,9 @@ private:
 	std::shared_ptr<GraphicsPipeline> _transparentIdSkinnedShader;
 };
 
-// G-Buffer 历史的收尾拷贝：把本帧的 gPosition / gNormal / gDepthStencil 拷进三张历史纹理（Persistent），给下一帧的时域累积用。
-// 读历史的 Pass（RTR / RTGI / SSR / SSGI / VolumeLut）直接把历史纹理声明成 Persistent，在本 Pass 之前读到的就是上一帧的内容。
-// 渲染图不按 Persistent 推导依赖，执行顺序由 VKRenderer3D 里的节点声明手动指定。
-//   Input 0 ~ 1：gPosition / gNormal；FrameLocal 0：gDepthStencil；Persistent 0 ~ 2：对应的三张历史；
-//   Input 2 / Persistent 3：gEntityId / gEntityIdHistory（可选，节点没声明时 ctx.GetInput/GetPersitent 返回空，不拷贝）
+// 时域降噪读上一帧位置（w 含几何法线）和深度，体积散射只读深度。主画面 TAA 用独立的每帧导出。
+// Persistent 依赖由 VKRenderer3D 手动排序。Input 0/1/2 为位置、运动、可选实体 ID，FrameLocal 0 为深度。
+// Persistent 0/1/2 为位置、深度、可选实体 ID 历史。
 class HY_ENGINE_API GBufferHistoryCopyPass :public RenderPassBase
 {
 public:
