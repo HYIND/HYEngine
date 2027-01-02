@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <iostream>
 
 namespace
 {
@@ -66,6 +67,9 @@ namespace
         case DemoStage::StreetB: return "街区 B · 继续前往广场";
         case DemoStage::BossIntro: return "广场 · 准备迎战重装守卫";
         case DemoStage::BossFight: return "广场 · 击败重装守卫";
+        case DemoStage::Approach: return "前往停机坪 · 接应正在进场";
+        case DemoStage::Lockdown: return "封锁者";
+        case DemoStage::Landing: return "防空解除 · 等待直升机降落";
         case DemoStage::Extraction: return "撤离 · 前往停机坪登机";
         case DemoStage::Evacuation: return "撤离 · 登机起飞中";
         case DemoStage::Victory: return "任务完成";
@@ -93,7 +97,7 @@ void DemoFlowSystem::onDeath(const EntityDeathEvent& event)
     if (!event.entity || !event.entity.isValid())
         return;
     // 击杀统计只算敌人（Boss 同样是 TagEnemy）
-    if (event.entity.hasComponent<TagEnemy>())
+    if (event.entity.hasComponent<TagEnemy>() || event.entity == m_encounter.Boss())
         ++m_kills;
     if (event.entity.hasComponent<TagDemoBoss>())
     {
@@ -118,6 +122,19 @@ void DemoFlowSystem::update(float deltaMilliseconds)
     const auto* config = world.tryGetComponent<DemoFlow>(*flows.begin());
     if (!config)
         return;
+
+    m_encounter.CollectFinished();
+    if (config->lockdown && !config->useExitForVictory && !m_padReady)
+    {
+        const Entity body = HelicopterQuery::FindBody(world);
+        if (body && world.GetWorldTransformNow(body, m_pad, m_bodyRotation, m_bodyScale))
+        {
+            m_padReady = true;
+            // Resolve model, clips and renderer dependencies before the first playable frame.
+            m_encounter.Preload();
+            world.SetWorldTransform(body, m_pad + glm::vec3(0, 180, 0), m_bodyRotation, m_bodyScale);
+        }
+    }
 
     // The opening camera move is opt-in per scene. Other scenes keep the regular Intro timer.
     if (m_stage == DemoStage::Intro && !config->playOpeningIntro)
@@ -152,7 +169,10 @@ void DemoFlowSystem::update(float deltaMilliseconds)
     {
         const auto* health = world.tryGetComponent<Health>(player);
         if (health && !health->isAlive())
+        {
+            if (m_stage == DemoStage::Lockdown) m_encounter.Cancel();
             Enter(DemoStage::Defeat);
+        }
     }
 
     const float frameSeconds = std::max(0.0f, deltaMilliseconds) * 0.001f;
@@ -192,9 +212,34 @@ void DemoFlowSystem::update(float deltaMilliseconds)
                     if (!m_defeatedBosses.contains(id)) allDefeated = false;
                 // 有撤离直升机 → 先走到停机坪（Extraction）再起飞撤离；没有则保持旧流程直接结算。
                 if (allDefeated)
-                    Enter(FindHelicopterConfig(world) ? DemoStage::Extraction : DemoStage::Victory);
+                    Enter(!FindHelicopterConfig(world) ? DemoStage::Victory :
+                        m_padReady ? DemoStage::Approach : DemoStage::Extraction);
             }
             break;
+        case DemoStage::Approach:
+            if (AtCheckpoint(world, player, m_pad.x, m_pad.z, 16.f))
+            {
+                if (m_encounter.Start(world, player, m_pad)) Enter(DemoStage::Lockdown);
+                else
+                {
+                    std::cerr << "LD09 model or animation missing, continuing extraction\n";
+                    Enter(DemoStage::Landing);
+                }
+            }
+            break;
+        case DemoStage::Lockdown:
+            if (m_encounter.Update(std::min(frameSeconds, .1f))) Enter(DemoStage::Landing);
+            break;
+        case DemoStage::Landing:
+        {
+            const Entity body = HelicopterQuery::FindBody(world);
+            if (!body) { Enter(DemoStage::Victory); break; }
+            const float t = HelicopterMotion::Smooth01((m_elapsed - 2.f) / 6.f);
+            const float height = 180.f * (1-t) * (1-t);
+            world.SetWorldTransform(body, m_pad + glm::vec3(0,height,0), m_bodyRotation, m_bodyScale);
+            if (t >= 1.f) Enter(DemoStage::Extraction);
+            break;
+        }
         case DemoStage::Extraction:
         {
             const Entity body = HelicopterQuery::FindBody(world);
@@ -226,7 +271,7 @@ void DemoFlowSystem::update(float deltaMilliseconds)
     }
 
     UpdateGates(world, m_stage, std::max(0.0f, deltaMilliseconds) * 0.001f);
-    const char* hint = StageHint(m_stage);
+    const std::string hint = m_stage == DemoStage::Lockdown ? m_encounter.Hint() : StageHint(m_stage);
     if (m_lastHint != hint)
     {
         UI::Doc hud = UI::FindDoc(world, "Hud");
@@ -235,7 +280,7 @@ void DemoFlowSystem::update(float deltaMilliseconds)
             UI::Element text = hud.Get("FlowHint");
             if (text.Valid())
             {
-                text.SetText(hint);
+                text.SetText(hint.c_str());
                 m_lastHint = hint;
             }
         }

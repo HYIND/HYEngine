@@ -51,6 +51,9 @@
     <ClInclude Include="source\include\Project\AssetLoader.h">
       <Filter>头文件\Project</Filter>
     </ClInclude>
+    <ClInclude Include="source\include\Project\AssetLoadSession.h">
+      <Filter>头文件\Project</Filter>
+    </ClInclude>
     <ClInclude Include="source\include\Project\AssetMeta.h">
       <Filter>头文件\Project</Filter>
     </ClInclude>

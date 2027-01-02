@@ -78,23 +78,23 @@ void EffectSystem::UpdateParticle(float deltaTime)
 	const float deltaSecond = deltaTime / 1000.f;
 
 	for (auto& [id, playback] : _emitters)
-	for (auto& emitter : playback.emitters)
-	{
-		auto& particles = emitter.particles;
-		if (emitter.single) { particles.clear(); continue; }
-		ForEachMaybeParallel(particles.begin(), particles.end(),
-			[deltaTime, deltaSecond, &emitter](ParticleState& particle)
-			{
-				particle.lifeTime -= deltaSecond;
-				if (particle.lifeTime <= 0.f)
-					return;
+		for (auto& emitter : playback.emitters)
+		{
+			auto& particles = emitter.particles;
+			if (emitter.single) { particles.clear(); continue; }
+			ForEachMaybeParallel(particles.begin(), particles.end(),
+				[deltaTime, deltaSecond, &emitter](ParticleState& particle)
+				{
+					particle.lifeTime -= deltaSecond;
+					if (particle.lifeTime <= 0.f)
+						return;
 
-				AdvanceParticle(particle, deltaTime, deltaSecond, emitter.modules);
-			});
+					AdvanceParticle(particle, deltaTime, deltaSecond, emitter.modules);
+				});
 
-		// 就地压缩：erase_if 保持存活粒子的相对顺序（批次按顺序切分，顺序不能乱）
-		std::erase_if(particles, [](const ParticleState& particle) { return particle.lifeTime <= 0.f; });
-	}
+			// 就地压缩：erase_if 保持存活粒子的相对顺序（批次按顺序切分，顺序不能乱）
+			std::erase_if(particles, [](const ParticleState& particle) { return particle.lifeTime <= 0.f; });
+		}
 }
 
 void EffectSystem::EmitParticle(float deltaTime)
@@ -142,7 +142,7 @@ void EffectSystem::EmitParticle(float deltaTime)
 			auto canEmit = [&] {
 				return def.single || (params.IsVaild() && (continuous || (params.burstAmount > 0 &&
 					(repeats || params.burstCount == 0 || runtime.state.burstCountAccumulator < params.burstCount))));
-			};
+				};
 			if (!canEmit()) continue;
 			float before = runtime.elapsed - def.delay;
 			if (!repeats && def.duration > 0 && before >= def.duration) continue;
@@ -180,7 +180,7 @@ void EffectSystem::EmitParticle(float deltaTime)
 			auto emit = [&](float dt) {
 				if (dt > 0) count += ComputeEmitCount(params, runtime.state, dt,
 					start + count < limit ? limit - start - count : 0);
-			};
+				};
 			if (wrapped)
 			{
 				emit(def.duration - before);
@@ -200,16 +200,16 @@ void EffectSystem::EmitParticle(float deltaTime)
 			const Transform world(origin, rotation, scale);
 			particles.resize(start + count);
 			ForEachMaybeParallel(particles.begin() + start, particles.end(), [&](ParticleState& particle)
-			{
-				InitParticle(particle, world, local, params);
-			});
+				{
+					InitParticle(particle, world, local, params);
+				});
 		}
 	}
 
 	std::erase_if(_emitters, [](const auto& entry) {
 		return !entry.second.seen && std::all_of(entry.second.emitters.begin(), entry.second.emitters.end(),
 			[](const auto& emitter) { return emitter.particles.empty(); });
-	});
+		});
 	_particleCount = 0;
 	for (const auto& [id, playback] : _emitters)
 		for (const auto& emitter : playback.emitters)
@@ -311,16 +311,16 @@ void EffectSystem::BuildFrameData()
 	jobs.reserve(_emitters.size());
 	uint32_t total = 0;
 	for (auto& [id, playback] : _emitters)
-	for (auto& emitter : playback.emitters)
-	for (const auto& output : emitter.renderers)
-	{
-		if (!output.enabled || output.kind != EffectRendererKind::Instance || !emitter.visible || emitter.particles.empty())
-			continue;
-		if (emitter.particles.size() > UINT32_MAX - total)
-			throw std::length_error("Particle frame exceeds 32-bit instance indexing");
-		jobs.push_back(BuildJob{ .emitter = &emitter, .output = &output, .offset = total });
-		total += static_cast<uint32_t>(emitter.particles.size());
-	}
+		for (auto& emitter : playback.emitters)
+			for (const auto& output : emitter.renderers)
+			{
+				if (!output.enabled || output.kind != EffectRendererKind::Instance || !emitter.visible || emitter.particles.empty())
+					continue;
+				if (emitter.particles.size() > UINT32_MAX - total)
+					throw std::length_error("Particle frame exceeds 32-bit instance indexing");
+				jobs.push_back(BuildJob{ .emitter = &emitter, .output = &output, .offset = total });
+				total += static_cast<uint32_t>(emitter.particles.size());
+			}
 
 	if (total == 0)
 	{
@@ -423,37 +423,37 @@ std::vector<std::shared_ptr<const EffectFrameData>> EffectSystem::CollectFrames(
 	// View-dependent geometry uses the same simulation snapshot for every camera.
 	std::shared_ptr<EffectFrameData> beams;
 	for (const auto& [id, playback] : _emitters)
-	for (const auto& runtime : playback.emitters)
-	for (const auto& output : runtime.renderers)
-	{
-		if (!runtime.visible || !output.enabled || output.kind == EffectRendererKind::Instance || runtime.particles.empty()) continue;
-		if (!beams) beams = std::make_shared<EffectFrameData>();
-		Effects::Style style;
-		style.blend = output.blendMode;
-		style.material = MakeEffectDrawState(output.renderer).material;
-		style.params = output.effectMaterial;
-		for (const auto& source : runtime.particles)
-		{
-			style.seconds = source.maxLifeTime - source.lifeTime;
-			style.normalizedAge = source.maxLifeTime > 0 ? style.seconds / source.maxLifeTime : 0;
-			style.color = glm::vec4(source.baseColor * output.tint, source.opacity);
-			style.width = output.width * std::abs(source.scale.x);
-			const auto start = source.position;
-			const auto end = start + source.rotation * (source.scale * output.end);
-			const float radius = output.radius * std::abs(source.scale.x);
-			switch (output.kind)
+		for (const auto& runtime : playback.emitters)
+			for (const auto& output : runtime.renderers)
 			{
-			case EffectRendererKind::Beam: Effects::Beam(*beams, eye, start, end, style); break;
-			case EffectRendererKind::Bolt: Effects::Bolt(*beams, eye, start, end, style,
-				{ .segments = output.segments, .amplitude = radius }); break;
-			case EffectRendererKind::Coil: Effects::Coil(*beams, eye, start, end, style,
-				{ .radius = radius, .turns = output.turns, .segments = output.segments }); break;
-			case EffectRendererKind::Ring: Effects::Ring(*beams, start, source.rotation * glm::vec3(0, 1, 0),
-				radius, style, output.segments); break;
-			default: break;
+				if (!runtime.visible || !output.enabled || output.kind == EffectRendererKind::Instance || runtime.particles.empty()) continue;
+				if (!beams) beams = std::make_shared<EffectFrameData>();
+				Effects::Style style;
+				style.blend = output.blendMode;
+				style.material = MakeEffectDrawState(output.renderer).material;
+				style.params = output.effectMaterial;
+				for (const auto& source : runtime.particles)
+				{
+					style.seconds = source.maxLifeTime - source.lifeTime;
+					style.normalizedAge = source.maxLifeTime > 0 ? style.seconds / source.maxLifeTime : 0;
+					style.color = glm::vec4(source.baseColor * output.tint, source.opacity);
+					style.width = output.width * std::abs(source.scale.x);
+					const auto start = source.position;
+					const auto end = start + source.rotation * (source.scale * output.end);
+					const float radius = output.radius * std::abs(source.scale.x);
+					switch (output.kind)
+					{
+					case EffectRendererKind::Beam: Effects::Beam(*beams, eye, start, end, style); break;
+					case EffectRendererKind::Bolt: Effects::Bolt(*beams, eye, start, end, style,
+						{ .segments = output.segments, .amplitude = radius }); break;
+					case EffectRendererKind::Coil: Effects::Coil(*beams, eye, start, end, style,
+						{ .radius = radius, .turns = output.turns, .segments = output.segments }); break;
+					case EffectRendererKind::Ring: Effects::Ring(*beams, start, source.rotation * glm::vec3(0, 1, 0),
+						radius, style, output.segments); break;
+					default: break;
+					}
+				}
 			}
-		}
-	}
 	for (auto [entity, emitter, transform] : m_world->getViewWith<LaserBeamEmitter, Transform>())
 	{
 		if (!emitter.visible || !emitter.properties)

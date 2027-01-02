@@ -8,6 +8,7 @@
 #include "ECSCore/World.h"
 #include "Helper/Tools.h"
 #include "VulkanRenderEngine/VKContext.h"
+#include "VulkanRenderEngine/General/RenderState.h"
 #include "VulkanRenderEngine/VKRenderer2D.h"
 #include <glm/gtc/matrix_access.hpp>
 #include <memory>
@@ -346,6 +347,7 @@ void Renderer::SubmitFrame(const std::shared_ptr<VKFramePipeline>& pipeline, con
 		profiler && profiler->IsEnabled());
 	if (!request.state)
 		return;
+	request.state->sceneGeneration = frame->sceneGeneration;
 
 	// 2D：和 3D 同一份帧数据，原样带给流水线里的 2D 阶段；层开关在这里记下
 	auto input2D = std::make_shared<VKRenderer2D::FrameInput>();
@@ -369,7 +371,7 @@ void Renderer::WaitImage(const WaitImageCallback& callback)
 	pipeline->WaitImage([this, &callback](std::shared_ptr<Texture2D> tex, std::shared_ptr<RenderState> state)
 		{
 			if (_uiRender && (_layerUIVisible.load(std::memory_order_acquire) || _uiRender->HasTransitionOverlay()))
-				_uiRender->Render(tex);
+				_uiRender->Render(tex, state ? state->sceneGeneration : 0);
 
 			// 事件是 Render 里面（ImGui 控件判定时）产生的，所以只能在这里、同一线程紧接着取。
 			if (_uiEventSink)

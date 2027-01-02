@@ -59,17 +59,17 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <OutDir>$(SolutionDir)bin\Modules\</OutDir>
+    <OutDir>$(SolutionDir)bin\temp\project2\Binaries\Win64\</OutDir>
     <ImportLibrary>$(SolutionDir)libs\GamePlayModule.lib</ImportLibrary>
     <TargetName>$(ProjectName)</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">
-    <OutDir>$(SolutionDir)bin\Modules\</OutDir>
+    <OutDir>$(SolutionDir)bin\temp\project2\Binaries\Win64\</OutDir>
     <ImportLibrary>$(SolutionDir)libs\GamePlayModule.lib</ImportLibrary>
     <TargetName>$(ProjectName)</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <OutDir>$(SolutionDir)bin\Modules\</OutDir>
+    <OutDir>$(SolutionDir)bin\temp\project2\Binaries\Win64\</OutDir>
     <ImportLibrary>$(SolutionDir)libs\GamePlayModule_d.lib</ImportLibrary>
     <TargetName>$(ProjectName)_d</TargetName>
   </PropertyGroup>
@@ -179,6 +179,7 @@
     <ClInclude Include="source\include\Systems\CharacterStateSystem.h" />
     <ClInclude Include="source\include\Systems\DemoBootstrapSystem.h" />
     <ClInclude Include="source\include\Systems\DemoFlowSystem.h" />
+    <ClInclude Include="source\include\Systems\LockdownEncounter.h" />
     <ClInclude Include="source\include\Systems\EnemyAISystem.h" />
     <ClInclude Include="source\include\Systems\EnemySystem.h" />
     <ClInclude Include="source\include\Systems\FeedbackSystem.h" />
@@ -200,6 +201,7 @@
     <ClCompile Include="source\src\Systems\CharacterStateSystem.cpp" />
     <ClCompile Include="source\src\Systems\DemoBootstrapSystem.cpp" />
     <ClCompile Include="source\src\Systems\DemoFlowSystem.cpp" />
+    <ClCompile Include="source\src\Systems\LockdownEncounter.cpp" />
     <ClCompile Include="source\src\Systems\EnemyAISystem.cpp" />
     <ClCompile Include="source\src\Systems\EnemySystem.cpp" />
     <ClCompile Include="source\src\Systems\FeedbackSystem.cpp" />

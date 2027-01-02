@@ -48,11 +48,13 @@ namespace Render
 	// UI 不在这里：UI 在宿主线程上画、要用最新的数据，单独走 RendererUI 的三缓冲。
 	struct HY_ENGINE_API RenderSceneFrameData
 	{
+		uint64_t sceneGeneration = 0;
 		std::shared_ptr<Render3DFrameData> scene3D = std::make_shared<Render3DFrameData>();
 		std::shared_ptr<Render2DFrameData> scene2D = std::make_shared<Render2DFrameData>();
 
 		void reset()
 		{
+			sceneGeneration = 0;
 			if (scene3D)
 				scene3D->reset();
 			if (scene2D)
@@ -72,6 +74,7 @@ namespace Render
 			bool interactionEnabled = true;                 // false 时只绘制，不向消息总线发送交互事件
 		};
 
+		uint64_t sceneGeneration = 0;
 		std::vector<View> views;
 
 		void reset();

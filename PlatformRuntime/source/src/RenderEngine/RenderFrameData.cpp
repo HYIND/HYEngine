@@ -25,5 +25,6 @@ void Render3DFrameData::reset()
 
 void RenderUIFrameData::reset()
 {
+	sceneGeneration = 0;
 	views.clear();
 }

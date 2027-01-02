@@ -5,21 +5,6 @@
 #include "Helper/AudioTool.h"
 #include "RenderEngine/Renderer.h"
 
-#include <filesystem>
-
-namespace
-{
-	// 模块仓库固定在 exe 同级的 Modules 下，和编辑器一致。
-	std::string GetModulesDirectory()
-	{
-		wchar_t path[MAX_PATH] = {};
-		const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-		if (length == 0 || length >= MAX_PATH)
-			return {};
-		return (std::filesystem::path(path).parent_path() / L"Modules").string();
-	}
-}
-
 GameEngine& GameEngine::Instance()
 {
 	static GameEngine instance;
@@ -43,11 +28,6 @@ bool GameEngine::Initialize(std::string* error)
 			*error = "EngineRuntime::Initialize 失败";
 		return false;
 	}
-
-	// 模块加载失败不拦启动：大厅本身不需要玩法模块，等真正进游戏时再报错。
-	std::string moduleError;
-	if (!runtime->LoadModules(GetModulesDirectory(), &moduleError))
-		m_moduleError = moduleError.empty() ? "未找到项目模块" : moduleError;
 
 	m_runtime = std::move(runtime);
 	return true;

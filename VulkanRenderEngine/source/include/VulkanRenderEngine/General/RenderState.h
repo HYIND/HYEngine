@@ -382,6 +382,9 @@ struct RenderState
 	std::shared_ptr<EditorFrameSelection> editorSelection;
 
 	Scene3DRenderOption option;
+
+	// Issuing world, preserved even if the pipeline skips or repeats a frame.
+	uint64_t sceneGeneration = 0;
 };
 
 class HY_ENGINE_API RenderStateBuilder

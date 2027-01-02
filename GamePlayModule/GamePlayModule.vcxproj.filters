@@ -110,6 +110,9 @@
     <ClInclude Include="source\include\Systems\DemoFlowSystem.h">
       <Filter>头文件\Systems</Filter>
     </ClInclude>
+    <ClInclude Include="source\include\Systems\LockdownEncounter.h">
+      <Filter>头文件\Systems</Filter>
+    </ClInclude>
     <ClInclude Include="source\include\Systems\EnemyAISystem.h">
       <Filter>头文件\Systems</Filter>
     </ClInclude>
@@ -167,6 +170,9 @@
       <Filter>源文件\Systems</Filter>
     </ClCompile>
     <ClCompile Include="source\src\Systems\DemoFlowSystem.cpp">
+      <Filter>源文件\Systems</Filter>
+    </ClCompile>
+    <ClCompile Include="source\src\Systems\LockdownEncounter.cpp">
       <Filter>源文件\Systems</Filter>
     </ClCompile>
     <ClCompile Include="source\src\Systems\EnemyAISystem.cpp">

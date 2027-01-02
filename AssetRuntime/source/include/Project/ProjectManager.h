@@ -6,6 +6,15 @@
 #include "AssetStroage.h"
 #include "Script/ScriptSystemVM.h"
 
+struct ProjectModule
+{
+	std::string id;
+	std::string debug;
+	std::string release;
+	bool enabled = true;
+	bool operator==(const ProjectModule&) const = default;
+};
+
 class HY_ENGINE_API ProjectManager
 {
 public:
@@ -18,7 +27,9 @@ public:
 
 	// 项目操作
 	bool CreateProject(const std::string& filePath, const std::string& name);
-	bool OpenProject(const std::string& filePath);
+	bool OpenProject(const std::string& filePath, std::string* error = nullptr);
+	const std::vector<ProjectModule>& GetModules() const { return m_modules; }
+	bool SaveModules(const std::vector<ProjectModule>& modules, std::string& error);
 	bool SaveProject();
 	bool CloseProject();
 	bool IsProjectOpen() const;
@@ -69,6 +80,7 @@ public:
 	bool CreateSceneAsset(const std::string& fullPath, const SceneCodec& scene, AssetMeta* out = nullptr);
 
 public:
+	AssetLoadSession BeginLoadSession() { return m_storage->BeginLoadSession(); }
 	std::shared_ptr<AssetObject> LoadAsset(AssetGUID guid);
 	// 后台加载（不阻塞），同一个资产同时只会加载一次；见 AssetStroage::RequestAsset
 	AssetStroage::AssetRequest RequestAsset(const AssetGUID& guid, AssetLoadPriority priority = AssetLoadPriority::Normal);
@@ -91,6 +103,7 @@ private:
 
 private:
 	std::shared_ptr<AssetDatabase> m_database;
+	std::vector<ProjectModule> m_modules;
 	std::shared_ptr<AssetStroage> m_storage;
 
 	std::string m_projectPath;

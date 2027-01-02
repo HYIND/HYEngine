@@ -443,6 +443,7 @@ void EngineRuntime::Shutdown()
 		m_renderer->Shutdown();
 		m_renderer.reset();
 	}
+	m_activeModules.clear();
 	m_project.reset();
 	m_inputContext.reset();
 	m_config = {};
@@ -540,14 +541,24 @@ bool EngineRuntime::OpenProject(const std::string& projectFilePath, std::string*
 		return false;
 	}
 
-	auto* project = m_project.get();
-	if (project->IsProjectOpen())
-		project->CloseProject();
-
-	if (!project->OpenProject(projectFilePath))
+	CloseProject();
+	if (error) error->clear();
+	if (!m_project->OpenProject(projectFilePath, error))
 	{
-		if (error)
-			*error = "打开工程失败：" + projectFilePath;
+		if (error && error->empty()) *error = "打开工程失败：" + projectFilePath;
+		return false;
+	}
+	m_activeModules = m_project->GetModules();
+	if (m_config.confirmProjectCode && std::any_of(m_activeModules.begin(), m_activeModules.end(),
+		[](const auto& module) { return module.enabled; }) && !m_config.confirmProjectCode(projectFilePath))
+	{
+		if (error) *error = "已取消加载项目代码";
+		CloseProject();
+		return false;
+	}
+	if (!LoadProjectModules(error))
+	{
+		CloseProject();
 		return false;
 	}
 	return true;
@@ -555,8 +566,16 @@ bool EngineRuntime::OpenProject(const std::string& projectFilePath, std::string*
 
 void EngineRuntime::CloseProject()
 {
-	if (m_project)
-		m_project->CloseProject();
+	if (!m_project) return;
+	CloseScene();
+	UnloadModules();
+	m_activeModules.clear();
+	m_project->CloseProject();
+}
+
+bool EngineRuntime::HasPendingModuleChanges() const
+{
+	return m_project && m_project->GetModules() != m_activeModules;
 }
 
 bool EngineRuntime::IsProjectOpen() const
@@ -1009,7 +1028,7 @@ void EngineRuntime::BindVulkanRenderer(std::shared_ptr<VKRenderer3D> renderer)
 			m_renderer->BindRenderSystem(*renderSystem);
 }
 
-bool EngineRuntime::LoadModules(const std::string& directory, std::string* error)
+bool EngineRuntime::LoadProjectModules(std::string* error)
 {
 	if (!m_initialized)
 	{
@@ -1039,30 +1058,33 @@ bool EngineRuntime::LoadModules(const std::string& directory, std::string* error
 	if (!m_moduleManager)
 		m_moduleManager = std::make_unique<NComponentCodec::EngineModuleManager>(ToModuleHost(m_config.hostType), &m_hostServices);
 
-	m_moduleManager->LoadModulesFromDirectory(directory);
+	namespace fs = std::filesystem;
+	for (const auto& module : m_activeModules)
+	{
+		if (!module.enabled) continue;
+#ifdef _DEBUG
+		const auto& binary = module.debug;
+#else
+		const auto& binary = module.release;
+#endif
+		std::string reason;
+		try
+		{
+			auto root = fs::canonical(m_project->GetProjectFolderFullPath().empty()
+				? fs::current_path() : fs::path(m_project->GetProjectFolderFullPath()));
+			auto path = fs::canonical(root / binary);
+			auto relative = path.lexically_relative(root);
+			if (binary.empty() || relative.empty() || *relative.begin() == ".." || !fs::is_regular_file(path))
+				reason = "缺少当前配置的项目内 DLL";
+			else if (m_moduleManager->LoadModule(path, module.id, &reason))
+				continue;
+		}
+		catch (const std::exception& e) { reason = e.what(); }
+		if (error) *error = std::format("{} [{}] {}: {}", module.id, NComponentCodec::EngineBuildConfig, binary, reason);
+		UnloadModules();
+		return false;
+	}
 	return true;
-}
-
-bool EngineRuntime::ReloadModules(const std::string& directory, std::string* error)
-{
-	if (!m_initialized)
-	{
-		if (error)
-			*error = "EngineRuntime must be initialized before reloading modules";
-		return false;
-	}
-
-	// 热重载的前提：场景必须已经关闭。模块导出的组件/系统代码物理上驻留在 DLL 里，
-	// World 还活着时卸载 DLL 会让这些代码段变成悬空内存，必须由调用方先 CloseScene()。
-	if (m_world)
-	{
-		if (error)
-			*error = "场景仍处于打开状态，必须先关闭场景才能重新加载模块";
-		return false;
-	}
-
-	UnloadModules();
-	return LoadModules(directory, error);
 }
 
 void EngineRuntime::UnloadModules()
@@ -1157,6 +1179,7 @@ void EngineRuntime::SceneThreadLoop()
 
 	DynamicFpsController fpsController(targetFps);
 	fpsController.reset();
+	bool firstUpdate = true;
 	while (!m_sceneStop)
 	{
 		bool waitedForEditor = false;
@@ -1178,7 +1201,15 @@ void EngineRuntime::SceneThreadLoop()
 					m_messages.Post(UI::EngineEvents::MakeKeyState(event.key, event.down));
 			}
 			PumpUiEvents();
-			world->update(fpsController.getTimeDiffMS());
+			// Gameplay modules can resolve startup assets on their first update.
+			if (firstUpdate)
+			{
+				ScopedAssetLoadSession startupAssets(m_project->BeginLoadSession());
+				world->update(fpsController.getTimeDiffMS());
+				firstUpdate = false;
+			}
+			else
+				world->update(fpsController.getTimeDiffMS());
 			}, &waitedForEditor)) break;
 		fpsController.run();
 	}
@@ -1469,6 +1500,7 @@ bool EngineRuntime::OpenEmptyScene(const std::function<bool(World&)>& initialize
 	if (!m_initialized)
 		return false;
 
+	ScopedAssetLoadSession sceneAssets(m_project->BeginLoadSession());
 	auto candidate = std::make_shared<World>();
 	candidate->setTimeScale(m_worldTimeScale);
 	RegisterBaseSystems(*candidate);
@@ -1643,7 +1675,12 @@ bool EngineRuntime::PumpSceneChanges(std::string* error)
 		if (!opened)
 			m_messages.Post(UI::EngineEvents::MakeSceneTransitionFailed(
 				m_sceneTransitionSettledAsset, m_sceneTransitionSettledError));
-		ClearSceneTransitionOverlay();
+		// Do not block PumpSceneChanges: the host must still present frames, and
+		// stopping editor playback can drain this pump without calling WaitImage.
+		const auto* renderSystem = opened && m_sceneChangeWasThreaded && m_world && m_renderer &&
+			m_renderer->IsFrameLoopRunning() && m_renderer->IsRenderTargetReady()
+			? m_world->getSystem<RenderSystem>() : nullptr;
+		ClearSceneTransitionOverlay(renderSystem ? renderSystem->SceneGeneration() : 0);
 		m_sceneChangeInProgress.store(false, std::memory_order_release);
 		m_sceneLoadFinished.store(false, std::memory_order_release);
 		m_sceneChangeCandidateWorld.reset();
@@ -1795,11 +1832,11 @@ void EngineRuntime::SetSceneTransitionData(const char* state, float progress, co
 	instance->dataNumbers["transition.progress"] = std::clamp(progress, 0.0f, 100.0f);
 }
 
-void EngineRuntime::ClearSceneTransitionOverlay()
+void EngineRuntime::ClearSceneTransitionOverlay(uint64_t revealOnGeneration)
 {
 	if (m_renderer)
 		if (auto* rendererUI = m_renderer->GetRendererUI())
-			rendererUI->ClearTransitionOverlay();
+			rendererUI->ClearTransitionOverlay(revealOnGeneration);
 	m_sceneTransitionDocument.reset();
 	m_sceneTransitionInstance.reset();
 	m_sceneTransitionImages.reset();
@@ -1972,6 +2009,11 @@ std::shared_ptr<void> EngineRuntime::OnModuleResolveAsset(void* owner, const cha
 
 	switch (assetType)
 	{
+	case AssetType::StaticModel:    return asset->AsStaticModel();
+	case AssetType::Effect:
+		if (auto effect = std::dynamic_pointer_cast<EffectAsset>(asset))
+			return std::make_shared<EffectDefinition>(effect->GetDefinition());
+		return nullptr;
 	case AssetType::SkinnedModel:   return asset->AsSkinnedModel();
 	case AssetType::Skeleton:       return asset->AsSkeleton();
 	case AssetType::AnimationClip:  return asset->AsAnimationClip();

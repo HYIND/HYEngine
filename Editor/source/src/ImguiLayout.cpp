@@ -76,11 +76,17 @@ AssetGUID ImguiLayout::m_pendingSceneToLoad;
 static std::string s_sceneSaveErrorMessage;
 static bool OpenProjectAndLoadDefaultScene(const std::string& filePath, ProjectManager* projectManager, EditorApp* editorApp)
 {
-	if (!projectManager || !editorApp || !projectManager->OpenProject(filePath))
+	if (!projectManager || !editorApp)
 		return false;
 
+	editorApp->Scene().StopWorld();
 	ImguiLayout::m_currentSceneAssetGuid.clear();
 	ImguiLayout::selectedEntity = Entity();
+	if (!editorApp->Runtime().OpenProject(filePath, &s_sceneSaveErrorMessage))
+	{
+		editorApp->Scene().InitDefaultWorld();
+		return false;
+	}
 	// 场景由引擎打开：资产库定位、GUID 解析、反序列化都在引擎里，编辑器只提供
 	// 自己的相机实体与视角恢复。工程没有默认场景（或打不开）时才退回内置空场景。
 	const AssetGUID defaultSceneGUID = projectManager->GetDefaultSceneGUID();
@@ -359,9 +365,87 @@ static btQuaternion GlmToBullet(const glm::quat& q) {
 	return btQuaternion(q.x, q.y, q.z, q.w);
 }
 
+static void DrawModuleField(const char* label, std::string& value, ProjectManager* project = nullptr)
+{
+	ImGui::PushID(label);
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted(label);
+	ImGui::SameLine(110.f);
+	std::vector<char> buffer(value.begin(), value.end());
+	buffer.resize(buffer.size() + 1024);
+	ImGui::SetNextItemWidth(project ? -72.f : -1.f);
+	if (ImGui::InputText("##value", buffer.data(), buffer.size()))
+		value = buffer.data();
+	if (project)
+	{
+		ImGui::SameLine();
+		if (ImGui::Button("浏览"))
+		{
+			std::string path;
+			if (FileIO::OpenOneFile(path, { {"DLL", ".dll"} }))
+			{
+				std::error_code ec;
+				auto relative = fs::relative(path, project->GetProjectFolderFullPath(), ec);
+				value = ec || relative.empty() ? path : relative.generic_string();
+			}
+		}
+	}
+	ImGui::PopID();
+}
+
+static void DrawProjectSettings(ProjectManager* project, EditorApp* editor, bool open)
+{
+	static std::vector<ProjectModule> draft;
+	static std::string error;
+	if (open)
+	{
+		draft = project->GetModules();
+		error.clear();
+		ImGui::OpenPopup("项目设置");
+	}
+	ImGui::SetNextWindowSize(ImVec2(660.f, 475.f), ImGuiCond_Appearing);
+	if (!ImGui::BeginPopupModal("项目设置")) return;
+	ImGui::TextUnformatted("原生模块");
+	ImGui::SameLine();
+	if (ImGui::Button("添加模块")) draft.emplace_back();
+	ImGui::TextWrapped("DLL 路径相对于项目目录。保存后重新打开项目生效。");
+	if (editor->Runtime().HasPendingModuleChanges())
+		ImGui::TextColored(ImVec4(1.f, .8f, .35f, 1.f), "已保存的模块配置尚未生效");
+	ImGui::Separator();
+	ImGui::BeginChild("module-list", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 2.5f));
+	if (draft.empty()) ImGui::TextDisabled("此项目未声明原生模块");
+	for (size_t i = 0; i < draft.size();)
+	{
+		ImGui::PushID(static_cast<int>(i));
+		auto& module = draft[i];
+		ImGui::Checkbox("启用", &module.enabled);
+		ImGui::SameLine();
+		bool remove = ImGui::Button("移除");
+		DrawModuleField("模块 ID", module.id);
+		DrawModuleField("Debug", module.debug, project);
+		DrawModuleField("Release", module.release, project);
+		ImGui::Separator();
+		ImGui::PopID();
+		if (remove)
+		{
+			draft.erase(draft.begin() + i);
+			break;
+		}
+		++i;
+	}
+	ImGui::EndChild();
+	if (!error.empty()) ImGui::TextColored(ImVec4(1.f, .55f, .4f, 1.f), "%s", error.c_str());
+	if (ImGui::Button("保存配置") && project->SaveModules(draft, error))
+		ImGui::CloseCurrentPopup();
+	ImGui::SameLine();
+	if (ImGui::Button("取消")) ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
+}
+
 void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, ProjectManager* projectManager)
 {
 
+	bool openProjectSettings = false;
 	auto NewProjectPopup = [&]()->void {
 		ImGui::OpenPopup("NewProjectPopup");
 		if (ImGui::BeginPopupModal("NewProjectPopup", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -386,7 +470,20 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 
 			if (ImGui::Button("创建项目")) {
 				if (strlen(m_newProjectName) > 0 && strlen(m_newProjectPathBuffer) > 0) {
-					projectManager->CreateProject(m_newProjectPathBuffer, m_newProjectName);
+					const auto path = fs::path(m_newProjectPathBuffer) / (std::string(m_newProjectName) + ".project");
+					if (fs::exists(path))
+						s_sceneSaveErrorMessage = "项目文件已存在";
+					else
+					{
+						editorApp->Scene().StopWorld();
+						editorApp->Runtime().CloseProject();
+						selectedEntity = Entity();
+						m_currentSceneAssetGuid.clear();
+						m_selectedFolder.clear();
+						if (!projectManager->CreateProject(m_newProjectPathBuffer, m_newProjectName))
+							s_sceneSaveErrorMessage = "创建项目失败";
+						editorApp->Scene().InitDefaultWorld();
+					}
 					memset(m_newProjectName, 0, sizeof(m_newProjectName));
 					ImGui::CloseCurrentPopup();
 				}
@@ -416,19 +513,6 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 		}
 		else if (m_pendingAction == "exit") {
 			glfwSetWindowShouldClose(window, true);
-		}
-		else if (m_pendingAction == "reloadModule") {
-			// 用户在保存确认弹窗里已经自己选过"保存/不保存"：这里只管重载，不替用户做决定。
-			std::string reloadError;
-			if (editorApp && !editorApp->Scene().ReloadGameplayModules(m_currentSceneAssetGuid, &reloadError))
-			{
-				s_sceneSaveErrorMessage = reloadError.empty() ? "模块重新加载失败。" : reloadError;
-			}
-			else
-			{
-				// 重新打开场景后旧的选中实体句柄已经失效（World 整个重建过）。
-				selectedEntity = Entity();
-			}
 		}
 		else if (m_pendingAction == "wantOpenProject") {
 			std::string filePath(m_wantOpenProjectPathBuffer);
@@ -621,6 +705,9 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 
 		if (ImGui::BeginMenu("编辑"))
 		{
+			if (ImGui::MenuItem("项目设置", nullptr, false, projectManager && projectManager->IsProjectOpen()))
+				openProjectSettings = true;
+			ImGui::Separator();
 			if (ImGui::MenuItem("撤销", "Ctrl+Z")) {}
 			if (ImGui::MenuItem("恢复", "Ctrl+Y")) {}
 			ImGui::EndMenu();
@@ -632,7 +719,7 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 				editorApp->Scene().GetEditorState() == EditorWorldState::Editing && projectManager && projectManager->IsProjectOpen()))
 				SaveCurrentScene(projectManager);
 			// 风险提示：guid 为空（从未保存过的临时场景）或 guid 非空但数据库里找不到对应资产
-			// （很可能是刚被删除/移动）时，提前用黄色文字提醒——不要等用户点了保存/重新加载模块才发现。
+			// （很可能是刚被删除/移动）时，提前用黄色文字提醒——不要等用户点了保存才发现。
 			if (projectManager && projectManager->IsProjectOpen())
 			{
 				if (m_currentSceneAssetGuid.empty())
@@ -651,16 +738,6 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 				&& projectManager && projectManager->IsProjectOpen() && !m_currentSceneAssetGuid.empty();
 			if (ImGui::MenuItem("设为默认场景", nullptr, false, canSetDefaultScene))
 				projectManager->SetDefaultSceneGUID(m_currentSceneAssetGuid);
-			ImGui::Separator();
-			// 重新加载 GamePlayModule.dll：只在编辑态、且已打开工程时可点。
-			// 点击先走“保存项目”确认弹窗（和新建/打开/关闭一样的三选一：保存/不保存/取消），
-			// 用户选完之后才真正卸载旧 DLL、加载新 DLL、重新打开当前场景。
-			const bool canReloadModule = editorApp->Scene().GetEditorState() == EditorWorldState::Editing
-				&& projectManager && projectManager->IsProjectOpen();
-			if (ImGui::MenuItem("重新加载模块（热更新 DLL）", nullptr, false, canReloadModule)) {
-				if (!RequestProjectFlow(projectManager, "reloadModule", true))
-					ExecutePendingAction(window);
-			}
 			ImGui::Separator();
 			RenderOptionPanels::DrawMenu();		// 「渲染参数」二级菜单：各组参数的独立浮动面板
 			ImGui::EndMenu();
@@ -781,6 +858,7 @@ void ImguiLayout::DrawMainMenu(GLFWwindow* window, EditorApp* editorApp, Project
 	if (s_openNewProjectPopup) {
 		NewProjectPopup();
 	}
+	DrawProjectSettings(projectManager, editorApp, openProjectSettings);
 	if (!s_sceneSaveErrorMessage.empty()) {
 		ImGui::OpenPopup("SceneSaveErrorPopup");
 		if (ImGui::BeginPopupModal("SceneSaveErrorPopup", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {

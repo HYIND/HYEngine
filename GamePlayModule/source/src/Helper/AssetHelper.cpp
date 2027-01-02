@@ -23,6 +23,16 @@ void AssetHelper::SetHostServices(const NComponentCodec::ModuleHostServices* ser
 	g_hostServices = services;
 }
 
+std::shared_ptr<StaticModel> AssetHelper::ResolveStaticModel(const char* assetRef)
+{
+	return std::static_pointer_cast<StaticModel>(ResolveAssetByRef(assetRef, AssetType::StaticModel));
+}
+
+std::shared_ptr<const EffectDefinition> AssetHelper::ResolveEffect(const char* assetRef)
+{
+	return std::static_pointer_cast<EffectDefinition>(ResolveAssetByRef(assetRef, AssetType::Effect));
+}
+
 std::shared_ptr<SkinnedModel> AssetHelper::ResolveSkinnedModel(const char* assetRef)
 {
 	return std::static_pointer_cast<SkinnedModel>(ResolveAssetByRef(assetRef, AssetType::SkinnedModel));

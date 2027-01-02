@@ -974,13 +974,16 @@ void RendererUI::SetTransitionOverlay(RenderUIFrameData::View view)
 {
 	std::lock_guard<std::mutex> lock(m_transitionMutex);
 	view.layer = std::numeric_limits<int>::max();
+	m_revealOnGeneration = 0;
 	m_transitionOverlay = std::move(view);
 }
 
-void RendererUI::ClearTransitionOverlay()
+void RendererUI::ClearTransitionOverlay(uint64_t revealOnGeneration)
 {
 	std::lock_guard<std::mutex> lock(m_transitionMutex);
-	m_transitionOverlay.reset();
+	m_revealOnGeneration = m_transitionOverlay ? revealOnGeneration : 0;
+	if (!m_revealOnGeneration)
+		m_transitionOverlay.reset();
 }
 
 bool RendererUI::HasTransitionOverlay() const
@@ -989,15 +992,26 @@ bool RendererUI::HasTransitionOverlay() const
 	return m_transitionOverlay.has_value();
 }
 
-void RendererUI::DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame)
+void RendererUI::DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame, uint64_t sceneGeneration)
 {
 	std::vector<RenderUIFrameData::View> views;
 	if (frame)
 		views = frame->views;
 	{
 		std::lock_guard<std::mutex> lock(m_transitionMutex);
+		// WaitImage returns a completed scene, but UI has its own triple buffer.
+		// Neither a recycled menu image nor a stale UI snapshot can release the cover.
+		if (m_revealOnGeneration && sceneGeneration == m_revealOnGeneration &&
+			frame && frame->sceneGeneration == m_revealOnGeneration)
+		{
+			m_revealOnGeneration = 0;
+			m_transitionOverlay.reset();
+		}
 		if (m_transitionOverlay)
+		{
+			for (auto& view : views) view.interactionEnabled = false;
 			views.push_back(*m_transitionOverlay);
+		}
 	}
 	if (views.empty())
 		return;
@@ -1076,7 +1090,7 @@ void RendererUI::DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame)
 	ImGui::End();
 }
 
-void RendererUI::Render(const std::shared_ptr<Texture2D>& target)
+void RendererUI::Render(const std::shared_ptr<Texture2D>& target, uint64_t sceneGeneration)
 {
 	if (!target || target->IsEmpty())
 		return;
@@ -1123,7 +1137,7 @@ void RendererUI::Render(const std::shared_ptr<Texture2D>& target)
 	if (m_frameBuffer)
 		frame = m_frameBuffer->acquireReadBuffer();
 
-	DrawUiContent(frame);
+	DrawUiContent(frame, sceneGeneration);
 
 	ImGui::Render();
 

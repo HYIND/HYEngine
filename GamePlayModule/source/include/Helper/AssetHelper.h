@@ -9,6 +9,8 @@ namespace NComponentCodec
 
 // 前置声明的 class/struct 必须与引擎里的真实定义一致（Skeleton 是 struct，其余两个是 class），
 // 否则 MSVC 的模板参数修饰名会不同（VSkeleton / USkeleton），链接时报 LNK2001。
+class StaticModel;
+struct EffectDefinition;
 class SkinnedModel;
 struct Skeleton;
 class AnimationClip;
@@ -23,6 +25,8 @@ namespace AssetHelper
 {
 	void SetHostServices(const NComponentCodec::ModuleHostServices* services);
 
+	std::shared_ptr<StaticModel> ResolveStaticModel(const char* assetRef);
+	std::shared_ptr<const EffectDefinition> ResolveEffect(const char* assetRef);
 	std::shared_ptr<SkinnedModel> ResolveSkinnedModel(const char* assetRef);
 	std::shared_ptr<Skeleton> ResolveSkeleton(const char* assetRef);
 	std::shared_ptr<AnimationClip> ResolveAnimationClip(const char* assetRef);

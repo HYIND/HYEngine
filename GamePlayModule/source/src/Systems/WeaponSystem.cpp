@@ -1,4 +1,5 @@
 #include "Systems/WeaponSystem.h"
+#include "Systems/DemoFlowSystem.h"
 #include "Systems/PhysicsSystem.h"
 #include "ECSCore/World.h"
 #include "CommonComponent.h"
@@ -431,6 +432,11 @@ void WeaponSystem::fireOnce(Entity player, Entity weapon, const WeaponBasic& bas
 		{
 			const float range = std::max(0.0f, basic.range);
 			const std::vector<RaycastHit> hits = physicsSystem->raycastAll(origin, origin + direction * range);
+			auto* flow = m_world->getSystem<DemoFlowSystem>();
+			auto traceBoss = [&](float distance) {
+				return flow && flow->Stage() == DemoStage::Lockdown &&
+					flow->Encounter().Shoot(event, distance, basic.damage);
+			};
 			for (const RaycastHit& hit : hits)
 			{
 				if (!hit.hit || !hit.hitEntity)
@@ -439,6 +445,7 @@ void WeaponSystem::fireOnce(Entity player, Entity weapon, const WeaponBasic& bas
 				if (hit.hitEntity == player || hit.hitEntity.hasComponent<TagPlayer>())
 					continue;
 
+				if (traceBoss(glm::distance(origin, hit.hitPoint))) break;
 				event.hit = true;
 				event.hitEntity = hit.hitEntity;
 				event.hitPoint = hit.hitPoint;
@@ -464,6 +471,7 @@ void WeaponSystem::fireOnce(Entity player, Entity weapon, const WeaponBasic& bas
 				}
 				break; // 第一个命中（角色或掩体）挡住子弹
 			}
+			if (!event.hit) traceBoss(range);
 		}
 	}
 

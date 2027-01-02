@@ -24,15 +24,6 @@
 #include <thread>
 #include <Windows.h>
 
-static std::filesystem::path GetEditorExecutableDirectory()
-{
-    std::vector<wchar_t> pathBuffer(32768);
-    const DWORD length = GetModuleFileNameW(nullptr, pathBuffer.data(), static_cast<DWORD>(pathBuffer.size()));
-    if (length == 0 || length >= pathBuffer.size())
-        return std::filesystem::current_path();
-    return std::filesystem::path(std::wstring(pathBuffer.data(), length)).parent_path();
-}
-
 void SetNameTag(Entity entity, const std::string& name)
 {
     if (!entity)
@@ -701,40 +692,6 @@ void SceneEditor::StopWorld()
     _playSnapshot.reset();
 	ResetHostInputState();
     _editorState = EditorWorldState::Editing;
-}
-
-bool SceneEditor::ReloadGameplayModules(const std::string& sceneGuidToReopen, std::string* error)
-{
-    // 只在编辑态允许：运行/暂停态下场景线程可能还在跑，模块代码段这时候换掉不安全。
-    // 调用方（菜单/按钮）应该在非 Editing 态直接禁用这个入口，这里再兜底一次。
-    if (_editorState != EditorWorldState::Editing)
-    {
-        if (error)
-            *error = "必须先停止运行，回到编辑态才能重新加载模块";
-        return false;
-    }
-
-    // 复用 StopWorld 的关闭路径：StopSceneThread + CloseScene，保证 World 被同步销毁，
-    // 模块贡献的组件/系统析构代码在 FreeLibrary 之前跑完。
-    StopWorld();
-
-    const std::string moduleDirectory = (GetEditorExecutableDirectory() / "Modules").string();
-    std::string reloadError;
-    if (!m_runtime.ReloadModules(moduleDirectory, &reloadError))
-    {
-        if (error)
-            *error = reloadError.empty() ? "模块重新加载失败" : reloadError;
-        // 模块没加载成功，场景先留空；不在这里自动退回默认世界，
-        // 避免掩盖模块加载失败这件事——调用方应该把错误展示给用户。
-        return false;
-    }
-
-    // 重新打开场景：有 guid 就按 guid 读盘还原；没有（从未保存过的临时场景）就退回默认世界。
-    if (!sceneGuidToReopen.empty())
-        return LoadSceneAsset(sceneGuidToReopen);
-
-    InitDefaultWorld();
-    return true;
 }
 
 void SceneEditor::SetInputActive(bool enable)

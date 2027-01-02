@@ -70,7 +70,10 @@ void HudSystem::onWeaponShoot(const WeaponShootEvent& event)
 	if (!event.hit || !event.hitEntity.isValid())
 		return;
 	if (!event.hitEntity.hasComponent<TagEnemy>())
-		return;
+	{
+		const auto* flow = m_world->getSystem<DemoFlowSystem>();
+		if (!flow || flow->Encounter().Boss() != event.hitEntity) return;
+	}
 
 	m_hitMarkerRemaining = kHitMarkerDuration;
 }
@@ -216,6 +219,17 @@ void HudSystem::postUpdate(float deltaTime)
 		bossName = phaseTwo ? "重装守卫 · 阶段 2" : "重装守卫 · 阶段 1";
 		break;
 	}
+	if (auto* flow = world.getSystem<DemoFlowSystem>(); flow && flow->Stage() == DemoStage::Lockdown)
+	{
+		Entity boss = flow->Encounter().Boss();
+		if (boss && boss.isValid())
+		{
+			const auto& health = boss.getComponent<Health>();
+			showBossBar = health.isAlive();
+			bossPercent = static_cast<int>(std::ceil(health.getHealthPercentage() * 100.f));
+			bossName = "LD-09 封锁者 · 阶段 " + std::to_string(flow->Encounter().Phase());
+		}
+	}
 	if (showBossBar && bossPercent != m_lastBossBarPercent)
 	{
 		m_lastBossBarPercent = bossPercent;
@@ -324,7 +338,7 @@ void HudSystem::postUpdate(float deltaTime)
 				else
 				{
 					// Extraction / Evacuation：实时指向撤离直升机位置
-					const Entity body = HelicopterQuery::FindBody(world);
+					const Entity body = stage == DemoStage::Lockdown ? flowSystem->Encounter().Boss() : HelicopterQuery::FindBody(world);
 					if (body && body.hasComponent<Transform>())
 					{
 						glm::vec3 bodyPos, bodyScale;

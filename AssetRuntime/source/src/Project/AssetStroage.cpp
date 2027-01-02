@@ -6,11 +6,104 @@
 #include "Helper/AudioTool.h"
 #include <nlohmann/json.hpp>
 #include <format>
+#include <filesystem>
+#include <unordered_map>
+#include "VulkanRenderEngine/Base/AnimationClip.h"
+
+struct AssetLoadSessionState
+{
+	std::weak_ptr<AssetStroage> storage;
+	uint64_t generation = 0;
+	std::atomic<size_t> animationParses{ 0 };
+
+	struct AnimationSource
+	{
+		std::once_flag once;
+		std::vector<std::shared_ptr<AnimationClip>> clips;
+	};
+	std::mutex mutex;
+	std::unordered_map<std::string, std::shared_ptr<AnimationSource>> animations;
+
+	std::shared_ptr<AnimationClip> LoadClip(const std::string& path, size_t index)
+	{
+		namespace fs = std::filesystem;
+		std::error_code ec;
+		auto file = fs::canonical(path, ec);
+		if (ec) return nullptr;
+		auto revision = fs::last_write_time(file, ec);
+		if (ec) return nullptr;
+		auto bytes = fs::file_size(file, ec);
+		if (ec) return nullptr;
+		auto key = std::format("{}:{}:{}", revision.time_since_epoch().count(), bytes, file.generic_string());
+		std::shared_ptr<AnimationSource> source;
+		{
+			std::lock_guard lock(mutex);
+			auto& entry = animations[key];
+			if (!entry) entry = std::make_shared<AnimationSource>();
+			source = entry;
+		}
+		// Parse on the first requesting worker, never enqueue a child job
+		// behind workers waiting for it. Other files can parse concurrently.
+		std::call_once(source->once, [&] {
+			++animationParses;
+			source->clips = AnimationClipLoader::LoadAnimationFile(path);
+		});
+		return index < source->clips.size() ? source->clips[index] : nullptr;
+	}
+};
+
+static thread_local std::shared_ptr<AssetLoadSessionState> activeSession;
+
+ScopedAssetLoadSession::ScopedAssetLoadSession(AssetLoadSession session)
+	: _previous(std::exchange(activeSession, std::move(session._state)))
+{}
+
+ScopedAssetLoadSession::~ScopedAssetLoadSession()
+{
+	activeSession = std::move(_previous);
+}
+
+AssetLoadSession AssetStroage::BeginLoadSession()
+{
+	auto state = std::make_shared<AssetLoadSessionState>();
+	state->storage = weak_from_this();
+	state->generation = _generation.load();
+	return AssetLoadSession(std::move(state));
+}
+
+size_t AssetLoadSession::GetAnimationParseCount() const
+{
+	return _state ? _state->animationParses.load() : 0;
+}
+
+std::shared_ptr<AssetObject> AssetLoadSession::LoadAsset(const AssetGUID& guid) const
+{
+	auto storage = _state ? _state->storage.lock() : nullptr;
+	if (!storage) return nullptr;
+	auto task = storage->Submit(guid, AssetLoadPriority::High, true, _state);
+	return task ? task->WaitResult() : nullptr;
+}
+
+AssetLoadSession::AssetRequest AssetLoadSession::RequestAsset(const AssetGUID& guid, AssetLoadPriority priority) const
+{
+	auto storage = _state ? _state->storage.lock() : nullptr;
+	if (!storage) return AssetLoadTask<std::shared_ptr<AssetObject>>::Completed(nullptr);
+	return storage->Submit(guid, priority, false, _state);
+}
+
+std::vector<AssetLoadSession::AssetRequest> AssetLoadSession::RequestAssets(const std::vector<AssetGUID>& guids, AssetLoadPriority priority) const
+{
+	std::vector<AssetRequest> requests;
+	requests.reserve(guids.size());
+	for (const auto& guid : guids)
+		requests.push_back(RequestAsset(guid, priority));
+	return requests;
+}
 
 class AssetStroageHelper
 {
 public:
-	static std::shared_ptr<AssetObject> LoadAsset(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static std::shared_ptr<AssetObject> LoadAsset(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider, const std::shared_ptr<AssetLoadSessionState>& session);
 
 private:
 	static std::shared_ptr<TextureAsset> LoadTexture(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
@@ -25,7 +118,7 @@ private:
 	static std::shared_ptr<SkinnedMeshAsset> LoadSkinnedMesh(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<SkinnedModelAsset> LoadSkinnedModel(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<SkeletonAsset> LoadSkeletonAsset(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
-	static std::shared_ptr<AnimationClipAsset> LoadAnimationClip(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
+	static std::shared_ptr<AnimationClipAsset> LoadAnimationClip(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider, const std::shared_ptr<AssetLoadSessionState>& session);
 	static std::shared_ptr<SpriteAsset> LoadSprite(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<AnimatedImageAsset> LoadAnimatedImage(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
 	static std::shared_ptr<HdrEnvironmentAsset> LoadHdrEnvironment(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider);
@@ -182,7 +275,7 @@ std::shared_ptr<AssetObject> AssetStroage::FindLoaded(const AssetGUID& guid)
 	return result;
 }
 
-std::shared_ptr<AssetObject> AssetStroage::LoadNow(const AssetGUID& guid, uint64_t generation)
+std::shared_ptr<AssetObject> AssetStroage::LoadNow(const AssetGUID& guid, uint64_t generation, const std::shared_ptr<AssetLoadSessionState>& session)
 {
 	if (generation != _generation.load(std::memory_order_acquire))
 		return nullptr;
@@ -201,7 +294,7 @@ std::shared_ptr<AssetObject> AssetStroage::LoadNow(const AssetGUID& guid, uint64
 	if (!meta)
 		return nullptr;
 
-	auto asset = AssetStroageHelper::LoadAsset(*meta, pathProvider);
+	auto asset = AssetStroageHelper::LoadAsset(*meta, pathProvider, session);
 	if (!asset)
 		return nullptr;
 
@@ -217,28 +310,31 @@ std::shared_ptr<AssetObject> AssetStroage::LoadNow(const AssetGUID& guid, uint64
 	return asset;
 }
 
-AssetStroage::AssetRequest AssetStroage::Submit(const AssetGUID& guid, AssetLoadPriority priority, bool runInlineIfNew)
+AssetStroage::AssetRequest AssetStroage::Submit(const AssetGUID& guid, AssetLoadPriority priority, bool runInlineIfNew, std::shared_ptr<AssetLoadSessionState> session)
 {
-	if (guid.empty())
+	if (!session && activeSession && activeSession->storage.lock().get() == this)
+		session = activeSession;
+	const uint64_t generation = _generation.load(std::memory_order_acquire);
+	if (guid.empty() || (session && session->generation != generation))
 		return AssetLoadTask<std::shared_ptr<AssetObject>>::Completed(nullptr);
 	if (auto loaded = FindLoaded(guid))
 		return AssetLoadTask<std::shared_ptr<AssetObject>>::Completed(std::move(loaded));
 
 	// key 带上 generation：切换工程后，旧工程还在途的同 GUID 请求不会被复用
-	const uint64_t generation = _generation.load(std::memory_order_acquire);
 	std::weak_ptr<AssetStroage> weak = weak_from_this();
 	return _loader->Request<std::shared_ptr<AssetObject>>(std::format("asset:{}:{}", generation, guid), priority, AssetLoadLane::Asset,
-		[weak, guid, generation]() -> std::shared_ptr<AssetObject>
+		[weak, guid, generation, session]() -> std::shared_ptr<AssetObject>
 		{
 			auto storage = weak.lock();
-			return storage ? storage->LoadNow(guid, generation) : nullptr;
+			return storage ? storage->LoadNow(guid, generation, session) : nullptr;
 		}, runInlineIfNew);
 }
 
 std::shared_ptr<AssetObject> AssetStroage::LoadAsset(const AssetGUID& guid)
 {
-	if (auto loaded = FindLoaded(guid))
-		return loaded;
+	if (!activeSession)
+		if (auto loaded = FindLoaded(guid))
+			return loaded;
 
 	auto request = Submit(guid, AssetLoadPriority::High, true);
 	return request ? request->WaitResult() : nullptr;
@@ -251,6 +347,8 @@ AssetStroage::AssetRequest AssetStroage::RequestAsset(const AssetGUID& guid, Ass
 
 std::vector<AssetStroage::AssetRequest> AssetStroage::RequestAssets(const std::vector<AssetGUID>& guids, AssetLoadPriority priority)
 {
+	if (!activeSession || activeSession->storage.lock().get() != this)
+		return BeginLoadSession().RequestAssets(guids, priority);
 	std::vector<AssetRequest> requests;
 	requests.reserve(guids.size());
 	for (const auto& guid : guids)
@@ -360,7 +458,7 @@ void AssetStroage::ClearLoadedAsset() {
 	m_GuidToAsset.Clear();
 }
 
-std::shared_ptr<AssetObject> AssetStroageHelper::LoadAsset(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+std::shared_ptr<AssetObject> AssetStroageHelper::LoadAsset(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider, const std::shared_ptr<AssetLoadSessionState>& session)
 {
 	if (!pathProvider)
 		return nullptr;
@@ -396,7 +494,7 @@ std::shared_ptr<AssetObject> AssetStroageHelper::LoadAsset(AssetMeta& meta, std:
 	case AssetType::Skeleton:
 		return LoadSkeletonAsset(meta, pathProvider);
 	case AssetType::AnimationClip:
-		return LoadAnimationClip(meta, pathProvider);
+		return LoadAnimationClip(meta, pathProvider, session);
 	case AssetType::Sprite:
 		return LoadSprite(meta, pathProvider);
 	case AssetType::AnimatedImage:
@@ -576,18 +674,19 @@ std::shared_ptr<SkeletonAsset> AssetStroageHelper::LoadSkeletonAsset(AssetMeta& 
 	return asset;
 }
 
-std::shared_ptr<AnimationClipAsset> AssetStroageHelper::LoadAnimationClip(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)
+std::shared_ptr<AnimationClipAsset> AssetStroageHelper::LoadAnimationClip(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider, const std::shared_ptr<AssetLoadSessionState>& session)
 {
 	auto asset = std::make_shared<AnimationClipAsset>();
 
 	std::string fullMetaPath = pathProvider->GetFullPath(meta.path);
 	AnimationClipAssetDescription desc;
 	if (!desc.LoadFromFile(fullMetaPath) || desc.GetIndex() < 0)
-		return asset;
+		return nullptr;
 
-	asset->_animationClip = AssetAnalysisHelper::LoadAnimationClip(pathProvider->GetFullPath(desc.GetPath()), desc.GetIndex());
-
-	return asset;
+	const auto path = pathProvider->GetFullPath(desc.GetPath());
+	asset->_animationClip = session ? session->LoadClip(path, desc.GetIndex())
+		: AssetAnalysisHelper::LoadAnimationClip(path, desc.GetIndex());
+	return asset->_animationClip ? asset : nullptr;
 }
 
 std::shared_ptr<MaterialAsset> AssetStroageHelper::LoadMaterial(AssetMeta& meta, std::shared_ptr<IAssetFullPathProvider> pathProvider)

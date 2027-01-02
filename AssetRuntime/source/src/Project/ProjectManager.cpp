@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <algorithm>
 #include <cctype>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -127,6 +128,7 @@ bool ProjectManager::CreateProject(const std::string& path, const std::string& n
 	m_projectPath = path;
 	m_projectName = name;
 	m_defaultSceneGUID.clear();
+	m_modules.clear();
 	m_isOpen = true;
 
 	m_database->Clear();		// 初始化数据库
@@ -135,12 +137,52 @@ bool ProjectManager::CreateProject(const std::string& path, const std::string& n
 	m_storage->SetPathProvider(std::make_shared<ProjectAssetPathProvider>(GetProjectFolderFullPath()));
 
 	EnsureDirectories();		// 创建目录
-	SaveProject();				// 保存项目
+	if (SaveProject()) return true;
+	CloseProject();
+	return false;
+}
 
+static bool ValidateModules(const std::vector<ProjectModule>& modules, std::string* error)
+{
+	std::unordered_set<std::string> ids;
+	for (const auto& module : modules)
+	{
+		if (module.id.empty() || module.id.find_first_of(" \t\r\n") != std::string::npos || !ids.insert(module.id).second)
+		{
+			if (error) *error = "模块 ID 不能为空、包含空格或重复：" + module.id;
+			return false;
+		}
+		if (module.enabled && module.debug.empty() && module.release.empty())
+		{
+			if (error) *error = "请至少填写一个 DLL 路径：" + module.id;
+			return false;
+		}
+		for (const auto* name : { &module.debug, &module.release })
+		{
+			if (name->empty()) continue;
+			auto path = fs::path(*name).lexically_normal();
+			if (path.has_root_path() || *path.begin() == ".." || path.extension() != ".dll")
+			{
+				if (error) *error = "请使用项目内的相对 .dll 路径：" + *name;
+				return false;
+			}
+		}
+	}
 	return true;
 }
 
-bool ProjectManager::OpenProject(const std::string& filePath)
+bool ProjectManager::SaveModules(const std::vector<ProjectModule>& modules, std::string& error)
+{
+	if (!ValidateModules(modules, &error)) return false;
+	auto previous = m_modules;
+	m_modules = modules;
+	if (SaveProject()) return true;
+	m_modules = std::move(previous);
+	error = "项目文件写入失败";
+	return false;
+}
+
+bool ProjectManager::OpenProject(const std::string& filePath, std::string* error)
 {
 	if (!fs::exists(filePath)) return false;
 
@@ -162,6 +204,23 @@ bool ProjectManager::OpenProject(const std::string& filePath)
 	if (!projectJson.is_object())
 		return false;
 
+	std::vector<ProjectModule> modules;
+	try
+	{
+		if (projectJson.contains("modules"))
+		{
+			for (const auto& item : projectJson.at("modules").get_ref<const json::array_t&>())
+				modules.push_back({ item.at("id").get<std::string>(), item.value("debug", ""),
+					item.value("release", ""), item.value("enabled", true) });
+		}
+		if (!ValidateModules(modules, error)) return false;
+	}
+	catch (const std::exception& ex)
+	{
+		if (error) *error = std::string("项目模块配置无效：") + ex.what();
+		return false;
+	}
+	m_modules = std::move(modules);
 	AssetGUID defaultSceneGUID;
 	if (projectJson.contains("defaultScene") && projectJson["defaultScene"].is_string())
 		defaultSceneGUID = projectJson["defaultScene"].get<std::string>();
@@ -192,17 +251,24 @@ bool ProjectManager::SaveProject()
 	json projectJson;
 	projectJson["asset"] = m_database->Save();
 	projectJson["defaultScene"] = m_defaultSceneGUID;
+	projectJson["modules"] = json::array();
+	for (const auto& module : m_modules)
+		projectJson["modules"].push_back({ {"id", module.id}, {"enabled", module.enabled},
+			{"debug", module.debug}, {"release", module.release} });
 
+	const auto data = projectJson.dump();
 	auto filePath = GetProjectFileFullPath();
 	std::ofstream file(filePath);
 	if (!file.is_open()) return false;
-	file << projectJson.dump();
-	return true;
+	file << data;
+	file.close();
+	return !file.fail();
 }
 
 bool ProjectManager::CloseProject()
 {
 	m_isOpen = false;
+	m_modules.clear();
 	m_database->Clear();
 	m_storage->ClearLoadedAsset();
 	m_storage->SetPathProvider(nullptr);

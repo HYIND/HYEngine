@@ -34,7 +34,7 @@ namespace Render
 		RendererUI(const RendererUI&) = delete;
 		RendererUI& operator=(const RendererUI&) = delete;
 
-		void Render(const std::shared_ptr<Texture2D>& target);
+		void Render(const std::shared_ptr<Texture2D>& target, uint64_t sceneGeneration = 0);
 		void Shutdown();
 
 		// 帧数据通道：RenderSystem 往这里写，RendererUI 在 Render 时取最新一份。
@@ -55,12 +55,12 @@ namespace Render
 
 		// 引擎级场景转场 UI：不挂在 World 上，World 替换期间仍可绘制。
 		void SetTransitionOverlay(RenderUIFrameData::View view);
-		void ClearTransitionOverlay();
+		void ClearTransitionOverlay(uint64_t revealOnGeneration = 0);
 		bool HasTransitionOverlay() const;
 
 	private:
 		// 按 RenderUIFrameData 画这一帧的内容。
-		void DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame);
+		void DrawUiContent(const std::shared_ptr<RenderUIFrameData>& frame, uint64_t sceneGeneration);
 		void DrawNode(::ImDrawList* drawList, const UI::UiNode& node,
 			const UI::ParseResult& parsed, UI::UiInstanceState* instance,
 			float scaleX, float scaleY, float offsetX, float offsetY);
@@ -94,6 +94,7 @@ namespace Render
 		std::shared_ptr<FrameBuffer> m_frameBuffer;
 		mutable std::mutex m_transitionMutex;
 		std::optional<RenderUIFrameData::View> m_transitionOverlay;
+		uint64_t m_revealOnGeneration = 0;
 		std::shared_ptr<EngineInputContext> m_input;
 		std::atomic<bool> m_uiInputEnabled{ true };
 		std::vector<UI::UiEvent> m_events;

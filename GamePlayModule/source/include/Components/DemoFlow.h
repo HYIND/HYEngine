@@ -15,6 +15,7 @@ struct DemoFlow : public IComponent
     float introSeconds = 1.5f;
     float bossIntroSeconds = 2.0f;
     bool playOpeningIntro = false;
+    bool lockdown = false;
     // Allows the placeholder route to be tested before a boss is placed.
     bool useExitForVictory = false;
 };

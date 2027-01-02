@@ -41,5 +41,4 @@ private:
     GameEngine& operator=(const GameEngine&) = delete;
 
     std::unique_ptr<EngineRuntime> m_runtime;
-    std::string m_moduleError;
 };

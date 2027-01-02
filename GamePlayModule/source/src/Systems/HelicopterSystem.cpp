@@ -187,7 +187,7 @@ void HelicopterSystem::update(float deltaMilliseconds)
 	// ---- 旋翼转速：待机慢转，撤离段内按 spoolSeconds 线性加速到起飞转速 ----
 	const float idleSpeed = config ? std::max(0.0f, config->idleRotorSpeed) : 0.0f;
 	const float takeoffSpeed = config ? std::max(0.0f, config->takeoffRotorSpeed) : 0.0f;
-	const bool flying = m_started || stage == DemoStage::Evacuation;
+	const bool flying = stage == DemoStage::Landing || m_started || stage == DemoStage::Evacuation;
 	const float targetSpeed = flying ? takeoffSpeed : idleSpeed;
 	const float spool = config ? std::max(0.05f, config->spoolSeconds) : 0.5f;
 	const float speedRange = std::max(0.01f, std::abs(takeoffSpeed - idleSpeed));

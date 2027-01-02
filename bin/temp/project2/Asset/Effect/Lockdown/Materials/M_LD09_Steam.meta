@@ -1,0 +1,1 @@
+{"dependency":[["Albedo","7802c2603990ebdb-5597-7efa-c4d0-7eacfb304b2c914f"]],"prop":{"albedo":[1,1,1],"metallic":0.0,"roughness":0.5,"ambientOcclusion":1.0,"opacity":1.0,"IOR":1.0,"alphamode":"Blend","maskthreshold":0.5,"twosided":true,"emissionColor":[0,0,0],"emissionStrength":1.0,"uvScale":[1,1],"uvOffset":[0,0]}}

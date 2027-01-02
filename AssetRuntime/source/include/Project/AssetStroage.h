@@ -3,7 +3,7 @@
 #include "EngineExport.h"
 #include "AssetMeta.h"
 #include "AssetObject.h"
-#include "AssetLoader.h"
+#include "AssetLoadSession.h"
 #include "SafeStl.h"
 
 #include <atomic>
@@ -22,6 +22,7 @@ public:
 
 	AssetStroage();
 	~AssetStroage();
+	AssetLoadSession BeginLoadSession();
 
 	void SetMetadataProvider(std::shared_ptr<IMetadataProvider> provider);
 	void SetPathProvider(std::shared_ptr<IAssetFullPathProvider> provider);
@@ -44,11 +45,12 @@ public:
 	void ClearLoadedAsset();
 
 private:
+	friend class AssetLoadSession;
 	// 资产表里有就返回（脚本顺带检查文件变化）
 	std::shared_ptr<AssetObject> FindLoaded(const AssetGUID& guid);
 	// 真正的加载：在加载器的任务里执行。generation 变了（期间切换过工程）就不进资产表、返回空
-	std::shared_ptr<AssetObject> LoadNow(const AssetGUID& guid, uint64_t generation);
-	AssetRequest Submit(const AssetGUID& guid, AssetLoadPriority priority, bool runInlineIfNew);
+	std::shared_ptr<AssetObject> LoadNow(const AssetGUID& guid, uint64_t generation, const std::shared_ptr<AssetLoadSessionState>& session);
+	AssetRequest Submit(const AssetGUID& guid, AssetLoadPriority priority, bool runInlineIfNew, std::shared_ptr<AssetLoadSessionState> session = {});
 
 	std::unique_ptr<AssetLoader> _loader;
 	// 每次清空资产表（切换工程）加一：旧工程还在途的请求不会把结果塞进新工程的资产表，也不会被新请求复用

@@ -268,7 +268,7 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             return Json{{"streetAX", v.streetAX}, {"streetAZ", v.streetAZ},
                 {"streetBX", v.streetBX}, {"streetBZ", v.streetBZ}, {"exitX", v.exitX}, {"exitZ", v.exitZ},
                 {"radius", v.radius}, {"introSeconds", v.introSeconds},
-                {"bossIntroSeconds", v.bossIntroSeconds}, {"playOpeningIntro", v.playOpeningIntro},
+                {"bossIntroSeconds", v.bossIntroSeconds}, {"playOpeningIntro", v.playOpeningIntro}, {"lockdown", v.lockdown},
                 {"useExitForVictory", v.useExitForVictory}};
         },
         [](DemoFlow& v, const Json& data) {
@@ -289,6 +289,11 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
                 if (!data["useExitForVictory"].is_boolean()) return false;
                 v.useExitForVictory = data["useExitForVictory"].get<bool>();
             }
+            if (data.contains("lockdown"))
+            {
+                if (!data["lockdown"].is_boolean()) return false;
+                v.lockdown = data["lockdown"].get<bool>();
+            }
             if (data.contains("playOpeningIntro"))
             {
                 if (!data["playOpeningIntro"].is_boolean()) return false;
@@ -305,6 +310,7 @@ static void RegisterGamePlayCodecs(NComponentCodec::IComponentCodecRegistry& reg
             NComponentCodec::MakeComponentProperty<DemoFlow>("radius", "Checkpoint Radius", &DemoFlow::radius, NComponentCodec::EditorPropertyKind::Float),
             NComponentCodec::MakeComponentProperty<DemoFlow>("introSeconds", "Intro Seconds", &DemoFlow::introSeconds, NComponentCodec::EditorPropertyKind::Float),
             NComponentCodec::MakeComponentProperty<DemoFlow>("bossIntroSeconds", "Boss Intro Seconds", &DemoFlow::bossIntroSeconds, NComponentCodec::EditorPropertyKind::Float),
+            NComponentCodec::MakeComponentProperty<DemoFlow>("lockdown", "Helipad Boss", &DemoFlow::lockdown, NComponentCodec::EditorPropertyKind::Boolean),
             NComponentCodec::MakeComponentProperty<DemoFlow>("playOpeningIntro", "Play Opening Intro", &DemoFlow::playOpeningIntro, NComponentCodec::EditorPropertyKind::Boolean),
             NComponentCodec::MakeComponentProperty<DemoFlow>("useExitForVictory", "Use Exit For Victory", &DemoFlow::useExitForVictory, NComponentCodec::EditorPropertyKind::Boolean)
         });

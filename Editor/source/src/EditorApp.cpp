@@ -23,15 +23,6 @@
 #include <Windows.h>
 
 
-static std::filesystem::path GetEditorExecutableDirectory()
-{
-	std::vector<wchar_t> pathBuffer(32768);
-	const DWORD length = GetModuleFileNameW(nullptr, pathBuffer.data(), static_cast<DWORD>(pathBuffer.size()));
-	if (length == 0 || length >= pathBuffer.size())
-		return std::filesystem::current_path();
-	return std::filesystem::path(std::wstring(pathBuffer.data(), length)).parent_path();
-}
-
 EditorApp* EditorApp::Instance() {
 	static EditorApp* instance = new EditorApp();
 	return instance;
@@ -48,11 +39,14 @@ EditorApp::EditorApp()
 
 	EngineRuntimeConfig config;
 	config.hostType = EngineHostType::Editor;
+	config.confirmProjectCode = [](const std::string& project) {
+		const auto message = std::filesystem::path(project).wstring()
+			+ L"\n\n此项目将加载并执行原生 DLL。仅在信任项目来源时继续。是否打开？";
+		return MessageBoxW(nullptr, message.c_str(), L"加载项目模块", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+	};
 	if (!m_runtime.Initialize(config))
 		throw std::runtime_error("Failed to initialize EngineRuntime");
-	std::string moduleError;
-	if (!m_runtime.LoadModules((GetEditorExecutableDirectory() / "Modules").string(), &moduleError))
-		throw std::runtime_error("Failed to load project modules: " + moduleError);
+
 }
 
 EditorApp::~EditorApp() {}

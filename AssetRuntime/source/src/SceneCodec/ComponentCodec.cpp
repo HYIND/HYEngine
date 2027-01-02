@@ -80,10 +80,10 @@ NComponentCodec::EngineModuleManager::EngineModuleManager(ModuleHost host, void*
 
 NComponentCodec::EngineModuleManager::~EngineModuleManager() { UnloadAll(); }
 
-bool NComponentCodec::EngineModuleManager::LoadModule(const fs::path& path, std::string* error)
+bool NComponentCodec::EngineModuleManager::LoadModule(const fs::path& path, const std::string& expectedId, std::string* error)
 {
 #ifdef _WIN32
-	const auto handle = LoadLibrary(path.c_str());
+	const auto handle = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 	if (!handle) {
 		if (error) *error = "LoadLibrary failed for " + path.string();
 		return false;
@@ -113,31 +113,22 @@ bool NComponentCodec::EngineModuleManager::LoadModule(const fs::path& path, std:
 	// buildConfig 由模块编译期自动填入（默认值引用 EngineBuildConfig），不依赖文件名。
 	if (std::strcmp(api->buildConfig, EngineBuildConfig) != 0)
 	{
+		if (error) *error = std::format("Module build config mismatch: '{}' vs '{}'", api->buildConfig, EngineBuildConfig);
 		FreeLibrary(handle);
-		if (error) *error = std::format("Module build config mismatch in {}: module is '{}', host is '{}'",
-			path.filename().string(), api->buildConfig, EngineBuildConfig);
 		return false;
 	}
-
-	auto it = std::find_if(
-		m_impl->modules.begin(),
-		m_impl->modules.end(),
-		[&](const auto& m) {
-			return m.id == api->moduleId;
-		});
-
-	if (it != m_impl->modules.end()) {
-		FreeLibrary(handle);
-		if (error) *error = std::format("Module ID '{}' is already loaded (loaded from '{}', duplicate from '{}')",
-			api->moduleId, it->moduleFileName, path.filename().string());
-		return false;
-	}
-
-	if (std::any_of(m_impl->modules.begin(), m_impl->modules.end(),
-		[&](const auto& m) { return m.id == api->moduleId; }))
+	if (expectedId != api->moduleId)
 	{
+		if (error) *error = std::format("Expected module '{}', DLL exports '{}'", expectedId, api->moduleId);
 		FreeLibrary(handle);
-		if (error) *error = "Module ID is already loaded"; return false;
+		return false;
+	}
+	if (std::any_of(m_impl->modules.begin(), m_impl->modules.end(),
+		[&](const auto& m) { return m.id == expectedId; }))
+	{
+		if (error) *error = "Module ID already loaded: " + expectedId;
+		FreeLibrary(handle);
+		return false;
 	}
 
 	class ModuleCodecRegistry final : public NComponentCodec::IComponentCodecRegistry
@@ -164,7 +155,11 @@ bool NComponentCodec::EngineModuleManager::LoadModule(const fs::path& path, std:
 	}
 	catch (const std::exception& e)
 	{
-		UnregisterCodecsByModule(api->moduleId); FreeLibrary(handle); if (error) *error = e.what(); return false;
+		if (error) *error = e.what();
+		UnregisterCodecsByModule(expectedId);
+		// Keep the DLL mapped through exception destruction and host callback cleanup.
+		m_impl->modules.push_back({ handle, api, expectedId, path.filename().string() });
+		return false;
 	}
 
 	m_impl->modules.push_back({ handle, api, api->moduleId, path.filename().string() });
@@ -173,63 +168,6 @@ bool NComponentCodec::EngineModuleManager::LoadModule(const fs::path& path, std:
 #else
 	(void)path; if (error) *error = "Dynamic module loading is currently implemented for Windows only"; return false;
 #endif
-}
-
-void NComponentCodec::EngineModuleManager::LoadModulesFromDirectory(const fs::path& directory)
-{
-	if (!fs::exists(directory))
-		return;
-
-	// 先收集并整理目录下的 .dll：同一模块可能同时存在 Release（Foo.dll）与 Debug（Foo_d.dll）
-	// 两个产物，全部加载会导致模块重复注册。按当前构建配置严格择一加载：
-	//   Debug 模式只加载 Foo_d.dll，Release 模式只加载 Foo.dll。
-	// 不做跨版本回退：Debug/Release 的 STL 布局（_ITERATOR_DEBUG_LEVEL）和 CRT（/MDd vs /MD）
-	// 都不同，模块接口又大量跨边界传 STL 对象，混载必然崩溃或堆损坏。
-	constexpr bool kPreferDebug =
-#ifdef _DEBUG
-		true;
-#else
-		false;
-#endif
-
-	struct ModuleCandidate
-	{
-		fs::path plainPath; // Foo.dll
-		fs::path debugPath; // Foo_d.dll
-	};
-	std::map<std::string, ModuleCandidate> candidates;
-	for (const auto& entry : fs::directory_iterator(directory))
-	{
-		if (!entry.is_regular_file() || entry.path().extension() != ".dll")
-			continue;
-
-		std::string stem = entry.path().stem().string();
-		constexpr size_t kDebugSuffixLen = 2; // "_d"
-		if (stem.size() > kDebugSuffixLen && stem.compare(stem.size() - kDebugSuffixLen, kDebugSuffixLen, "_d") == 0)
-			candidates[stem.substr(0, stem.size() - kDebugSuffixLen)].debugPath = entry.path();
-		else
-			candidates[stem].plainPath = entry.path();
-	}
-
-	for (auto& [base, candidate] : candidates)
-	{
-		const fs::path& preferred = kPreferDebug ? candidate.debugPath : candidate.plainPath;
-		if (preferred.empty())
-		{
-			std::cout << std::format("skip module '{}' in {}: no {} dll found\n",
-				base, directory.string(), kPreferDebug ? "debug (Foo_d.dll)" : "release (Foo.dll)");
-			continue;
-		}
-
-		std::string error;
-		if (!LoadModule(preferred, &error))
-			std::cout << std::format("error when LoadModule with path = {}, error = {}\n", preferred.string(), error);
-	}
-
-	// 目录加载结束，汇总当前已加载的全部模块 DLL（含此前单独 LoadModule 进来的）
-	std::cout << std::format("engine modules loaded from '{}' : {} dll(s)\n", directory.string(), m_impl->modules.size());
-	for (const auto& module : m_impl->modules)
-		std::cout << std::format("  [{}] {}\n", module.id, module.moduleFileName);
 }
 
 void NComponentCodec::EngineModuleManager::RegisterSystems(World& world)

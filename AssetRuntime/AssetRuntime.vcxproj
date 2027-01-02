@@ -141,6 +141,7 @@
     <ClInclude Include="source\include\Project\AssetDescription.h" />
     <ClInclude Include="source\include\Project\AssetStroage.h" />
     <ClInclude Include="source\include\Project\AssetLoader.h" />
+    <ClInclude Include="source\include\Project\AssetLoadSession.h" />
     <ClInclude Include="source\include\Project\AssetMeta.h" />
     <ClInclude Include="source\include\Project\AssetObject.h" />
     <ClInclude Include="source\include\Project\ProjectManager.h" />

@@ -62,13 +62,6 @@ public:
 	bool LoadSceneAsset(const std::string& sceneAsset);
 	bool LoadFromSceneCodec(const std::shared_ptr<SceneCodec>& scene);
 
-	// 热重载 GamePlayModule.dll：仅允许编辑态下调用。流程是
-	// 关闭当前场景 -> EngineRuntime::ReloadModules（卸载旧 DLL、加载 Modules 目录下新编译的 DLL）
-	// -> 用 sceneGuidToReopen 重新打开场景（为空则退回默认世界）。
-	// 模块内部的全局/静态状态（如 UiRouter 的导航状态）不在本函数的保存范围内，
-	// 由调用方/模块自己承担丢失的后果。
-	bool ReloadGameplayModules(const std::string& sceneGuidToReopen, std::string* error = nullptr);
-
 	void RunWorld();
 	void PauseWorld();
 	void ContinueWorld();

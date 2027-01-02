@@ -42,6 +42,7 @@ class HY_ENGINE_API RenderSystem :public System
 {
 public:
     RenderSystem();
+    uint64_t SceneGeneration() const { return _sceneGeneration; }
     virtual void onAttach(World& world) override;
 
     void SetTriBufferScene(std::shared_ptr<TripleBuffer<std::shared_ptr<Render::RenderSceneFrameData>>> triBuffer);
@@ -97,6 +98,7 @@ private:
 	void SyncGLCamera(std::shared_ptr<Render::Render3DFrameData> framebuffer, Entity maincamera);
 
 private:
+    uint64_t _sceneGeneration;
     std::vector<Line2> _DebugLines;
     std::shared_ptr<TripleBuffer<std::shared_ptr<Render::RenderSceneFrameData>>> _triBufferScene;
     std::shared_ptr<TripleBuffer<std::shared_ptr<Render::RenderUIFrameData>>> _triBufferUI;

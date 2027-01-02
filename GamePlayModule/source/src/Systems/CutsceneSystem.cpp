@@ -129,10 +129,34 @@ void CutsceneSystem::update(float deltaMilliseconds)
 			}
 			BeginBossIntro(world, duration);
 		}
+		else if (stage == DemoStage::Lockdown && flow->Encounter().IntroSeconds() >= 0)
+		{
+			m_previousCamera = world.GetMainCameraEntity();
+			if (!m_previousCamera || !m_previousCamera.isValid()) return;
+			m_active = true;
+			m_kind = Kind::Lockdown;
+			m_camera = world.createEntity();
+			m_camera.addComponent<Transform>();
+			auto& lens = m_camera.addComponent<CameraComponent>();
+			lens.nearPlane = .05f;
+			lens.farPlane = 800.f;
+			lens.worldUp = kWorldUp;
+			lens.enableOverlay = RenderOverlayDef::SceneView;
+			world.SetMainCamera(m_camera);
+			GetUiRouter().SetCutsceneMode(world, true);
+			ResetPlayerInput(world);
+			UpdateLockdown(world, *flow);
+		}
 		else if (stage == DemoStage::Evacuation)
 		{
 			BeginEvacuation(world);
 		}
+		return;
+	}
+
+	if (m_kind == Kind::Lockdown)
+	{
+		UpdateLockdown(world, *flow);
 		return;
 	}
 
@@ -335,6 +359,48 @@ void CutsceneSystem::BeginBossIntro(World& world, float durationSeconds)
 	world.SetMainCamera(camera);
 	GetUiRouter().SetCutsceneMode(world, true);
 	ResetPlayerInput(world);
+}
+
+void CutsceneSystem::UpdateLockdown(World& world, DemoFlowSystem& flow)
+{
+	const auto& encounter = flow.Encounter();
+	const float elapsed = encounter.IntroSeconds();
+	const Entity boss = encounter.Boss();
+	if (flow.Stage() != DemoStage::Lockdown || elapsed < 0 || !boss || !boss.isValid() ||
+		!m_camera || !m_camera.isValid())
+	{
+		End(world);
+		return;
+	}
+
+	// Track the actual drop and landing poses. The first exposed-core window stays playable.
+	const auto& mech = boss.getComponent<Transform>();
+	const float fall = SmoothStep(elapsed / 1.5f);
+	const float land = SmoothStep((elapsed - 1.5f) / 1.2f);
+	const float impact = std::max(0.f, elapsed - 1.5f);
+	const float shake = .16f * std::sin(impact * 38.f) * std::exp(-6.f * impact);
+	const glm::vec3 offset = CubicBezier({-6.f, 2.6f, 12.f}, {-4.f, 1.7f, 12.f},
+		{1.f, 1.15f, 10.f}, {4.f, 1.45f, 9.f}, SmoothStep(elapsed / 2.7f));
+	glm::vec3 position = mech.position + mech.rotation * offset;
+	position.y -= (1.f - fall) * 7.f;
+	position.y += shake;
+	const auto aim = mech.position + kWorldUp * (3.1f - .65f * land);
+	glm::quat rotation = LookRotation(position, aim);
+	auto& lens = m_camera.getComponent<CameraComponent>();
+	lens.fov = 64.f - 8.f * fall;
+	// Blend back to the real player viewpoint during landing recovery.
+	glm::vec3 eye, scale;
+	glm::quat view;
+	if (elapsed > 2.1f && m_previousCamera && m_previousCamera.isValid() &&
+		world.GetWorldTransformNow(m_previousCamera, eye, view, scale))
+	{
+		const float blend = SmoothStep((elapsed - 2.1f) / .6f);
+		position = glm::mix(position, eye, blend);
+		rotation = glm::slerp(rotation, view, blend);
+		if (const auto* previous = m_previousCamera.tryGetComponent<CameraComponent>())
+			lens.fov = glm::mix(lens.fov, previous->fov, blend);
+	}
+	world.SetWorldTransform(m_camera, position, rotation, glm::vec3(1.f));
 }
 
 void CutsceneSystem::BeginEvacuation(World& world)

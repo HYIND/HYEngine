@@ -125,7 +125,10 @@ bool RenderableBaseModule::SetColor(const Entity& entity, const glm::vec3& color
 RenderSystem::RenderSystem()
 	:
 	_threadPool(0)
-{}
+{
+	static std::atomic<uint64_t> nextGeneration{1};
+	_sceneGeneration = nextGeneration.fetch_add(1, std::memory_order_relaxed);
+}
 
 void RenderSystem::onAttach(World& world) {
 	if (auto scriptSystem = world.getSystem<ScriptSystem>())
@@ -214,10 +217,16 @@ void RenderSystem::postUpdate(float deltaTime)
 	const int64_t submitStart = profile ? LogicProfileNowUs() : 0;
 
 	if (triBufferScene && sceneFrame)
+	{
+		sceneFrame->sceneGeneration = _sceneGeneration;
 		triBufferScene->submitWriteBuffer();
+	}
 
 	if (triBufferUI && framebufferUI)
+	{
+		framebufferUI->sceneGeneration = _sceneGeneration;
 		triBufferUI->submitWriteBuffer();
+	}
 
 	if (profile)
 	{

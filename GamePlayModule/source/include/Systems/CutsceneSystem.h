@@ -21,10 +21,11 @@ public:
 	void update(float deltaMilliseconds) override;
 
 private:
-	enum class Kind { None, Opening, BossIntro, Evacuation };
+	enum class Kind { None, Opening, BossIntro, Lockdown, Evacuation };
 
 	void BeginOpening(World& world, DemoFlowSystem& flow);
 	void BeginBossIntro(World& world, float durationSeconds);
+	void UpdateLockdown(World& world, DemoFlowSystem& flow);
 	void BeginEvacuation(World& world);
 	void UpdateEvacuation(World& world, float deltaSeconds);
 	void End(World& world);

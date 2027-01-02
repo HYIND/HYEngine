@@ -61,6 +61,7 @@ struct HostInputRequest
 struct EngineRuntimeConfig
 {
 	EngineHostType hostType;
+	std::function<bool(const std::string&)> confirmProjectCode;
 
 	std::vector<EngineRuntimeModule> modules = {
 		EngineRuntimeModule::Audio,
@@ -156,12 +157,7 @@ public:
 	size_t TakeHostInputRequests(HostInputRequest* out, size_t capacity);
 	void ClearHostInputRequests();
 
-	bool LoadModules(const std::string& directory, std::string* error = nullptr);
-
-	// 热重载：仅允许在场景已关闭（编辑态下调用方先 CloseScene）时调用。
-	// 内部等价于 UnloadModules() 再 LoadModules(directory)；不会自己管理场景生命周期。
-	bool ReloadModules(const std::string& directory, std::string* error = nullptr);
-
+	bool HasPendingModuleChanges() const;
 	bool OpenProject(const std::string& projectFilePath, std::string* error = nullptr);
 	void CloseProject();
 	bool IsProjectOpen() const;
@@ -226,7 +222,8 @@ private:
 	// 查到的 meta 是否是可用的图像：类型是 Sprite / Texture / AnimatedImage 且能加载出贴图 / 帧；无效时 why 写原因
 	Render2D::ImageSource LoadImageAsset(const AssetMeta& meta, std::string& why);
 
-	void UnloadModules(); // 只在 Shutdown 里用：模块必须在它们供给的场景销毁之后才卸载。
+	bool LoadProjectModules(std::string* error);
+	void UnloadModules();
 
 	void OnUiEvents(const std::vector<UI::UiEvent>& events);  // 渲染线程的 sink 落点：只入队，不派发。
 	void PumpUiEvents();    // 场景线程每帧调：把队列里的 UI 事件派发给模块的 handler。
@@ -236,7 +233,7 @@ private:
 	void PublishSceneLoaded(const std::string& scenePath, const std::string& sceneName);
 	void PrepareSceneTransitionOverlay(const std::string& uiPath);
 	void SetSceneTransitionData(const char* state, float progress, const std::string& message = {});
-	void ClearSceneTransitionOverlay();
+	void ClearSceneTransitionOverlay(uint64_t revealOnGeneration = 0);
 	bool OpenSceneInternal(const std::shared_ptr<SceneCodec>& scene, const SceneOpenHooks& hooks, const std::string& scenePath, std::string* error);
 
 	void RequestHostInput(HostInputRequestKind kind, bool value);
@@ -262,6 +259,7 @@ private:
 	std::shared_ptr<std::thread> m_sceneThread;
 	std::atomic<bool> m_sceneStop{ true };
 	std::unique_ptr<ProjectManager> m_project;
+	std::vector<ProjectModule> m_activeModules;
 	std::shared_ptr<EngineInputContext> m_inputContext;
 	std::shared_ptr<AudioDevice> m_audioDevice;
 	std::unique_ptr<Render::Renderer> m_renderer;
