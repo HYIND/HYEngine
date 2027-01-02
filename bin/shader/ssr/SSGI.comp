@@ -35,6 +35,7 @@ layout (binding = 1) uniform CubeParams
 
 layout (binding = 2, rgba16f) uniform image2D outputImage;
 layout (binding = 3) uniform sampler2D gPosition;
+#include "shader/dataDef/GBufferPack.comp"
 layout (binding = 4) uniform sampler2D gNormal;
 layout (binding = 5) uniform sampler2D gAlbedoOpacity;
 layout (binding = 6) uniform sampler2D gMetallicRoughness;
@@ -101,7 +102,7 @@ vec3 traceRay(
         if (!captureCube)
         {
             hitPosition = texture(gPosition, uv).rgb;
-            hitNormal = normalize(texture(gNormal, uv).rgb);
+            hitNormal = UnpackShadingNormal(texture(gNormal, uv).rgb);
 
             float dist = distance(hitPosition, ray.origin);
             if(dist > tMax || dist < tMin)
@@ -191,7 +192,7 @@ void main()
         return;
 
     vec3 fragPos = texture(gPosition, uv).rgb;
-    vec3 fragNormal = normalize(texture(gNormal, uv).rgb);
+    vec3 fragNormal = UnpackShadingNormal(texture(gNormal, uv).rgb);
 
     vec3 diffuseColor = tracePath(camera.position, fragPos, fragNormal, prop, clamp(maxBounce, uint(1) , uint(Max_Bounce_limit)), max(uint(1), SampleRayCount));
     float intensity = GIIntensity * mix(1.0, prop.ambientOcclusion, AOIntensity);

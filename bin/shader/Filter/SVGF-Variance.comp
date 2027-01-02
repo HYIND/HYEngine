@@ -30,6 +30,7 @@ layout (binding = 0) uniform Params
 };
 
 layout (binding = 1, r32f) uniform image2D varianceOut;
+#include "shader/dataDef/GBufferPack.comp"
 layout (binding = 3) uniform sampler2D gNormal;
 layout (binding = 4) uniform sampler2D depthMap;
 layout (binding = 5) uniform sampler2D momentTexture;
@@ -97,7 +98,7 @@ void main()
 
     if (historyLength < kMinHistoryLength)
     {
-        vec3 centerNormal = normalize(textureLod(gNormal, uvCenter, 0.0).xyz);
+        vec3 centerNormal = UnpackShadingNormal(textureLod(gNormal, uvCenter, 0.0).xyz);
         float centerZ = DepthBufferConvertToViewDepth(centerDepth);
         vec2 depthGradient = GetDepthGradient(uvCenter, texel);
         float depthEpsilon = max(centerZ * 1e-3, 1e-4);
@@ -115,7 +116,7 @@ void main()
                 if (sampleDepth >= kSkyDepth)
                     continue;
 
-                vec3 sampleNormal = normalize(textureLod(gNormal, uv, 0.0).xyz);
+                vec3 sampleNormal = UnpackShadingNormal(textureLod(gNormal, uv, 0.0).xyz);
                 float sampleZ = DepthBufferConvertToViewDepth(sampleDepth);
                 float w = GeometryWeight(centerNormal, centerZ, depthGradient, depthEpsilon,
                                          sampleNormal, sampleZ, vec2(x, y));

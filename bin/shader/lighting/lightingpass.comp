@@ -142,7 +142,7 @@ void main()
 
     vec2 TexCoords = (vec2(coord) + vec2(0.5)) / vec2(imageSize);
 
-	vec3 normal = texture(gNormal, TexCoords).rgb;
+	vec3 normal = UnpackShadingNormal(texture(gNormal, TexCoords).rgb);
 	if(length(normal) <= 0.001)
 		return;
 

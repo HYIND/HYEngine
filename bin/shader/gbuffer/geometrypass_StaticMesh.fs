@@ -55,9 +55,9 @@ void main()
 		discard;
 
 	gPosition = vec4(FragPos, PackGeometryNormal(geometryNormal));
-	gNormal = normal;
+	gNormal = PackShadingNormal(normal);
 	gAlbedoOpacity = vec4(albedo, opacity);
-	gMetallicRoughness = vec4(metallic, roughness, ambientOcclusion, material.IOR);
+	gMetallicRoughness = vec4(metallic, roughness, ambientOcclusion, PackMaterialIOR(material.IOR));
 	// 透视除法放在插值之后。上一帧在相机后方（w <= 0）时没有有效的上一帧位置，
 	// 给一个超出屏幕的运动矢量，时域累积的边界检查会直接拒掉历史（原来会除出错误的值）
 	vec2 uv_curr = CurClipPos.xy / CurClipPos.w * 0.5 + 0.5;

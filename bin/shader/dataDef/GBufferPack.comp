@@ -25,6 +25,31 @@ vec3 GBufferOctDecode(vec2 p)
     return normalize(n);
 }
 
+// gNormal is point sampled. Leave (0,0) for the clear value, including
+// at the south pole where a valid octahedral code can approach a corner.
+vec3 PackShadingNormal(vec3 n)
+{
+#if HY_OCT_NORMALS
+    return vec3(GBufferOctEncode(n) * 0.4999 + 0.5, 0.0);
+#else
+    return n;
+#endif
+}
+
+vec3 UnpackShadingNormal(vec3 value)
+{
+#if HY_OCT_NORMALS
+    if (all(equal(value.xy, vec2(0.0)))) return vec3(0.0);
+    return GBufferOctDecode(clamp((value.xy - 0.5) / 0.4999, -1.0, 1.0));
+#else
+    return dot(value, value) > 0.0 ? normalize(value) : vec3(0.0);
+#endif
+}
+
+// gMetallicRoughness.a stores IOR in the editor's [1,3] range.
+float PackMaterialIOR(float ior) { return clamp((ior - 1.0) * 0.5, 0.0, 1.0); }
+float UnpackMaterialIOR(float encoded) { return 1.0 + 2.0 * encoded; }
+
 float PackGeometryNormal(vec3 n)
 {
     vec2 p = GBufferOctEncode(normalize(n)) * 0.5 + 0.5;

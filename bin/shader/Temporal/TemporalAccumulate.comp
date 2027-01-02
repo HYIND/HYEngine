@@ -25,7 +25,7 @@ layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1)
 //                         （双线性的四个点离重投影位置最远约一个历史像素）。
 //   normalThreshold       法线点积下限。比较的是几何法线（gPosition.w，不含法线贴图），平面距离 / N·V 也用它；
 //                         法线贴图的高频细节在重投影到相邻像素时会超过阈值，不能拿来判断是不是同一个表面。
-//                         normalMap / prevNormalMap 不再读取（保留绑定）。
+//                         几何法线从位置贴图 w 解码，7 / 11 不采样。
 // 世界坐标比较的前提是表面不动；运动物体上同一点两帧的世界坐标本来就不同，仍会被拒（与原来一致）。
 //
 // 历史钳制：在 YCoCg 空间里按当前帧 3×3 邻域的均值 ± varianceClipGamma × 标准差做 AABB，
@@ -91,7 +91,7 @@ layout (binding = 7) uniform sampler2D normalMap;
 layout (binding = 8) uniform sampler2D depthMap;
 layout (binding = 9) uniform sampler2D motionMap;
 layout (binding = 10) uniform sampler2D prevPositionMap;
-layout (binding = 11) uniform sampler2D prevNormalMap;
+// Binding 11 reserved (formerly the shading-normal history).
 layout (binding = 12) uniform sampler2D prevDepthMap;
 // 调试热力图（debugMode != 0 时写；正常输出不受影响）。颜色含义见 RenderOption.h 的 DenoiseDebugMode
 layout (binding = 13, rgba16f) uniform image2D debugImage;

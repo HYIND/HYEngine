@@ -18,7 +18,7 @@ layout (binding = 0) uniform Param{
 	float weight[kernelRadius * 2 + 1];
 };
 
-layout (binding = 1, rgba16f) uniform image2D outPutImage;
+layout (binding = 1, BLOOM_FORMAT) uniform image2D outPutImage;
 layout (binding = 2) uniform sampler2D inputImage;
 
 #ifdef FirstSampler

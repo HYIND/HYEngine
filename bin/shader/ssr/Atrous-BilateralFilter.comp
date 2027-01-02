@@ -28,6 +28,7 @@ layout (binding = 0) uniform Params
 
 layout (binding = 1, rgba16f) uniform image2D curPassImage;
 layout (binding = 2) uniform sampler2D lastPassImage;
+#include "shader/dataDef/GBufferPack.comp"
 layout (binding = 3) uniform sampler2D gNormal;
 layout (binding = 4) uniform sampler2D depthMap;
 layout (binding = 5) uniform sampler2D momentTexture;
@@ -44,7 +45,7 @@ float DepthBufferConvertToViewDepth(float depth)
 void GetDepthNormal(vec2 uv, inout float depth, inout float lineraDepth, inout vec3 normal)
 {    
     depth = texture(depthMap, uv).r;
-    normal = normalize(texture(gNormal, uv).rgb);
+    normal = UnpackShadingNormal(texture(gNormal, uv).rgb);
     lineraDepth = DepthBufferConvertToViewDepth(depth);
 }
 

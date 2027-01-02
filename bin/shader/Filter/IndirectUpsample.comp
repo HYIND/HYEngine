@@ -135,7 +135,7 @@ void main()
     {
         vec3 albedo = texelFetch(gAlbedoOpacity, coord, 0).rgb;
         vec2 mr = texelFetch(gMetallicRoughness, coord, 0).rg;
-        vec3 shadingN = normalize(texelFetch(gNormal, coord, 0).xyz);
+        vec3 shadingN = UnpackShadingNormal(texelFetch(gNormal, coord, 0).xyz);
         float NdotV = clamp(dot(shadingN, normalize(camera.position - P)), 0.0, 1.0);
         if (mode == 1u)
             color *= IndirectDemodulationPathTracing(albedo, mr.x, mr.y, NdotV);

@@ -44,6 +44,7 @@ layout (binding = 6) uniform CubeParams
 
 layout(binding = 7, rgba16f) uniform image2D outputImage;
 layout (binding = 8) uniform sampler2D gPosition;
+#include "shader/dataDef/GBufferPack.comp"
 layout (binding = 9) uniform sampler2D gNormal;
 layout (binding = 10) uniform sampler2D gAlbedoOpacity;
 layout (binding = 11) uniform sampler2D gMetallicRoughness;
@@ -284,7 +285,7 @@ vec3 tracePath(
 
 void calculateFirstHitInfo(inout HitInfo info, vec2 uv)
 {
-    vec3 normal = normalize(texture(gNormal, uv).rgb);
+    vec3 normal = UnpackShadingNormal(texture(gNormal, uv).rgb);
 	vec3 fragPos = texture(gPosition, uv).rgb;
     info.position = fragPos + normal * 0.001;
     info.normal = normal;
@@ -321,7 +322,7 @@ void main()
         if (IBLEnable)
         {
             vec3 fragPos = texture(gPosition, uv).rgb;
-            vec3 fragNormal = normalize(texture(gNormal, uv).rgb);
+            vec3 fragNormal = UnpackShadingNormal(texture(gNormal, uv).rgb);
 
             vec3 viewDir = normalize(fragPos - camera.position);
             // 镜面合成只收镜面：不追踪的像素只回退 IBL 镜面，漫反射由漫反射合成 / LightingPass 负责

@@ -42,6 +42,7 @@ layout (binding = 0) uniform Params
 
 layout (binding = 1, rgba16f) uniform image2D curPassImage;
 layout (binding = 2) uniform sampler2D lastPassImage;
+#include "shader/dataDef/GBufferPack.comp"
 layout (binding = 3) uniform sampler2D gNormal;
 layout (binding = 4) uniform sampler2D depthMap;
 layout (binding = 5) uniform sampler2D momentTexture;     // 不再使用（方差改由 binding 6 逐轮传递），保留绑定
@@ -129,7 +130,7 @@ void main()
         return;
     }
 
-    vec3 centerNormal = normalize(textureLod(gNormal, uvCenter, 0.0).rgb);
+    vec3 centerNormal = UnpackShadingNormal(textureLod(gNormal, uvCenter, 0.0).rgb);
     float centerZ = DepthBufferConvertToViewDepth(centerDepth);
     vec2 depthGradient = GetDepthGradient(uvCenter, texel);
     // 正对相机的平面梯度≈0，深度缓冲的量化误差就足以把权重压成 0，加一个随视深的小下限（0.1%）
@@ -171,7 +172,7 @@ void main()
             if (sampleDepth >= kSkyDepth)
                 continue;
 
-            vec3 sampleNormal = normalize(textureLod(gNormal, uv, 0.0).rgb);
+            vec3 sampleNormal = UnpackShadingNormal(textureLod(gNormal, uv, 0.0).rgb);
             float sampleZ = DepthBufferConvertToViewDepth(sampleDepth);
             vec4 sampleColor = textureLod(lastPassImage, uv, 0.0);
             float sampleVariance = max(texelFetch(varianceIn, sampleCoord, 0).r, 0.0);

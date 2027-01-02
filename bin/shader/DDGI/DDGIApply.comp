@@ -26,6 +26,7 @@ layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1)
 
 layout(set = 0, binding = 0, rgba16f) uniform image2D outImage;
 layout(set = 0, binding = 1) uniform sampler2D gPosition;
+#include "shader/dataDef/GBufferPack.comp"
 layout(set = 0, binding = 2) uniform sampler2D gNormal;
 layout(set = 0, binding = 3) uniform sampler2D gAlbedoOpacity;
 layout(set = 0, binding = 4) uniform sampler2D SSAOMap;
@@ -133,7 +134,7 @@ void main()
     if (texture(depthMap, uv).r < 0.99994)
     {
         vec3 worldPos = texture(gPosition, uv).xyz;
-        vec3 normal = normalize(texture(gNormal, uv).rgb);
+        vec3 normal = UnpackShadingNormal(texture(gNormal, uv).rgb);
         vec3 albedo = texture(gAlbedoOpacity, uv).rgb;
         vec4 metallicRoughness = texture(gMetallicRoughness, uv);
         float metallic = clamp(metallicRoughness.r, 0.0, 1.0);

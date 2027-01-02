@@ -513,7 +513,7 @@ bool isEdge(vec2 texcoord, vec2 screenSize, float depthThreshold)
 
 bool isNormalPass(vec2 texcoord, Ray ray)
 {
-    vec3 hitNormal = texture(gNormal, texcoord).rgb;
+    vec3 hitNormal = UnpackShadingNormal(texture(gNormal, texcoord).rgb);
     vec3 hitPos = texture(gPosition, texcoord).rgb;
     vec3 incidentDir = normalize(hitPos - ray.origin);
 

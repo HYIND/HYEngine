@@ -27,7 +27,7 @@ layout(local_size_x = work_size_x, local_size_y = work_size_y, local_size_z = 1)
 
 layout (binding = 0, rgba16f) uniform image2D outPutColor;
 #ifndef SkipBrightOutput
-layout (binding = 1, rgba16f) uniform image2D BrightColor;
+layout (binding = 1, BLOOM_FORMAT) uniform image2D BrightColor;
 #endif
 
 layout (binding = 2) uniform sampler2D InputMap[];
@@ -84,6 +84,7 @@ void main()
 #endif
 
 #ifndef SkipBrightOutput
+	if (bloomThreshold < 0.0) return; // disabled or extracted after TAA
 	vec4 brightresult;
 	vec3 alphaMul_Color = result.rgb * result.a;
 	alphaMul_Color = clamp(alphaMul_Color, vec3(0), vec3(8000.f));
