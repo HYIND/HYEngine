@@ -38,9 +38,7 @@ namespace
 	// 旧方块占位枪模尺寸：仅在枪械资产解析不到（宿主未接解析服务 / 资产被删）时兜底。
 	constexpr glm::vec3 kGunHalfExtents(0.075f, 0.065f, 0.34f);
 
-	// VX9 的瞄具玻璃（VX9_OpticGlass）在资产里是 Opaque、深色高光材质，且准星发光点在镜片前方
-	// （从射手视角看在镜片后面）：直接把枪举到正中会被不透明镜片挡住视野中心和准星点。
-	// 只在运行时把这块玻璃改成 Blend + 低透明度，能透出后方的准星点和场景；不写回工程资产文件。
+	// VX9 镜片在资产中为不透明材质，运行时改成低透明度以透出场景。准星由 HUD 绘制。
 	void MakeOpticLensTransparent(const std::shared_ptr<SkinnedModel>& model, const char* weaponName)
 	{
 		if (!model || !weaponName || std::strcmp(weaponName, VX9CarbineAsset::kWeaponName) != 0)
@@ -151,7 +149,7 @@ Entity PlayerFactory::CreateDefaultWeapon(World& world, Entity camera)
 	if (camera && camera.hasComponent<Transform>())
 		world.SetParent(weapon, camera);
 
-	// 优先新枪 VX9 Carbine（Asset/Weapon/VX9_Carbine）；还没导入时自动退回旧 DemoRifle。
+	// 优先新枪 VX9 Carbine（Asset/Weapon/VX9_Arms）；还没导入时自动退回旧 DemoRifle。
 	const PlayerWeaponModel gun = PlayerWeaponAsset::ResolvePreferred();
 
 	auto& basic = weapon.addComponent<WeaponBasic>();
@@ -168,16 +166,27 @@ Entity PlayerFactory::CreateDefaultWeapon(World& world, Entity camera)
 	weapon.addComponent<WeaponState>(basic.maxAmmo, basic.maxReserveAmmo);
 
 	// 机瞄（ADS）姿态：把准星点对到相机光轴上（屏幕中心）。机瞄时准星点位于相机前
-	// kAdsSightDepth * firstPersonScale(0.1) = 0.10m，近裁剪面 0.05m，不会因贴近相机被裁掉。
 	auto& aimState = weapon.addComponent<WeaponAimState>();
 	aimState.hipLocalPosition = kGunLocalPosition;
 	aimState.hipYawDegrees = kGunLocalYawDegrees;
-	constexpr float kAdsSightDepth = 1.0f;
+	if (camera && camera.isValid())
+	{
+		if (const auto* lens = camera.tryGetComponent<CameraComponent>())
+		{
+			aimState.hipViewFov = lens->firstPersonFov;
+			aimState.hipViewScale = lens->firstPersonScale;
+		}
+	}
+	const bool vx9 = gun.valid() && std::strcmp(gun.weaponName, VX9CarbineAsset::kWeaponName) == 0;
+	// 拉近瞄具，同时给枪托保留近裁剪余量。第一人称 FOV 不影响场景的放大倍率。
+	const float sightDepth = vx9 ? 0.70f : 1.0f;
+	aimState.adsViewFov = vx9 ? 22.0f : aimState.hipViewFov;
+	aimState.adsViewScale = vx9 ? 0.26f : aimState.hipViewScale;
 	const glm::vec3 sightLocal = gun.valid() ? gun.sightLocal : glm::vec3(0.0f, 0.13f, 0.06f);
-	aimState.adsLocalPosition = glm::vec3(-sightLocal.x, -sightLocal.y, kAdsSightDepth - sightLocal.z);
+	aimState.adsLocalPosition = glm::vec3(-sightLocal.x, -sightLocal.y, sightDepth - sightLocal.z);
 	aimState.adsYawDegrees = 0.0f;
 
-	// 正式枪模：VX9 Carbine（新，优先）或旧 DemoRifle，均为 Root/Bolt/Magazine 三根骨骼 + Idle/Fire/Reload 三段动画，
+	// VX9_Arms 与旧 DemoRifle 按各自骨架和动画图加载。
 	// 走第一人称叠加层（顶点阶段按相机 firstPersonFov/firstPersonScale 拉近）。
 	// 按工程内资产路径取（重新导入只换 GUID，路径不变），不写死 GUID。
 	if (gun.model)

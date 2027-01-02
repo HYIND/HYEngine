@@ -90,16 +90,22 @@ namespace
 	}
 
 	// 主相机 FOV：始终以用户设置里的 FOV 为基准再乘机瞄系数，设置改 FOV 时不会叠加错乱
-	void ApplyAimCameraFov(Entity camera, float progress)
+	void ApplyAimCameraFov(Entity camera, const WeaponAimState* aim)
 	{
 		if (!camera || !camera.isValid())
 			return;
 		auto* cameraComponent = camera.tryGetComponent<CameraComponent>();
 		if (!cameraComponent)
 			return;
+		const float progress = aim ? aim->aimProgress : 0.0f;
 		const float t = progress * progress * (3.0f - 2.0f * progress);
 		const float baseFov = static_cast<float>(GetUserSettings().CameraFov());
 		cameraComponent->fov = glm::mix(baseFov, baseFov * kAdsFovScale, t);
+		if (aim)
+		{
+			cameraComponent->firstPersonFov = glm::mix(aim->hipViewFov, aim->adsViewFov, t);
+			cameraComponent->firstPersonScale = glm::mix(aim->hipViewScale, aim->adsViewScale, t);
+		}
 	}
 
 	// 当前机瞄进度（没有机瞄组件的旧武器按 0 处理）
@@ -241,7 +247,7 @@ void WeaponSystem::updateWeaponAim(Entity player, Entity weapon, Entity camera, 
 	aim->aimProgress = std::clamp(aim->aimProgress, 0.0f, 1.0f);
 
 	ApplyAimPose(weapon, *aim);
-	ApplyAimCameraFov(camera, aim->aimProgress);
+	ApplyAimCameraFov(camera, aim);
 }
 
 void WeaponSystem::resetWeaponAimForCutscene(Entity player)
@@ -261,27 +267,19 @@ void WeaponSystem::resetWeaponAimForCutscene(Entity player)
 		return;
 
 	Entity weapon = owner->getCurrentWeapon();
-	if (weapon && weapon.isValid())
+	auto* aim = weapon && weapon.isValid() ? weapon.tryGetComponent<WeaponAimState>() : nullptr;
+	if (aim)
 	{
-		if (auto* aim = weapon.tryGetComponent<WeaponAimState>())
-		{
-			aim->aimProgress = 0.0f;
-			aim->aimToggleActive = false;
-			ApplyAimPose(weapon, *aim);
-		}
+		aim->aimProgress = 0.0f;
+		aim->aimToggleActive = false;
+		ApplyAimPose(weapon, *aim);
 	}
 
-	// 过场把主相机切走期间玩法逻辑冻结：先把玩家第一人称相机恢复到设置 FOV / 腰射位，
-	// 过场结束切回玩家镜头时不会停在机瞄 FOV
-	Entity camera = owner->weaponSocket;
-	if (camera && camera.isValid())
-	{
-		if (auto* cameraComponent = camera.tryGetComponent<CameraComponent>())
-			cameraComponent->fov = static_cast<float>(GetUserSettings().CameraFov());
-	}
+	// 过场可能已经切换主相机，仅恢复玩家的场景视角和武器层投影。
+	ApplyAimCameraFov(owner->weaponSocket, aim);
 }
 
-// 按移动状态向武器 AnimationController 写入参数，由状态机图决定 Idle / Walk / Run 过渡。
+// VX9 的 ADS 状态固定在 Fire 的零后坐首帧。FBX 默认姿势带有跑步时的倾斜。
 void WeaponSystem::updateLocomotionAnimator(Entity player, Entity weapon)
 {
 	auto* ctrl = weapon.tryGetComponent<AnimationController>();
@@ -291,8 +289,11 @@ void WeaponSystem::updateLocomotionAnimator(Entity player, Entity weapon)
 	const auto* aim = weapon.tryGetComponent<WeaponAimState>();
 	const auto* state = weapon.tryGetComponent<WeaponState>();
 	const bool aiming = aim && aim->aimProgress > 0.01f && !(state && state->isReloading);
+	ctrl->SetBool("IsAiming", aiming);
 	if (aiming)
 	{
+		// 同帧按下开火和机瞄时，开火逻辑可能已按上一帧的腰射姿态写入触发器。
+		ctrl->ResetTrigger("Fire");
 		ctrl->SetBool("IsMoving", false);
 		ctrl->SetBool("IsSprinting", false);
 		return;

@@ -16,6 +16,12 @@ struct WeaponAimState : public IComponent
 	glm::vec3 adsLocalPosition{ 0.0f, -0.152f, 0.963f };
 	float adsYawDegrees = 0.0f;
 
+	// 武器层独立投影。腰射参数从挂接的相机读取，过场和退出机瞄时恢复。
+	float hipViewFov = 50.0f;
+	float hipViewScale = 0.1f;
+	float adsViewFov = 50.0f;
+	float adsViewScale = 0.1f;
+
 	// 运行时状态
 	float aimProgress = 0.0f;		// 0 = 腰射，1 = 机瞄（指数平滑）
 	float readyProgress = 0.0f;		// 0 = 枪放低，1 = 已举到腰射位置（开场入场动画）

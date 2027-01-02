@@ -86,7 +86,8 @@ void HudSystem::postUpdate(float deltaTime)
 	if (!doc.Valid())
 		return;
 
-	if (!m_initialized)
+	const bool firstUpdate = !m_initialized;
+	if (firstUpdate)
 	{
 		m_initialized = true;
 		if (UI::Element hitMarker = doc.Get("HitMarker"); hitMarker.Valid())
@@ -265,9 +266,9 @@ void HudSystem::postUpdate(float deltaTime)
 			overlay.SetVisible(m_damageFlashVisible);
 	}
 
-	// ---- 准星显隐：机瞄进入一半以上就藏起 2D 准星，避免叠在 3D 瞄具准星点上 ----
+	// 腰射十字和机瞄圆点共用屏幕中心，切换时保留独立的命中标记。
 	const bool crosshairVisible = aimProgress < 0.5f;
-	if (crosshairVisible != m_crosshairVisible)
+	if (firstUpdate || crosshairVisible != m_crosshairVisible)
 	{
 		m_crosshairVisible = crosshairVisible;
 		static const char* const kCrosshairNodes[] = {
@@ -278,6 +279,12 @@ void HudSystem::postUpdate(float deltaTime)
 		{
 			if (UI::Element node = doc.Get(name); node.Valid())
 				node.SetVisible(crosshairVisible);
+		}
+		static const char* const kAdsNodes[] = { "AdsDotOutline", "AdsDot" };
+		for (const char* name : kAdsNodes)
+		{
+			if (UI::Element node = doc.Get(name); node.Valid())
+				node.SetVisible(!crosshairVisible);
 		}
 	}
 

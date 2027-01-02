@@ -24,7 +24,7 @@ private:
 	int m_lastPlayerHealth = -1;
 	bool m_reloadHintVisible = false;
 	bool m_initialized = false;
-	bool m_crosshairVisible = true;	// 机瞄时隐藏 2D 准星，让位给 3D 瞄具准星点
+	bool m_crosshairVisible = true;	// 腰射显示十字，机瞄显示 HUD 圆点
 
 	// Boss 血条（BossFight 阶段 + Boss 存活时显示）
 	bool m_bossBarVisible = false;

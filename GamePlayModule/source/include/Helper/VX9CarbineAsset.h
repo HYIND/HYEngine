@@ -22,7 +22,7 @@ namespace VX9CarbineAsset
 	// 改了模型枪管长度要一起改。
 	constexpr glm::vec3 kMuzzleLocal(0.0f, 0.032f, 0.594f);
 
-	// 反射式瞄具的准星发光点本地位置（Blender (0, -0.037, 0.152) → 引擎本地 (0, 0.152, 0.037)）；
+	// 反射式瞄具的机瞄对齐参考点（Blender (0, -0.037, 0.152) → 引擎本地 (0, 0.152, 0.037)）；
 	// 机瞄姿态把这一点对到相机光轴上，改了瞄具位置要一起改。
 	constexpr glm::vec3 kSightLocal(0.0f, 0.152f, 0.037f);
 }
